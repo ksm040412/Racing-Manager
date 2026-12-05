@@ -1,6 +1,10 @@
 // 게임 데이터(data/world.json)를 불러오고, 값이 올바른지 검사한다.
 // 화면(DOM)을 건드리지 않는다.
 
+import { carScore } from './sim/race.js';
+
+export { carScore };
+
 const WORLD_URL = new URL('../data/world.json', import.meta.url);
 
 const TIERS = ['strong', 'midfield', 'backmarker'];
@@ -26,12 +30,6 @@ export async function loadWorld() {
   } catch (err) {
     throw new Error(`게임 데이터 형식이 잘못됐어요: ${err.message}`);
   }
-}
-
-/** 차량 종합 점수: 서킷의 파워/공력 가중치를 반영한다. 나머지 비중은 섀시. */
-export function carScore(car, circuit) {
-  const chassisWeight = 1 - circuit.powerWeight - circuit.aeroWeight;
-  return car.powerUnit * circuit.powerWeight + car.aero * circuit.aeroWeight + car.chassis * chassisWeight;
 }
 
 /**
@@ -84,6 +82,27 @@ export function validateWorld(world) {
   if (!isNum(world.balance?.carSecondsPerPoint) || world.balance.carSecondsPerPoint <= 0) {
     err('balance.carSecondsPerPoint: 0보다 큰 숫자가 필요해요');
   }
+
+  // 밸런스 수치와 타이어
+  for (const key of ['driverSecondsPerPoint', 'setupSd', 'formSd', 'lapNoiseBase', 'lapNoisePerPoint', 'fuelStartPenalty', 'pitServiceMin', 'pitServiceMax']) {
+    if (!isNum(world.balance?.[key]) || world.balance[key] < 0) err(`balance.${key}: 0 이상의 숫자가 필요해요`);
+  }
+  for (const mode of ['attack', 'normal', 'save']) {
+    const m = world.balance?.paceModes?.[mode];
+    if (!m || !isNum(m.pace) || !isNum(m.wear) || m.wear <= 0) err(`balance.paceModes.${mode}: pace, wear 숫자가 필요해요`);
+  }
+  const compounds = world.tyres?.compounds ?? {};
+  for (const c of ['soft', 'medium', 'hard', 'intermediate', 'wet']) {
+    const t = compounds[c];
+    if (!t || !isText(t.name) || !isNum(t.pace) || !isNum(t.wearPerLap) || t.wearPerLap <= 0) {
+      err(`tyres.compounds.${c}: name, pace, wearPerLap가 필요해요`);
+    }
+  }
+  const tm = world.tyres?.model;
+  if (!tm || !isNum(tm.wearPenaltyPer100) || !isNum(tm.cliffStart) || !isNum(tm.cliffFactor)) {
+    err('tyres.model: wearPenaltyPer100, cliffStart, cliffFactor가 필요해요');
+  }
+  if (errors.length) return { errors, warnings, summary: null };
 
   // 팀
   const driverOwner = new Map();

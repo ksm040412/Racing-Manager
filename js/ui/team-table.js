@@ -94,8 +94,13 @@ function renderTeamTable(world) {
 }
 
 export function renderDataPreview(root, world, result) {
+  const link = el('a', 'btn btn-ghost', '레이스 엔진 테스트 →');
+  link.href = 'sim-test.html';
+  const toolbar = el('div', 'toolbar');
+  toolbar.append(link);
   root.replaceChildren(
     el('h1', 'page-title', 'Racing Manager · 데이터 확인'),
+    toolbar,
     renderCheck(result),
     renderTeamTable(world),
   );
