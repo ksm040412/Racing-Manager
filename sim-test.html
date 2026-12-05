@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Racing Manager · 레이스 엔진 테스트</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app" class="page">
+    <h1 class="page-title">레이스 엔진 테스트</h1>
+    <p class="hint">화면 없이 레이스 계산만 확인하는 테스트 페이지예요. 결과는 매번 다른 시드(난수 출발값)로 계산돼요.</p>
+    <div class="toolbar">
+      <button type="button" class="btn" id="run-one" disabled>레이스 1번</button>
+      <button type="button" class="btn" id="run-many" disabled>레이스 100번</button>
+      <a class="btn btn-ghost" href="./">← 데이터 화면</a>
+    </div>
+    <section id="output" aria-live="polite">
+      <p class="loading">데이터 불러오는 중…</p>
+    </section>
+  </main>
+  <script type="module" src="js/ui/sim-test.js"></script>
+</body>
+</html>

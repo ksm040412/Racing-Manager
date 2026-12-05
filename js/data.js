@@ -1,0 +1,223 @@
+// 게임 데이터(data/world.json)를 불러오고, 값이 올바른지 검사한다.
+// 화면(DOM)을 건드리지 않는다.
+
+import { carScore } from './sim/race.js';
+
+export { carScore };
+
+const WORLD_URL = new URL('../data/world.json', import.meta.url);
+
+const TIERS = ['strong', 'midfield', 'backmarker'];
+const EXPECTED_TEAMS = 11;
+const EXPECTED_TIER_COUNT = { strong: 4, midfield: 4, backmarker: 3 };
+const CIRCUIT_TYPES = ['고속', '시가지', '테크니컬', '밸런스'];
+const BOARD_GOAL_TYPES = ['constructorPosition', 'pointsFinishes'];
+const CAR_STATS = ['powerUnit', 'aero', 'chassis', 'reliability'];
+const DRIVER_STATS = ['speed', 'consistency', 'overtaking', 'defending', 'tyreManagement'];
+
+/** world.json을 불러온다. 실패하면 이유가 담긴 오류를 던진다. */
+export async function loadWorld() {
+  let response;
+  try {
+    response = await fetch(WORLD_URL, { cache: 'no-cache' });
+  } catch (err) {
+    throw new Error(`게임 데이터를 불러오지 못했어요 (인터넷 연결 확인): ${err.message}`);
+  }
+  if (!response.ok) {
+    throw new Error(`게임 데이터를 불러오지 못했어요 (응답 ${response.status})`);
+  }
+  try {
+    return await response.json();
+  } catch (err) {
+    throw new Error(`게임 데이터 형식이 잘못됐어요: ${err.message}`);
+  }
+}
+
+/**
+ * 데이터를 검사한다.
+ * errors: 게임이 제대로 돌지 않을 문제, warnings: 돌아가지만 확인이 필요한 것.
+ * summary: 개수와 밸런스 추정치.
+ */
+export function validateWorld(world) {
+  const errors = [];
+  const warnings = [];
+  const err = (msg) => errors.push(msg);
+  const warn = (msg) => warnings.push(msg);
+
+  if (!world || typeof world !== 'object') {
+    return { errors: ['데이터가 비어 있어요'], warnings, summary: null };
+  }
+
+  for (const key of ['teams', 'drivers', 'cars', 'circuits']) {
+    if (!Array.isArray(world[key])) err(`"${key}" 목록이 없어요`);
+  }
+  if (errors.length) return { errors, warnings, summary: null };
+
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const isText = (v) => typeof v === 'string' && v.trim() !== '';
+  const checkRange = (label, v, min, max) => {
+    if (!isNum(v)) err(`${label}: 숫자가 아니에요 (${JSON.stringify(v)})`);
+    else if (v < min || v > max) err(`${label}: ${v}은(는) 범위(${min}~${max}) 밖이에요`);
+  };
+  const indexById = (list, kind) => {
+    const map = new Map();
+    list.forEach((item, i) => {
+      if (!isText(item?.id)) { err(`${kind} ${i + 1}번째: id가 없어요`); return; }
+      if (map.has(item.id)) err(`${kind} id "${item.id}"가 중복돼요`);
+      map.set(item.id, item);
+    });
+    return map;
+  };
+
+  const teamsById = indexById(world.teams, '팀');
+  const driversById = indexById(world.drivers, '드라이버');
+  const carsById = indexById(world.cars, '차량');
+  indexById(world.circuits, '서킷');
+
+  // 시즌
+  const points = world.season?.points;
+  if (!Array.isArray(points) || points.length !== 10 || !points.every(isNum)) {
+    err('season.points: 1~10위 포인트 10개가 필요해요');
+  }
+  if (!isNum(world.season?.startYear)) err('season.startYear: 시작 연도가 없어요');
+  if (!isNum(world.balance?.carSecondsPerPoint) || world.balance.carSecondsPerPoint <= 0) {
+    err('balance.carSecondsPerPoint: 0보다 큰 숫자가 필요해요');
+  }
+
+  // 밸런스 수치와 타이어
+  for (const key of ['driverSecondsPerPoint', 'setupSd', 'formSd', 'lapNoiseBase', 'lapNoisePerPoint', 'fuelStartPenalty', 'pitServiceMin', 'pitServiceMax']) {
+    if (!isNum(world.balance?.[key]) || world.balance[key] < 0) err(`balance.${key}: 0 이상의 숫자가 필요해요`);
+  }
+  for (const mode of ['attack', 'normal', 'save']) {
+    const m = world.balance?.paceModes?.[mode];
+    if (!m || !isNum(m.pace) || !isNum(m.wear) || m.wear <= 0) err(`balance.paceModes.${mode}: pace, wear 숫자가 필요해요`);
+  }
+  const compounds = world.tyres?.compounds ?? {};
+  for (const c of ['soft', 'medium', 'hard', 'intermediate', 'wet']) {
+    const t = compounds[c];
+    if (!t || !isText(t.name) || !isNum(t.pace) || !isNum(t.wearPerLap) || t.wearPerLap <= 0) {
+      err(`tyres.compounds.${c}: name, pace, wearPerLap가 필요해요`);
+    }
+  }
+  const tm = world.tyres?.model;
+  if (!tm || !isNum(tm.wearPenaltyPer100) || !isNum(tm.cliffStart) || !isNum(tm.cliffFactor)) {
+    err('tyres.model: wearPenaltyPer100, cliffStart, cliffFactor가 필요해요');
+  }
+  if (errors.length) return { errors, warnings, summary: null };
+
+  // 팀
+  const driverOwner = new Map();
+  const carOwner = new Map();
+  const tierCount = { strong: 0, midfield: 0, backmarker: 0 };
+  for (const t of world.teams) {
+    const label = `팀 "${t.name ?? t.id}"`;
+    if (!isText(t.name)) err(`${label}: 이름이 없어요`);
+    if (!/^#[0-9a-fA-F]{6}$/.test(t.color ?? '')) err(`${label}: 색상은 #RRGGBB 형식이어야 해요 (${t.color})`);
+    if (!TIERS.includes(t.tier)) err(`${label}: 등급은 ${TIERS.join('/')} 중 하나여야 해요 (${t.tier})`);
+    else tierCount[t.tier] += 1;
+    checkRange(`${label} 예산`, t.budget, 1, 1000);
+
+    if (!carsById.has(t.carId)) err(`${label}: 없는 차량 "${t.carId}"를 가리켜요`);
+    else if (carOwner.has(t.carId)) err(`${label}: 차량 "${t.carId}"를 "${carOwner.get(t.carId)}" 팀과 같이 써요`);
+    else carOwner.set(t.carId, t.id);
+
+    if (!Array.isArray(t.driverIds) || t.driverIds.length !== 2) {
+      err(`${label}: 드라이버는 정확히 2명이어야 해요`);
+    } else {
+      for (const d of t.driverIds) {
+        if (!driversById.has(d)) err(`${label}: 없는 드라이버 "${d}"를 가리켜요`);
+        else if (driverOwner.has(d)) err(`${label}: 드라이버 "${d}"가 "${driverOwner.get(d)}" 팀에도 있어요`);
+        else driverOwner.set(d, t.id);
+      }
+    }
+
+    const g = t.boardGoal;
+    if (!g || !BOARD_GOAL_TYPES.includes(g.type) || !isNum(g.target) || !isText(g.text)) {
+      err(`${label}: 이사회 목표(type, target, text)가 잘못됐어요`);
+    }
+  }
+  if (world.teams.length !== EXPECTED_TEAMS) err(`팀은 ${EXPECTED_TEAMS}개여야 해요 (지금 ${world.teams.length}개)`);
+  for (const tier of TIERS) {
+    if (tierCount[tier] !== EXPECTED_TIER_COUNT[tier]) {
+      warn(`${tier} 등급 팀이 ${tierCount[tier]}개예요 (계획: ${EXPECTED_TIER_COUNT[tier]}개)`);
+    }
+  }
+
+  // 차량
+  for (const c of world.cars) {
+    for (const s of CAR_STATS) checkRange(`차량 "${c.id}" ${s}`, c[s], 0, 100);
+    if (!carOwner.has(c.id)) warn(`차량 "${c.id}"를 쓰는 팀이 없어요`);
+  }
+
+  // 드라이버
+  for (const d of world.drivers) {
+    const label = `드라이버 "${d.name ?? d.id}"`;
+    if (!isText(d.name)) err(`${label}: 이름이 없어요`);
+    if (!isText(d.nationality)) err(`${label}: 국적이 없어요`);
+    checkRange(`${label} 나이`, d.age, 17, 45);
+    for (const s of DRIVER_STATS) checkRange(`${label} ${s}`, d[s], 0, 100);
+    checkRange(`${label} 연봉`, d.salary, 0, 100);
+    if (!Number.isInteger(d.contractEnd) || d.contractEnd < (world.season?.startYear ?? 0)) {
+      err(`${label}: 계약 만료 시즌이 잘못됐어요 (${d.contractEnd})`);
+    }
+  }
+  const reserves = world.drivers.filter((d) => !driverOwner.has(d.id));
+  if (world.drivers.length - reserves.length !== EXPECTED_TEAMS * 2) err(`팀에 소속된 드라이버는 ${EXPECTED_TEAMS * 2}명이어야 해요`);
+  if (reserves.length < 1) warn('예비 드라이버가 없어요');
+
+  // 서킷
+  const typeCount = Object.fromEntries(CIRCUIT_TYPES.map((t) => [t, 0]));
+  for (const c of world.circuits) {
+    const label = `서킷 "${c.name ?? c.id}"`;
+    if (!isText(c.name)) err(`${label}: 이름이 없어요`);
+    if (!CIRCUIT_TYPES.includes(c.type)) err(`${label}: 성격은 ${CIRCUIT_TYPES.join('/')} 중 하나여야 해요 (${c.type})`);
+    else typeCount[c.type] += 1;
+    if (!Number.isInteger(c.laps)) err(`${label}: 랩 수는 정수여야 해요`);
+    checkRange(`${label} 랩 수`, c.laps, 20, 90);
+    checkRange(`${label} 기본 랩타임`, c.baseLapTime, 50, 150);
+    checkRange(`${label} 피트 손실 시간`, c.pitLossTime, 10, 40);
+    checkRange(`${label} 추월 난이도`, c.overtakingDifficulty, 0, 100);
+    checkRange(`${label} 파워 가중치`, c.powerWeight, 0, 1);
+    checkRange(`${label} 공력 가중치`, c.aeroWeight, 0, 1);
+    checkRange(`${label} 비 올 확률`, c.rainChance, 0, 1);
+    if (isNum(c.powerWeight) && isNum(c.aeroWeight) && c.powerWeight + c.aeroWeight > 1) {
+      err(`${label}: 파워+공력 가중치 합이 1을 넘어요`);
+    }
+    if (isNum(c.laps) && isNum(c.baseLapTime)) {
+      const minutes = (c.laps * c.baseLapTime) / 60;
+      if (minutes < 70 || minutes > 120) warn(`${label}: 레이스 길이가 약 ${Math.round(minutes)}분이에요 (보통 80~100분)`);
+    }
+  }
+  if (world.circuits.length !== 24) err(`서킷은 24개여야 해요 (지금 ${world.circuits.length}개)`);
+
+  // 밸런스 추정: 서킷마다 가장 빠른 차와 가장 느린 차의 랩타임 차이
+  let lapGap = null;
+  if (!errors.length) {
+    const sec = world.balance.carSecondsPerPoint;
+    const gaps = world.circuits.map((circuit) => {
+      const scores = world.teams.map((t) => carScore(carsById.get(t.carId), circuit));
+      return (Math.max(...scores) - Math.min(...scores)) * sec;
+    });
+    lapGap = {
+      min: Math.min(...gaps),
+      max: Math.max(...gaps),
+      avg: gaps.reduce((a, b) => a + b, 0) / gaps.length,
+    };
+    if (lapGap.avg < 1 || lapGap.avg > 1.5) {
+      warn(`가장 빠른 차와 느린 차의 랩당 차이가 평균 ${lapGap.avg.toFixed(2)}초예요 (목표 1~1.5초)`);
+    }
+  }
+
+  return {
+    errors,
+    warnings,
+    summary: {
+      teams: world.teams.length,
+      drivers: world.drivers.length - reserves.length,
+      reserves: reserves.length,
+      circuits: world.circuits.length,
+      circuitTypes: typeCount,
+      lapGap,
+    },
+  };
+}

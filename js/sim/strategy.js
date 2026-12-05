@@ -1,0 +1,142 @@
+// 타이어 전략 계산: 무난한 전략 추천, AI 팀 전략 고르기, 규정 검사.
+// 화면(DOM)을 건드리지 않는다.
+
+export const DRY_COMPOUNDS = ['soft', 'medium', 'hard'];
+
+/** 마모(%)에 따른 랩타임 손해(초). 절벽 이후 급격히 커진다. */
+export function wearPenalty(world, wear) {
+  const m = world.tyres.model;
+  let pen = (wear / 100) * m.wearPenaltyPer100;
+  if (wear > m.cliffStart) pen += (wear - m.cliffStart) ** 2 * m.cliffFactor;
+  return pen;
+}
+
+/** 드라이버 타이어 관리 능력에 따른 마모 배율 */
+export function tyreManagementFactor(world, tyreManagement) {
+  const t = world.balance.tyreManagement;
+  return t.base - tyreManagement * t.perPoint;
+}
+
+/** 전략이 마른 노면 두 종류 컴파운드 규정을 지키는지 */
+export function usesTwoDryCompounds(strategy) {
+  const used = new Set([strategy.startTyre, ...strategy.stops.map((s) => s.tyre)]);
+  return DRY_COMPOUNDS.filter((c) => used.has(c)).length >= 2;
+}
+
+/**
+ * 전략 검사. 문제가 있으면 쉬운 말 문구 목록을 돌려준다 (없으면 빈 목록).
+ * strategy: { startTyre, stops: [{ lap, tyre }] }
+ */
+export function checkStrategy(world, circuit, strategy) {
+  const problems = [];
+  const compounds = world.tyres.compounds;
+  if (!compounds[strategy.startTyre]) problems.push('출발 타이어를 골라 주세요');
+  let prev = 0;
+  for (const stop of strategy.stops) {
+    if (!compounds[stop.tyre]) problems.push(`${stop.lap}랩: 바꿀 타이어를 골라 주세요`);
+    if (!Number.isInteger(stop.lap) || stop.lap < 1 || stop.lap >= circuit.laps) {
+      problems.push(`피트 랩은 1~${circuit.laps - 1}랩 사이여야 해요 (${stop.lap})`);
+    } else if (stop.lap <= prev) {
+      problems.push('피트 랩은 앞 피트보다 뒤여야 해요');
+    }
+    prev = stop.lap;
+  }
+  if (!usesTwoDryCompounds(strategy)) {
+    problems.push('마른 노면에서는 서로 다른 타이어(소프트/미디엄/하드)를 2종류 이상 써야 해요');
+  }
+  return problems;
+}
+
+/** 길이 n인 스틴트의 누적 손해 표: cost[n] = 그 타이어로 n랩 달렸을 때 손해 합 */
+function stintCostTable(world, compound, laps, wearFactor) {
+  const c = world.tyres.compounds[compound];
+  const cost = [0];
+  let wear = 0;
+  for (let n = 1; n <= laps; n++) {
+    cost[n] = cost[n - 1] + c.pace + wearPenalty(world, wear);
+    wear += c.wearPerLap * wearFactor;
+  }
+  return cost;
+}
+
+function sequences() {
+  const list = [];
+  for (const a of DRY_COMPOUNDS) {
+    for (const b of DRY_COMPOUNDS) {
+      if (a !== b) list.push([a, b]);
+      for (const c of DRY_COMPOUNDS) {
+        if (new Set([a, b, c]).size >= 2) list.push([a, b, c]);
+      }
+    }
+  }
+  return list;
+}
+
+/**
+ * 가능한 전략을 예상 손해가 적은 순서로 돌려준다 (앞에서 막히는 것 없이 혼자 달린다고 가정).
+ * 1스톱과 2스톱만 계산한다.
+ */
+export function rankStrategies(world, circuit, wearFactor = 1) {
+  const laps = circuit.laps;
+  const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
+  const tables = {};
+  for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, laps, wearFactor);
+  const minStint = 5;
+
+  const results = [];
+  for (const seq of sequences()) {
+    if (seq.length === 2) {
+      let best = null;
+      for (let p = minStint; p <= laps - minStint; p++) {
+        const cost = tables[seq[0]][p] + tables[seq[1]][laps - p] + pitCost;
+        if (!best || cost < best.cost) best = { cost, stops: [p] };
+      }
+      results.push({ seq, ...best });
+    } else {
+      let best = null;
+      for (let p1 = minStint; p1 <= laps - 2 * minStint; p1++) {
+        for (let p2 = p1 + minStint; p2 <= laps - minStint; p2++) {
+          const cost =
+            tables[seq[0]][p1] + tables[seq[1]][p2 - p1] + tables[seq[2]][laps - p2] + 2 * pitCost;
+          if (!best || cost < best.cost) best = { cost, stops: [p1, p2] };
+        }
+      }
+      results.push({ seq, ...best });
+    }
+  }
+  results.sort((a, b) => a.cost - b.cost);
+  return results.map((r) => ({
+    cost: r.cost,
+    strategy: {
+      startTyre: r.seq[0],
+      stops: r.stops.map((lap, i) => ({ lap, tyre: r.seq[i + 1] })),
+    },
+  }));
+}
+
+/** 플레이어용 추천 전략: 이 드라이버에게 가장 무난한 계획 */
+export function recommendStrategy(world, circuit, driver) {
+  const factor = tyreManagementFactor(world, driver?.tyreManagement ?? 80);
+  return rankStrategies(world, circuit, factor)[0].strategy;
+}
+
+/**
+ * AI 전략 고르기: 상위 몇 개 중에서 무작위로 고르고, 피트 랩을 조금 흔든다.
+ * ranked는 rankStrategies 결과 (레이스마다 한 번만 계산해서 같이 쓴다).
+ */
+export function pickAiStrategy(ranked, circuit, rng) {
+  const top = ranked.slice(0, 4);
+  const best = top[0].cost;
+  // 예상 손해가 클수록 덜 고른다
+  const weights = top.map((r) => Math.exp(-(r.cost - best) / 4));
+  const chosen = rng.weightedPick(top, weights).strategy;
+  const stops = [];
+  let prev = 0;
+  for (const s of chosen.stops) {
+    let lap = s.lap + rng.int(-2, 2);
+    lap = Math.max(prev + 3, Math.min(circuit.laps - 3, lap));
+    stops.push({ lap, tyre: s.tyre });
+    prev = lap;
+  }
+  return { startTyre: chosen.startTyre, stops };
+}

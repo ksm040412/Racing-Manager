@@ -1,6 +1,1014 @@
 {
-  "teams": [],
-  "drivers": [],
-  "cars": [],
-  "circuits": []
+  "version": 1,
+  "season": {
+    "startYear": 2026,
+    "points": [
+      25,
+      18,
+      15,
+      12,
+      10,
+      8,
+      6,
+      4,
+      2,
+      1
+    ]
+  },
+  "balance": {
+    "_설명": "레이스 계산에 쓰는 밸런스 수치. 숫자를 바꾸면 레이스 결과 분포가 바뀐다. sim-test.html로 확인하면서 조정한다.",
+    "carSecondsPerPoint": 0.07,
+    "driverSecondsPerPoint": 0.035,
+    "setupSd": 0.25,
+    "formSd": 0.25,
+    "lapNoiseBase": 0.12,
+    "lapNoisePerPoint": 0.006,
+    "fuelStartPenalty": 3.0,
+    "gridGapSeconds": 0.25,
+    "startNoiseSd": 0.5,
+    "pitServiceMin": 2.0,
+    "pitServiceMax": 4.0,
+    "missingCompoundPenalty": "dsq",
+    "overtake": {
+      "base": 0.25,
+      "perSecondFaster": 0.4,
+      "perSkillPoint": 0.005,
+      "difficultyFactor": 0.0085,
+      "min": 0.02,
+      "max": 0.9,
+      "passLoss": 0.3,
+      "blockedGap": 0.3,
+      "attackWindow": 1.0
+    },
+    "paceModes": {
+      "attack": {
+        "name": "공격",
+        "pace": -0.35,
+        "wear": 1.4
+      },
+      "normal": {
+        "name": "보통",
+        "pace": 0,
+        "wear": 1.0
+      },
+      "save": {
+        "name": "절약",
+        "pace": 0.4,
+        "wear": 0.7
+      }
+    },
+    "tyreManagement": {
+      "_설명": "마모 배율 = base - 타이어관리 × perPoint",
+      "base": 1.3,
+      "perPoint": 0.005
+    }
+  },
+  "tyres": {
+    "_설명": "pace: 새 타이어 기준 랩타임 손해(초). wearPerLap: 한 랩에 닳는 양(%). wearPenaltyPer100: 마모 100%일 때 손해(초). cliffStart 이후로는 (마모-cliffStart)² × cliffFactor 초가 더해진다(절벽).",
+    "model": {
+      "wearPenaltyPer100": 1.6,
+      "cliffStart": 70,
+      "cliffFactor": 0.006
+    },
+    "compounds": {
+      "soft": {
+        "name": "소프트",
+        "short": "S",
+        "color": "#ff4d4d",
+        "pace": 0,
+        "wearPerLap": 4.0,
+        "dry": true
+      },
+      "medium": {
+        "name": "미디엄",
+        "short": "M",
+        "color": "#ffd23f",
+        "pace": 0.45,
+        "wearPerLap": 2.6,
+        "dry": true
+      },
+      "hard": {
+        "name": "하드",
+        "short": "H",
+        "color": "#f2f2f2",
+        "pace": 0.8,
+        "wearPerLap": 1.7,
+        "dry": true
+      },
+      "intermediate": {
+        "name": "인터미디어트",
+        "short": "I",
+        "color": "#3ddc84",
+        "pace": 3.5,
+        "wearPerLap": 6.0,
+        "dry": false
+      },
+      "wet": {
+        "name": "웨트",
+        "short": "W",
+        "color": "#3d8bff",
+        "pace": 6.0,
+        "wearPerLap": 7.0,
+        "dry": false
+      }
+    }
+  },
+  "teams": [
+    {
+      "id": "mercedes",
+      "name": "메르세데스",
+      "color": "#27f4d2",
+      "tier": "strong",
+      "budget": 150,
+      "carId": "car-mercedes",
+      "driverIds": [
+        "russell",
+        "antonelli"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 1,
+        "text": "컨스트럭터 챔피언"
+      }
+    },
+    {
+      "id": "ferrari",
+      "name": "페라리",
+      "color": "#e8002d",
+      "tier": "strong",
+      "budget": 150,
+      "carId": "car-ferrari",
+      "driverIds": [
+        "leclerc",
+        "hamilton"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 2,
+        "text": "컨스트럭터 2위 이내"
+      }
+    },
+    {
+      "id": "mclaren",
+      "name": "맥라렌",
+      "color": "#ff8000",
+      "tier": "strong",
+      "budget": 150,
+      "carId": "car-mclaren",
+      "driverIds": [
+        "norris",
+        "piastri"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 2,
+        "text": "컨스트럭터 2위 이내"
+      }
+    },
+    {
+      "id": "redbull",
+      "name": "레드불 레이싱",
+      "color": "#3671c6",
+      "tier": "strong",
+      "budget": 150,
+      "carId": "car-redbull",
+      "driverIds": [
+        "verstappen",
+        "hadjar"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 3,
+        "text": "컨스트럭터 3위 이내"
+      }
+    },
+    {
+      "id": "williams",
+      "name": "윌리엄스",
+      "color": "#64c4ff",
+      "tier": "midfield",
+      "budget": 120,
+      "carId": "car-williams",
+      "driverIds": [
+        "albon",
+        "sainz"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 5,
+        "text": "컨스트럭터 5위 이내"
+      }
+    },
+    {
+      "id": "racingbulls",
+      "name": "레이싱 불스",
+      "color": "#6692ff",
+      "tier": "midfield",
+      "budget": 110,
+      "carId": "car-racingbulls",
+      "driverIds": [
+        "lawson",
+        "lindblad"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 7,
+        "text": "컨스트럭터 7위 이내"
+      }
+    },
+    {
+      "id": "haas",
+      "name": "하스",
+      "color": "#9ea3a8",
+      "tier": "midfield",
+      "budget": 105,
+      "carId": "car-haas",
+      "driverIds": [
+        "ocon",
+        "bearman"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 7,
+        "text": "컨스트럭터 7위 이내"
+      }
+    },
+    {
+      "id": "alpine",
+      "name": "알핀",
+      "color": "#0093cc",
+      "tier": "midfield",
+      "budget": 110,
+      "carId": "car-alpine",
+      "driverIds": [
+        "gasly",
+        "colapinto"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 8,
+        "text": "컨스트럭터 8위 이내"
+      }
+    },
+    {
+      "id": "astonmartin",
+      "name": "애스턴 마틴",
+      "color": "#229971",
+      "tier": "backmarker",
+      "budget": 140,
+      "carId": "car-astonmartin",
+      "driverIds": [
+        "alonso",
+        "stroll"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 9,
+        "text": "컨스트럭터 9위 이내"
+      }
+    },
+    {
+      "id": "audi",
+      "name": "아우디",
+      "color": "#ff5a1f",
+      "tier": "backmarker",
+      "budget": 120,
+      "carId": "car-audi",
+      "driverIds": [
+        "hulkenberg",
+        "bortoleto"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 10,
+        "text": "컨스트럭터 10위 이내"
+      }
+    },
+    {
+      "id": "cadillac",
+      "name": "캐딜락",
+      "color": "#f5f5f5",
+      "tier": "backmarker",
+      "budget": 110,
+      "carId": "car-cadillac",
+      "driverIds": [
+        "perez",
+        "bottas"
+      ],
+      "boardGoal": {
+        "type": "pointsFinishes",
+        "target": 1,
+        "text": "포인트 1회 이상"
+      }
+    }
+  ],
+  "cars": [
+    {
+      "id": "car-mercedes",
+      "powerUnit": 94,
+      "aero": 91,
+      "chassis": 90,
+      "reliability": 88
+    },
+    {
+      "id": "car-ferrari",
+      "powerUnit": 91,
+      "aero": 92,
+      "chassis": 90,
+      "reliability": 85
+    },
+    {
+      "id": "car-mclaren",
+      "powerUnit": 90,
+      "aero": 93,
+      "chassis": 91,
+      "reliability": 87
+    },
+    {
+      "id": "car-redbull",
+      "powerUnit": 89,
+      "aero": 91,
+      "chassis": 90,
+      "reliability": 84
+    },
+    {
+      "id": "car-williams",
+      "powerUnit": 86,
+      "aero": 84,
+      "chassis": 85,
+      "reliability": 86
+    },
+    {
+      "id": "car-racingbulls",
+      "powerUnit": 85,
+      "aero": 83,
+      "chassis": 83,
+      "reliability": 81
+    },
+    {
+      "id": "car-haas",
+      "powerUnit": 84,
+      "aero": 82,
+      "chassis": 83,
+      "reliability": 83
+    },
+    {
+      "id": "car-alpine",
+      "powerUnit": 85,
+      "aero": 82,
+      "chassis": 82,
+      "reliability": 82
+    },
+    {
+      "id": "car-astonmartin",
+      "powerUnit": 76,
+      "aero": 80,
+      "chassis": 77,
+      "reliability": 74
+    },
+    {
+      "id": "car-audi",
+      "powerUnit": 75,
+      "aero": 74,
+      "chassis": 76,
+      "reliability": 78
+    },
+    {
+      "id": "car-cadillac",
+      "powerUnit": 74,
+      "aero": 73,
+      "chassis": 74,
+      "reliability": 76
+    }
+  ],
+  "drivers": [
+    {
+      "id": "russell",
+      "name": "조지 러셀",
+      "nationality": "영국",
+      "age": 28,
+      "speed": 93,
+      "consistency": 90,
+      "overtaking": 88,
+      "defending": 89,
+      "tyreManagement": 88,
+      "salary": 25,
+      "contractEnd": 2027
+    },
+    {
+      "id": "antonelli",
+      "name": "안드레아 키미 안토넬리",
+      "nationality": "이탈리아",
+      "age": 19,
+      "speed": 89,
+      "consistency": 80,
+      "overtaking": 87,
+      "defending": 80,
+      "tyreManagement": 82,
+      "salary": 4,
+      "contractEnd": 2027
+    },
+    {
+      "id": "leclerc",
+      "name": "샤를 르클레르",
+      "nationality": "모나코",
+      "age": 28,
+      "speed": 95,
+      "consistency": 87,
+      "overtaking": 90,
+      "defending": 88,
+      "tyreManagement": 86,
+      "salary": 35,
+      "contractEnd": 2029
+    },
+    {
+      "id": "hamilton",
+      "name": "루이스 해밀턴",
+      "nationality": "영국",
+      "age": 41,
+      "speed": 91,
+      "consistency": 90,
+      "overtaking": 91,
+      "defending": 90,
+      "tyreManagement": 92,
+      "salary": 50,
+      "contractEnd": 2026
+    },
+    {
+      "id": "norris",
+      "name": "랜도 노리스",
+      "nationality": "영국",
+      "age": 26,
+      "speed": 93,
+      "consistency": 88,
+      "overtaking": 89,
+      "defending": 86,
+      "tyreManagement": 89,
+      "salary": 35,
+      "contractEnd": 2027
+    },
+    {
+      "id": "piastri",
+      "name": "오스카 피아스트리",
+      "nationality": "호주",
+      "age": 24,
+      "speed": 93,
+      "consistency": 91,
+      "overtaking": 88,
+      "defending": 88,
+      "tyreManagement": 89,
+      "salary": 25,
+      "contractEnd": 2028
+    },
+    {
+      "id": "verstappen",
+      "name": "막스 페르스타펜",
+      "nationality": "네덜란드",
+      "age": 28,
+      "speed": 97,
+      "consistency": 93,
+      "overtaking": 95,
+      "defending": 92,
+      "tyreManagement": 92,
+      "salary": 55,
+      "contractEnd": 2028
+    },
+    {
+      "id": "hadjar",
+      "name": "아이작 하자르",
+      "nationality": "프랑스",
+      "age": 21,
+      "speed": 87,
+      "consistency": 84,
+      "overtaking": 85,
+      "defending": 82,
+      "tyreManagement": 83,
+      "salary": 3,
+      "contractEnd": 2027
+    },
+    {
+      "id": "albon",
+      "name": "알렉산더 알본",
+      "nationality": "태국",
+      "age": 30,
+      "speed": 88,
+      "consistency": 88,
+      "overtaking": 86,
+      "defending": 87,
+      "tyreManagement": 87,
+      "salary": 10,
+      "contractEnd": 2027
+    },
+    {
+      "id": "sainz",
+      "name": "카를로스 사인츠",
+      "nationality": "스페인",
+      "age": 31,
+      "speed": 90,
+      "consistency": 90,
+      "overtaking": 88,
+      "defending": 89,
+      "tyreManagement": 89,
+      "salary": 15,
+      "contractEnd": 2027
+    },
+    {
+      "id": "lawson",
+      "name": "리암 로슨",
+      "nationality": "뉴질랜드",
+      "age": 24,
+      "speed": 84,
+      "consistency": 80,
+      "overtaking": 85,
+      "defending": 82,
+      "tyreManagement": 80,
+      "salary": 3,
+      "contractEnd": 2026
+    },
+    {
+      "id": "lindblad",
+      "name": "아르비드 린드블라드",
+      "nationality": "영국",
+      "age": 18,
+      "speed": 83,
+      "consistency": 76,
+      "overtaking": 84,
+      "defending": 77,
+      "tyreManagement": 78,
+      "salary": 1,
+      "contractEnd": 2027
+    },
+    {
+      "id": "ocon",
+      "name": "에스테반 오콘",
+      "nationality": "프랑스",
+      "age": 29,
+      "speed": 86,
+      "consistency": 88,
+      "overtaking": 85,
+      "defending": 87,
+      "tyreManagement": 85,
+      "salary": 8,
+      "contractEnd": 2026
+    },
+    {
+      "id": "bearman",
+      "name": "올리버 베어먼",
+      "nationality": "영국",
+      "age": 20,
+      "speed": 85,
+      "consistency": 81,
+      "overtaking": 86,
+      "defending": 80,
+      "tyreManagement": 81,
+      "salary": 3,
+      "contractEnd": 2027
+    },
+    {
+      "id": "gasly",
+      "name": "피에르 가슬리",
+      "nationality": "프랑스",
+      "age": 30,
+      "speed": 87,
+      "consistency": 87,
+      "overtaking": 85,
+      "defending": 85,
+      "tyreManagement": 85,
+      "salary": 10,
+      "contractEnd": 2028
+    },
+    {
+      "id": "colapinto",
+      "name": "프랑코 콜라핀토",
+      "nationality": "아르헨티나",
+      "age": 22,
+      "speed": 82,
+      "consistency": 77,
+      "overtaking": 83,
+      "defending": 79,
+      "tyreManagement": 79,
+      "salary": 2,
+      "contractEnd": 2026
+    },
+    {
+      "id": "alonso",
+      "name": "페르난도 알론소",
+      "nationality": "스페인",
+      "age": 44,
+      "speed": 91,
+      "consistency": 92,
+      "overtaking": 92,
+      "defending": 94,
+      "tyreManagement": 93,
+      "salary": 20,
+      "contractEnd": 2026
+    },
+    {
+      "id": "stroll",
+      "name": "랜스 스트롤",
+      "nationality": "캐나다",
+      "age": 27,
+      "speed": 82,
+      "consistency": 80,
+      "overtaking": 82,
+      "defending": 81,
+      "tyreManagement": 82,
+      "salary": 12,
+      "contractEnd": 2027
+    },
+    {
+      "id": "hulkenberg",
+      "name": "니코 휠켄베르크",
+      "nationality": "독일",
+      "age": 38,
+      "speed": 86,
+      "consistency": 89,
+      "overtaking": 83,
+      "defending": 86,
+      "tyreManagement": 86,
+      "salary": 8,
+      "contractEnd": 2026
+    },
+    {
+      "id": "bortoleto",
+      "name": "가브리에우 보르톨레투",
+      "nationality": "브라질",
+      "age": 21,
+      "speed": 85,
+      "consistency": 83,
+      "overtaking": 84,
+      "defending": 81,
+      "tyreManagement": 82,
+      "salary": 2,
+      "contractEnd": 2027
+    },
+    {
+      "id": "perez",
+      "name": "세르히오 페레스",
+      "nationality": "멕시코",
+      "age": 36,
+      "speed": 86,
+      "consistency": 85,
+      "overtaking": 88,
+      "defending": 86,
+      "tyreManagement": 91,
+      "salary": 10,
+      "contractEnd": 2027
+    },
+    {
+      "id": "bottas",
+      "name": "발테리 보타스",
+      "nationality": "핀란드",
+      "age": 36,
+      "speed": 86,
+      "consistency": 88,
+      "overtaking": 82,
+      "defending": 85,
+      "tyreManagement": 86,
+      "salary": 8,
+      "contractEnd": 2027
+    },
+    {
+      "id": "tsunoda",
+      "name": "츠노다 유키",
+      "nationality": "일본",
+      "age": 25,
+      "speed": 86,
+      "consistency": 81,
+      "overtaking": 85,
+      "defending": 80,
+      "tyreManagement": 81,
+      "salary": 3,
+      "contractEnd": 2026
+    },
+    {
+      "id": "zhou",
+      "name": "저우관위",
+      "nationality": "중국",
+      "age": 26,
+      "speed": 82,
+      "consistency": 84,
+      "overtaking": 80,
+      "defending": 82,
+      "tyreManagement": 83,
+      "salary": 2,
+      "contractEnd": 2026
+    },
+    {
+      "id": "drugovich",
+      "name": "펠리피 드루고비치",
+      "nationality": "브라질",
+      "age": 25,
+      "speed": 82,
+      "consistency": 82,
+      "overtaking": 81,
+      "defending": 80,
+      "tyreManagement": 81,
+      "salary": 1,
+      "contractEnd": 2026
+    },
+    {
+      "id": "doohan",
+      "name": "잭 두한",
+      "nationality": "호주",
+      "age": 23,
+      "speed": 81,
+      "consistency": 78,
+      "overtaking": 80,
+      "defending": 78,
+      "tyreManagement": 78,
+      "salary": 1,
+      "contractEnd": 2026
+    }
+  ],
+  "circuits": [
+    {
+      "id": "alps",
+      "name": "알프스 그랑프리",
+      "type": "밸런스",
+      "laps": 63,
+      "baseLapTime": 84.0,
+      "pitLossTime": 21,
+      "overtakingDifficulty": 45,
+      "powerWeight": 0.4,
+      "aeroWeight": 0.35,
+      "rainChance": 0.25
+    },
+    {
+      "id": "oasis",
+      "name": "사막 오아시스 그랑프리",
+      "type": "고속",
+      "laps": 57,
+      "baseLapTime": 92.0,
+      "pitLossTime": 22,
+      "overtakingDifficulty": 35,
+      "powerWeight": 0.55,
+      "aeroWeight": 0.25,
+      "rainChance": 0.02
+    },
+    {
+      "id": "harbor",
+      "name": "하버시티 시가지 그랑프리",
+      "type": "시가지",
+      "laps": 50,
+      "baseLapTime": 101.0,
+      "pitLossTime": 19,
+      "overtakingDifficulty": 85,
+      "powerWeight": 0.25,
+      "aeroWeight": 0.45,
+      "rainChance": 0.15
+    },
+    {
+      "id": "blossom",
+      "name": "벚꽃 계곡 그랑프리",
+      "type": "테크니컬",
+      "laps": 56,
+      "baseLapTime": 88.0,
+      "pitLossTime": 23,
+      "overtakingDifficulty": 75,
+      "powerWeight": 0.25,
+      "aeroWeight": 0.55,
+      "rainChance": 0.3
+    },
+    {
+      "id": "aurora-plain",
+      "name": "북극광 그랑프리",
+      "type": "고속",
+      "laps": 70,
+      "baseLapTime": 78.0,
+      "pitLossTime": 20,
+      "overtakingDifficulty": 30,
+      "powerWeight": 0.6,
+      "aeroWeight": 0.2,
+      "rainChance": 0.2
+    },
+    {
+      "id": "goldcoast",
+      "name": "황금해안 그랑프리",
+      "type": "밸런스",
+      "laps": 64,
+      "baseLapTime": 82.0,
+      "pitLossTime": 22,
+      "overtakingDifficulty": 40,
+      "powerWeight": 0.4,
+      "aeroWeight": 0.35,
+      "rainChance": 0.1
+    },
+    {
+      "id": "neonport",
+      "name": "네온 항구 시가지 그랑프리",
+      "type": "시가지",
+      "laps": 52,
+      "baseLapTime": 99.0,
+      "pitLossTime": 27,
+      "overtakingDifficulty": 80,
+      "powerWeight": 0.25,
+      "aeroWeight": 0.45,
+      "rainChance": 0.05
+    },
+    {
+      "id": "volcano",
+      "name": "화산섬 그랑프리",
+      "type": "테크니컬",
+      "laps": 60,
+      "baseLapTime": 86.0,
+      "pitLossTime": 24,
+      "overtakingDifficulty": 70,
+      "powerWeight": 0.3,
+      "aeroWeight": 0.5,
+      "rainChance": 0.35
+    },
+    {
+      "id": "prairie",
+      "name": "대평원 그랑프리",
+      "type": "고속",
+      "laps": 72,
+      "baseLapTime": 74.0,
+      "pitLossTime": 19,
+      "overtakingDifficulty": 25,
+      "powerWeight": 0.6,
+      "aeroWeight": 0.2,
+      "rainChance": 0.1
+    },
+    {
+      "id": "canal",
+      "name": "운하 도시 그랑프리",
+      "type": "시가지",
+      "laps": 54,
+      "baseLapTime": 96.0,
+      "pitLossTime": 18,
+      "overtakingDifficulty": 90,
+      "powerWeight": 0.2,
+      "aeroWeight": 0.5,
+      "rainChance": 0.3
+    },
+    {
+      "id": "mistwood",
+      "name": "안개 숲 그랑프리",
+      "type": "테크니컬",
+      "laps": 58,
+      "baseLapTime": 90.0,
+      "pitLossTime": 21,
+      "overtakingDifficulty": 70,
+      "powerWeight": 0.3,
+      "aeroWeight": 0.5,
+      "rainChance": 0.45
+    },
+    {
+      "id": "highland",
+      "name": "고원 서킷 그랑프리",
+      "type": "고속",
+      "laps": 71,
+      "baseLapTime": 77.0,
+      "pitLossTime": 20,
+      "overtakingDifficulty": 35,
+      "powerWeight": 0.55,
+      "aeroWeight": 0.25,
+      "rainChance": 0.15
+    },
+    {
+      "id": "coral",
+      "name": "산호초 그랑프리",
+      "type": "밸런스",
+      "laps": 62,
+      "baseLapTime": 85.0,
+      "pitLossTime": 23,
+      "overtakingDifficulty": 50,
+      "powerWeight": 0.4,
+      "aeroWeight": 0.35,
+      "rainChance": 0.2
+    },
+    {
+      "id": "canyon",
+      "name": "협곡 그랑프리",
+      "type": "테크니컬",
+      "laps": 66,
+      "baseLapTime": 80.0,
+      "pitLossTime": 22,
+      "overtakingDifficulty": 78,
+      "powerWeight": 0.25,
+      "aeroWeight": 0.55,
+      "rainChance": 0.2
+    },
+    {
+      "id": "skyline",
+      "name": "스카이라인 시가지 그랑프리",
+      "type": "시가지",
+      "laps": 50,
+      "baseLapTime": 103.0,
+      "pitLossTime": 20,
+      "overtakingDifficulty": 82,
+      "powerWeight": 0.25,
+      "aeroWeight": 0.45,
+      "rainChance": 0.1
+    },
+    {
+      "id": "glacier",
+      "name": "빙하 호수 그랑프리",
+      "type": "고속",
+      "laps": 68,
+      "baseLapTime": 79.0,
+      "pitLossTime": 21,
+      "overtakingDifficulty": 30,
+      "powerWeight": 0.6,
+      "aeroWeight": 0.2,
+      "rainChance": 0.4
+    },
+    {
+      "id": "vineyard",
+      "name": "포도밭 언덕 그랑프리",
+      "type": "테크니컬",
+      "laps": 64,
+      "baseLapTime": 83.0,
+      "pitLossTime": 24,
+      "overtakingDifficulty": 72,
+      "powerWeight": 0.3,
+      "aeroWeight": 0.5,
+      "rainChance": 0.25
+    },
+    {
+      "id": "lighthouse",
+      "name": "등대곶 그랑프리",
+      "type": "밸런스",
+      "laps": 60,
+      "baseLapTime": 87.0,
+      "pitLossTime": 22,
+      "overtakingDifficulty": 42,
+      "powerWeight": 0.4,
+      "aeroWeight": 0.35,
+      "rainChance": 0.5
+    },
+    {
+      "id": "rainforest",
+      "name": "열대 우림 그랑프리",
+      "type": "밸런스",
+      "laps": 56,
+      "baseLapTime": 95.0,
+      "pitLossTime": 23,
+      "overtakingDifficulty": 48,
+      "powerWeight": 0.35,
+      "aeroWeight": 0.4,
+      "rainChance": 0.55
+    },
+    {
+      "id": "citadel",
+      "name": "옛 성곽 시가지 그랑프리",
+      "type": "시가지",
+      "laps": 52,
+      "baseLapTime": 98.0,
+      "pitLossTime": 21,
+      "overtakingDifficulty": 88,
+      "powerWeight": 0.2,
+      "aeroWeight": 0.5,
+      "rainChance": 0.2
+    },
+    {
+      "id": "windhill",
+      "name": "바람의 언덕 그랑프리",
+      "type": "고속",
+      "laps": 70,
+      "baseLapTime": 76.0,
+      "pitLossTime": 20,
+      "overtakingDifficulty": 32,
+      "powerWeight": 0.55,
+      "aeroWeight": 0.25,
+      "rainChance": 0.3
+    },
+    {
+      "id": "dunes",
+      "name": "은빛 사구 그랑프리",
+      "type": "테크니컬",
+      "laps": 58,
+      "baseLapTime": 89.0,
+      "pitLossTime": 25,
+      "overtakingDifficulty": 74,
+      "powerWeight": 0.3,
+      "aeroWeight": 0.5,
+      "rainChance": 0.03
+    },
+    {
+      "id": "riverside",
+      "name": "강변 공원 시가지 그랑프리",
+      "type": "시가지",
+      "laps": 55,
+      "baseLapTime": 94.0,
+      "pitLossTime": 19,
+      "overtakingDifficulty": 76,
+      "powerWeight": 0.3,
+      "aeroWeight": 0.4,
+      "rainChance": 0.25
+    },
+    {
+      "id": "starlight",
+      "name": "별빛 사막 피날레 그랑프리",
+      "type": "밸런스",
+      "laps": 58,
+      "baseLapTime": 86.0,
+      "pitLossTime": 22,
+      "overtakingDifficulty": 40,
+      "powerWeight": 0.45,
+      "aeroWeight": 0.35,
+      "rainChance": 0.05
+    }
+  ]
 }
