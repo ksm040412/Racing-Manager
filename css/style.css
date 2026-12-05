@@ -575,6 +575,42 @@ body.has-tabbar {
 .ok-text { margin: 12px 0 0; color: var(--ok); font-size: 0.9rem; font-weight: 600; }
 .start-panel .btn-big { margin-top: 6px; }
 
+/* ---------- 예선 (Q1 → Q2 → Q3) ---------- */
+.step-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.step-chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.step-done { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.step-now { color: #fff; background: var(--accent); border-color: var(--accent); }
+.quali-session { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; }
+.quali-session > .table-wrap { border: none; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.quali-summary-line {
+  display: flex;
+  list-style: none;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding: 0 12px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.quali-summary-line::-webkit-details-marker { display: none; }
+.quali-summary-line::before { content: "▸"; margin-right: 8px; color: var(--text-dim); }
+.quali-session[open] > .quali-summary-line::before { content: "▾"; }
+.order-grid { display: grid; gap: 10px; margin-bottom: 4px; }
+.order-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.order-card .field-label { margin-top: 10px; }
+.order-card .seg-btn { background: var(--bg-panel); }
+.warning-text.small { font-size: 0.88rem; margin: 6px 0; }
+.data-table tr.row-out td { color: var(--text-dim); }
+.data-table tr.row-cut td { border-top: 2px solid var(--danger); }
+.data-table .warn-cell { color: var(--warn); }
+
 /* ---------- 레이스 결과 ---------- */
 .result-mine { border-left: 6px solid var(--team); }
 
@@ -584,6 +620,7 @@ body.has-tabbar {
   .cal-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
   .cal-round { grid-row: auto; }
   .cal-side { grid-column: auto; justify-content: flex-end; }
+  .order-grid { grid-template-columns: 1fr 1fr; }
 }
 
 /* ---------- 확인 창, 알림 ---------- */

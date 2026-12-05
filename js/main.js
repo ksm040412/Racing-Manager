@@ -3,6 +3,7 @@ import { loadWorld, validateWorld } from './data.js';
 import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, applyRaceResult } from './state.js';
 import { createRace, runToEnd, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
+import { createQualifying } from './sim/qualifying.js';
 import { weekendSeed } from './sim/season.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
@@ -65,7 +66,9 @@ const ctx = {
       const team = teamView(world, save, save.playerTeamId);
       const strategies = {};
       for (const d of team.drivers) strategies[d.id] = recommendStrategy(world, circuit, d);
-      ctx.weekend = { round, saveSeed: save.seed, circuitId: circuit.id, seed: weekendSeed(save.seed, round), grid: null, strategies };
+      const seed = weekendSeed(save.seed, round);
+      const quali = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: team.drivers.map((d) => d.id) });
+      ctx.weekend = { round, saveSeed: save.seed, circuitId: circuit.id, seed, quali, qualiOrders: {}, grid: null, strategies };
     }
     ctx.go('weekend');
   },

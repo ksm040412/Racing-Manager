@@ -1,9 +1,9 @@
 // 레이스 주말(전략) 화면: 서킷 정보, 예선, 드라이버별 타이어 전략, 레이스 시작.
 // 계산은 모두 js/sim/ 함수를 불러서 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
-import { teamById, driverById, teamView, formatTime, overtakingLabel, CIRCUIT_TYPE_NOTE } from './format.js';
+import { teamById, teamView, overtakingLabel, CIRCUIT_TYPE_NOTE } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
-import { runQualifying } from '../sim/race.js';
+import { qualiPanel } from './quali-panel.js';
 import { DRY_COMPOUNDS, checkStrategy, recommendStrategy, stintInfo, withExtraStop } from '../sim/strategy.js';
 
 const MAX_STOPS = 3;
@@ -98,53 +98,6 @@ function circuitPanel(world, circuit) {
   fact('피트 손실 시간', `약 ${circuit.pitLossTime}초`);
   panel.appendChild(facts);
   panel.appendChild(el('p', 'hint', CIRCUIT_TYPE_NOTE[circuit.type] || ''));
-  return panel;
-}
-
-function qualiPanel(ctx, circuit, team, redraw) {
-  const { world } = ctx;
-  const wk = ctx.weekend;
-  const panel = box('panel');
-  panel.appendChild(el('h2', 'panel-title', '예선'));
-  if (!wk.grid) {
-    panel.appendChild(el('p', 'hint', '예선 기록 순서대로 레이스 출발 순서(그리드)가 정해져요.'));
-    panel.appendChild(button('예선 시작', () => {
-      wk.grid = runQualifying(world, circuit.id, wk.seed);
-      redraw();
-    }, 'primary'));
-    return panel;
-  }
-
-  const mineIds = new Set(team.drivers.map((d) => d.id));
-  const myPlaces = wk.grid
-    .map((g, i) => ({ g, i }))
-    .filter(({ g }) => mineIds.has(g.driverId))
-    .map(({ g, i }) => `${driverById(world, g.driverId).name} ${i + 1}번째`);
-  panel.appendChild(el('p', 'quali-summary', `출발 순서: ${myPlaces.join(' · ')}`));
-
-  const table = el('table', 'data-table');
-  const head = el('tr');
-  ['출발', '드라이버', '팀', '기록', '차이'].forEach((h) => head.appendChild(el('th', null, h)));
-  const thead = el('thead');
-  thead.appendChild(head);
-  table.appendChild(thead);
-  const tbody = el('tbody');
-  const pole = wk.grid[0].time;
-  wk.grid.forEach((g, i) => {
-    const tr = el('tr', mineIds.has(g.driverId) ? 'row-mine' : null);
-    const t = teamById(world, g.teamId);
-    tr.appendChild(el('td', 'num', String(i + 1)));
-    const name = el('td');
-    name.appendChild(teamTag(t, driverById(world, g.driverId).name));
-    tr.appendChild(name);
-    tr.appendChild(el('td', 'dim', t.name));
-    tr.appendChild(el('td', 'num', formatTime(g.time)));
-    tr.appendChild(el('td', 'num dim', i === 0 ? '-' : `+${(g.time - pole).toFixed(3)}`));
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  const wrap = box('table-wrap', table);
-  panel.appendChild(wrap);
   return panel;
 }
 

@@ -93,6 +93,31 @@ export function validateWorld(world) {
     const m = world.balance?.paceModes?.[mode];
     if (!m || !isNum(m.pace) || !isNum(m.wear) || m.wear <= 0) err(`balance.paceModes.${mode}: pace, wear 숫자가 필요해요`);
   }
+  const qc = world.balance?.qualifying;
+  if (!qc || !Array.isArray(qc.sessions) || !qc.sessions.length) {
+    err('balance.qualifying.sessions: 예선 단계 목록이 필요해요');
+  } else {
+    let prev = Infinity;
+    qc.sessions.forEach((sess, i) => {
+      const last = i === qc.sessions.length - 1;
+      if (!isText(sess.name) || !Number.isInteger(sess.advance)) err(`예선 ${i + 1}단계: name과 advance(정수)가 필요해요`);
+      else if (last ? sess.advance !== 0 : !(sess.advance > 0 && sess.advance < prev)) err(`예선 ${sess.name}: advance는 단계마다 줄어야 하고 마지막은 0이어야 해요`);
+      if (!last) prev = sess.advance;
+    });
+    if (Number.isFinite(prev) && prev >= EXPECTED_TEAMS * 2) err('예선 첫 단계 advance가 출전 인원보다 많아요');
+    if (!Number.isInteger(qc.maxRuns) || qc.maxRuns < 1) err('balance.qualifying.maxRuns: 1 이상의 정수가 필요해요');
+    if (!Number.isInteger(qc.newSoftSets) || qc.newSoftSets < 1) err('balance.qualifying.newSoftSets: 1 이상의 정수가 필요해요');
+    for (const key of ['usedTyrePenalty', 'trackEvolutionPerRun', 'mistakeLossMin', 'mistakeLossMax']) {
+      if (!isNum(qc[key]) || qc[key] < 0) err(`balance.qualifying.${key}: 0 이상의 숫자가 필요해요`);
+    }
+    if (!isNum(qc.mistakeDeleteShare) || qc.mistakeDeleteShare < 0 || qc.mistakeDeleteShare > 1) err('balance.qualifying.mistakeDeleteShare: 0~1 숫자가 필요해요');
+    for (const mode of ['safe', 'normal', 'attack']) {
+      const m = qc.pushModes?.[mode];
+      if (!m || !isText(m.name) || !isNum(m.pace) || !isNum(m.mistake) || m.mistake < 0 || m.mistake > 1) {
+        err(`balance.qualifying.pushModes.${mode}: name, pace, mistake(0~1)가 필요해요`);
+      }
+    }
+  }
   const compounds = world.tyres?.compounds ?? {};
   for (const c of ['soft', 'medium', 'hard', 'intermediate', 'wet']) {
     const t = compounds[c];
