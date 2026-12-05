@@ -4,7 +4,7 @@
 //   VERSION이 바뀌어야 기기들이 새 파일을 받고 "새 버전이 있어요" 버튼이 뜬다.
 //   새 파일을 만들면 FILES 목록에도 넣는다 (빠뜨려도 인터넷이 될 때 한 번 받아 저장하지만, 첫 실행부터 오프라인이면 없다).
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `racing-manager-${VERSION}`;
 
 const FILES = [
@@ -13,7 +13,10 @@ const FILES = [
   'manifest.webmanifest',
   'css/style.css',
   'data/world.json',
-  'icons/icon.svg',
+  'icons/icon-180.png',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/favicon-64.png',
   'js/main.js',
   'js/pwa.js',
   'js/data.js',
@@ -47,22 +50,11 @@ const FILES = [
   'js/ui/sim-test.js',
 ];
 
-// 없어도 되는 파일 (PNG 아이콘은 개발자가 make-icons.html로 만들어 올린 뒤에 생긴다)
-const OPTIONAL_FILES = ['icons/icon-180.png', 'icons/icon-512.png'];
-
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     // cache: 'reload' = 브라우저의 HTTP 캐시를 건너뛰고 서버에서 새로 받는다 (예전 파일이 섞이지 않게)
     await cache.addAll(FILES.map((url) => new Request(url, { cache: 'reload' })));
-    await Promise.all(OPTIONAL_FILES.map(async (url) => {
-      try {
-        const res = await fetch(new Request(url, { cache: 'reload' }));
-        if (res.ok) await cache.put(url, res);
-      } catch (err) {
-        // 없거나 받지 못하면 넘어간다
-      }
-    }));
     // 새 버전은 바로 바꾸지 않고 기다린다. 화면의 "새 버전" 버튼을 누르면 바꾼다 (게임 도중 갑자기 바뀌지 않게)
   })());
 });
@@ -87,7 +79,6 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith('/make-icons.html')) return; // 임시 도구 페이지는 저장하지 않는다
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
