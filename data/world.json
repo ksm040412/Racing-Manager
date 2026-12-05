@@ -1,7 +1,7 @@
 {
   "version": 1,
   "season": {
-    "startYear": 2027,
+    "startYear": 2026,
     "points": [
       25,
       18,
@@ -115,15 +115,15 @@
   },
   "teams": [
     {
-      "id": "aurora",
-      "name": "오로라 다이내믹스",
-      "color": "#4f8cff",
+      "id": "mercedes",
+      "name": "메르세데스",
+      "color": "#27f4d2",
       "tier": "strong",
-      "budget": 145,
-      "carId": "car-aurora",
+      "budget": 150,
+      "carId": "car-mercedes",
       "driverIds": [
-        "d01",
-        "d02"
+        "russell",
+        "antonelli"
       ],
       "boardGoal": {
         "type": "constructorPosition",
@@ -132,15 +132,15 @@
       }
     },
     {
-      "id": "voltrix",
-      "name": "볼트릭스 레이싱",
-      "color": "#ffcc00",
+      "id": "ferrari",
+      "name": "페라리",
+      "color": "#e8002d",
       "tier": "strong",
-      "budget": 140,
-      "carId": "car-voltrix",
+      "budget": 150,
+      "carId": "car-ferrari",
       "driverIds": [
-        "d03",
-        "d04"
+        "leclerc",
+        "hamilton"
       ],
       "boardGoal": {
         "type": "constructorPosition",
@@ -149,49 +149,32 @@
       }
     },
     {
-      "id": "kestrel",
-      "name": "케스트럴 모터스포츠",
-      "color": "#19c3a0",
-      "tier": "midfield",
-      "budget": 115,
-      "carId": "car-kestrel",
+      "id": "mclaren",
+      "name": "맥라렌",
+      "color": "#ff8000",
+      "tier": "strong",
+      "budget": 150,
+      "carId": "car-mclaren",
       "driverIds": [
-        "d05",
-        "d06"
+        "norris",
+        "piastri"
       ],
       "boardGoal": {
         "type": "constructorPosition",
-        "target": 3,
-        "text": "컨스트럭터 3위 이내"
+        "target": 2,
+        "text": "컨스트럭터 2위 이내"
       }
     },
     {
-      "id": "ion",
-      "name": "이온 퍼포먼스",
-      "color": "#a259ff",
+      "id": "redbull",
+      "name": "레드불 레이싱",
+      "color": "#3671c6",
       "tier": "midfield",
-      "budget": 105,
-      "carId": "car-ion",
+      "budget": 145,
+      "carId": "car-redbull",
       "driverIds": [
-        "d07",
-        "d08"
-      ],
-      "boardGoal": {
-        "type": "constructorPosition",
-        "target": 5,
-        "text": "컨스트럭터 5위 이내"
-      }
-    },
-    {
-      "id": "hyperion",
-      "name": "하이페리온 GP",
-      "color": "#ff7a1a",
-      "tier": "midfield",
-      "budget": 110,
-      "carId": "car-hyperion",
-      "driverIds": [
-        "d09",
-        "d10"
+        "verstappen",
+        "hadjar"
       ],
       "boardGoal": {
         "type": "constructorPosition",
@@ -200,32 +183,32 @@
       }
     },
     {
-      "id": "northwind",
-      "name": "노스윈드 레이싱",
-      "color": "#7fd44c",
+      "id": "williams",
+      "name": "윌리엄스",
+      "color": "#64c4ff",
       "tier": "midfield",
-      "budget": 100,
-      "carId": "car-northwind",
+      "budget": 120,
+      "carId": "car-williams",
       "driverIds": [
-        "d11",
-        "d12"
+        "albon",
+        "sainz"
       ],
       "boardGoal": {
         "type": "constructorPosition",
-        "target": 6,
-        "text": "컨스트럭터 6위 이내"
+        "target": 5,
+        "text": "컨스트럭터 5위 이내"
       }
     },
     {
-      "id": "celeste",
-      "name": "셀레스트 오토",
-      "color": "#ff5fa2",
+      "id": "racingbulls",
+      "name": "레이싱 불스",
+      "color": "#6692ff",
       "tier": "midfield",
-      "budget": 95,
-      "carId": "car-celeste",
+      "budget": 110,
+      "carId": "car-racingbulls",
       "driverIds": [
-        "d13",
-        "d14"
+        "lawson",
+        "lindblad"
       ],
       "boardGoal": {
         "type": "constructorPosition",
@@ -234,15 +217,32 @@
       }
     },
     {
-      "id": "tideline",
-      "name": "타이드라인 레이싱",
-      "color": "#b08d57",
-      "tier": "backmarker",
-      "budget": 82,
-      "carId": "car-tideline",
+      "id": "haas",
+      "name": "하스",
+      "color": "#9ea3a8",
+      "tier": "midfield",
+      "budget": 105,
+      "carId": "car-haas",
       "driverIds": [
-        "d15",
-        "d16"
+        "ocon",
+        "bearman"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 7,
+        "text": "컨스트럭터 7위 이내"
+      }
+    },
+    {
+      "id": "alpine",
+      "name": "알핀",
+      "color": "#0093cc",
+      "tier": "midfield",
+      "budget": 110,
+      "carId": "car-alpine",
+      "driverIds": [
+        "gasly",
+        "colapinto"
       ],
       "boardGoal": {
         "type": "constructorPosition",
@@ -251,32 +251,49 @@
       }
     },
     {
-      "id": "pegasus",
-      "name": "페가수스 워크스",
-      "color": "#e8e8e8",
+      "id": "astonmartin",
+      "name": "애스턴 마틴",
+      "color": "#229971",
       "tier": "backmarker",
-      "budget": 78,
-      "carId": "car-pegasus",
+      "budget": 140,
+      "carId": "car-astonmartin",
       "driverIds": [
-        "d17",
-        "d18"
+        "alonso",
+        "stroll"
       ],
       "boardGoal": {
-        "type": "pointsFinishes",
-        "target": 3,
-        "text": "포인트 3회 이상"
+        "type": "constructorPosition",
+        "target": 9,
+        "text": "컨스트럭터 9위 이내"
       }
     },
     {
-      "id": "ember",
-      "name": "엠버 레이싱",
-      "color": "#d62839",
+      "id": "audi",
+      "name": "아우디",
+      "color": "#ff5a1f",
       "tier": "backmarker",
-      "budget": 72,
-      "carId": "car-ember",
+      "budget": 120,
+      "carId": "car-audi",
       "driverIds": [
-        "d19",
-        "d20"
+        "hulkenberg",
+        "bortoleto"
+      ],
+      "boardGoal": {
+        "type": "constructorPosition",
+        "target": 10,
+        "text": "컨스트럭터 10위 이내"
+      }
+    },
+    {
+      "id": "cadillac",
+      "name": "캐딜락",
+      "color": "#f5f5f5",
+      "tier": "backmarker",
+      "budget": 110,
+      "carId": "car-cadillac",
+      "driverIds": [
+        "perez",
+        "bottas"
       ],
       "boardGoal": {
         "type": "pointsFinishes",
@@ -287,388 +304,421 @@
   ],
   "cars": [
     {
-      "id": "car-aurora",
-      "powerUnit": 91,
-      "aero": 93,
+      "id": "car-mercedes",
+      "powerUnit": 94,
+      "aero": 91,
       "chassis": 90,
       "reliability": 88
     },
     {
-      "id": "car-voltrix",
-      "powerUnit": 94,
-      "aero": 89,
-      "chassis": 88,
+      "id": "car-ferrari",
+      "powerUnit": 91,
+      "aero": 92,
+      "chassis": 90,
       "reliability": 85
     },
     {
-      "id": "car-kestrel",
-      "powerUnit": 85,
-      "aero": 84,
-      "chassis": 86,
-      "reliability": 86
+      "id": "car-mclaren",
+      "powerUnit": 90,
+      "aero": 93,
+      "chassis": 91,
+      "reliability": 87
     },
     {
-      "id": "car-ion",
-      "powerUnit": 83,
-      "aero": 86,
-      "chassis": 82,
-      "reliability": 80
-    },
-    {
-      "id": "car-hyperion",
+      "id": "car-redbull",
       "powerUnit": 86,
-      "aero": 81,
-      "chassis": 83,
-      "reliability": 83
-    },
-    {
-      "id": "car-northwind",
-      "powerUnit": 82,
-      "aero": 83,
-      "chassis": 84,
-      "reliability": 88
-    },
-    {
-      "id": "car-celeste",
-      "powerUnit": 84,
-      "aero": 82,
-      "chassis": 81,
-      "reliability": 79
-    },
-    {
-      "id": "car-tideline",
-      "powerUnit": 76,
-      "aero": 74,
-      "chassis": 77,
+      "aero": 87,
+      "chassis": 86,
       "reliability": 82
     },
     {
-      "id": "car-pegasus",
-      "powerUnit": 74,
-      "aero": 77,
-      "chassis": 73,
+      "id": "car-williams",
+      "powerUnit": 85,
+      "aero": 83,
+      "chassis": 84,
+      "reliability": 86
+    },
+    {
+      "id": "car-racingbulls",
+      "powerUnit": 84,
+      "aero": 82,
+      "chassis": 82,
+      "reliability": 81
+    },
+    {
+      "id": "car-haas",
+      "powerUnit": 83,
+      "aero": 81,
+      "chassis": 82,
+      "reliability": 83
+    },
+    {
+      "id": "car-alpine",
+      "powerUnit": 84,
+      "aero": 81,
+      "chassis": 81,
+      "reliability": 82
+    },
+    {
+      "id": "car-astonmartin",
+      "powerUnit": 76,
+      "aero": 80,
+      "chassis": 77,
+      "reliability": 74
+    },
+    {
+      "id": "car-audi",
+      "powerUnit": 75,
+      "aero": 74,
+      "chassis": 76,
       "reliability": 78
     },
     {
-      "id": "car-ember",
-      "powerUnit": 72,
+      "id": "car-cadillac",
+      "powerUnit": 74,
       "aero": 73,
-      "chassis": 75,
-      "reliability": 74
+      "chassis": 74,
+      "reliability": 76
     }
   ],
   "drivers": [
     {
-      "id": "d01",
-      "name": "마테오 리베라토",
-      "nationality": "이탈리아",
-      "age": 27,
-      "speed": 95,
-      "consistency": 90,
-      "overtaking": 92,
-      "defending": 88,
-      "tyreManagement": 89,
-      "salary": 38,
-      "contractEnd": 2029
-    },
-    {
-      "id": "d02",
-      "name": "소렌 학스타드",
-      "nationality": "노르웨이",
-      "age": 31,
-      "speed": 92,
-      "consistency": 93,
-      "overtaking": 86,
-      "defending": 90,
-      "tyreManagement": 91,
-      "salary": 30,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d03",
-      "name": "이반 코발렌코",
-      "nationality": "우크라이나",
-      "age": 25,
-      "speed": 94,
-      "consistency": 87,
-      "overtaking": 93,
-      "defending": 85,
-      "tyreManagement": 84,
-      "salary": 34,
-      "contractEnd": 2029
-    },
-    {
-      "id": "d04",
-      "name": "라파엘 두아르테",
-      "nationality": "포르투갈",
-      "age": 29,
-      "speed": 89,
-      "consistency": 90,
-      "overtaking": 85,
-      "defending": 87,
-      "tyreManagement": 88,
-      "salary": 18,
-      "contractEnd": 2027
-    },
-    {
-      "id": "d05",
-      "name": "한서준",
-      "nationality": "대한민국",
-      "age": 23,
-      "speed": 88,
-      "consistency": 84,
-      "overtaking": 87,
-      "defending": 82,
-      "tyreManagement": 83,
-      "salary": 9,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d06",
-      "name": "오웬 프리처드",
+      "id": "russell",
+      "name": "조지 러셀",
       "nationality": "영국",
-      "age": 33,
-      "speed": 86,
-      "consistency": 91,
-      "overtaking": 82,
+      "age": 28,
+      "speed": 93,
+      "consistency": 90,
+      "overtaking": 88,
       "defending": 89,
-      "tyreManagement": 90,
-      "salary": 12,
+      "tyreManagement": 88,
+      "salary": 25,
       "contractEnd": 2027
     },
     {
-      "id": "d07",
-      "name": "레아 마르샹",
-      "nationality": "프랑스",
-      "age": 24,
-      "speed": 87,
-      "consistency": 85,
-      "overtaking": 88,
+      "id": "antonelli",
+      "name": "안드레아 키미 안토넬리",
+      "nationality": "이탈리아",
+      "age": 19,
+      "speed": 89,
+      "consistency": 80,
+      "overtaking": 87,
       "defending": 80,
       "tyreManagement": 82,
-      "salary": 8,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d08",
-      "name": "타카세 렌",
-      "nationality": "일본",
-      "age": 28,
-      "speed": 85,
-      "consistency": 86,
-      "overtaking": 83,
-      "defending": 84,
-      "tyreManagement": 85,
-      "salary": 7,
-      "contractEnd": 2027
-    },
-    {
-      "id": "d09",
-      "name": "디에고 알타미라노",
-      "nationality": "아르헨티나",
-      "age": 30,
-      "speed": 87,
-      "consistency": 83,
-      "overtaking": 89,
-      "defending": 84,
-      "tyreManagement": 81,
-      "salary": 11,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d10",
-      "name": "루카스 베버",
-      "nationality": "독일",
-      "age": 21,
-      "speed": 84,
-      "consistency": 80,
-      "overtaking": 84,
-      "defending": 79,
-      "tyreManagement": 80,
-      "salary": 3,
-      "contractEnd": 2029
-    },
-    {
-      "id": "d11",
-      "name": "에밀 린드크비스트",
-      "nationality": "스웨덴",
-      "age": 35,
-      "speed": 84,
-      "consistency": 92,
-      "overtaking": 80,
-      "defending": 90,
-      "tyreManagement": 92,
-      "salary": 10,
-      "contractEnd": 2027
-    },
-    {
-      "id": "d12",
-      "name": "카이 마칼라니",
-      "nationality": "뉴질랜드",
-      "age": 22,
-      "speed": 85,
-      "consistency": 81,
-      "overtaking": 86,
-      "defending": 78,
-      "tyreManagement": 79,
-      "salary": 3,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d13",
-      "name": "바스티앙 모로",
-      "nationality": "프랑스",
-      "age": 26,
-      "speed": 86,
-      "consistency": 84,
-      "overtaking": 85,
-      "defending": 83,
-      "tyreManagement": 84,
-      "salary": 8,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d14",
-      "name": "아니카 쿠이퍼스",
-      "nationality": "네덜란드",
-      "age": 27,
-      "speed": 83,
-      "consistency": 86,
-      "overtaking": 81,
-      "defending": 85,
-      "tyreManagement": 86,
-      "salary": 5,
-      "contractEnd": 2027
-    },
-    {
-      "id": "d15",
-      "name": "페드로 사우세도",
-      "nationality": "멕시코",
-      "age": 32,
-      "speed": 82,
-      "consistency": 85,
-      "overtaking": 81,
-      "defending": 86,
-      "tyreManagement": 84,
-      "salary": 5,
-      "contractEnd": 2027
-    },
-    {
-      "id": "d16",
-      "name": "노아 할버슨",
-      "nationality": "캐나다",
-      "age": 20,
-      "speed": 81,
-      "consistency": 76,
-      "overtaking": 82,
-      "defending": 77,
-      "tyreManagement": 75,
-      "salary": 1.5,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d17",
-      "name": "얀 노보트니",
-      "nationality": "체코",
-      "age": 34,
-      "speed": 80,
-      "consistency": 88,
-      "overtaking": 78,
-      "defending": 86,
-      "tyreManagement": 88,
       "salary": 4,
       "contractEnd": 2027
     },
     {
-      "id": "d18",
-      "name": "아메드 엘아마리",
-      "nationality": "모로코",
-      "age": 23,
-      "speed": 82,
-      "consistency": 78,
-      "overtaking": 83,
-      "defending": 76,
-      "tyreManagement": 77,
-      "salary": 1.5,
-      "contractEnd": 2028
+      "id": "leclerc",
+      "name": "샤를 르클레르",
+      "nationality": "모나코",
+      "age": 28,
+      "speed": 95,
+      "consistency": 87,
+      "overtaking": 90,
+      "defending": 88,
+      "tyreManagement": 86,
+      "salary": 35,
+      "contractEnd": 2029
     },
     {
-      "id": "d19",
-      "name": "첸 위안하오",
-      "nationality": "중국",
-      "age": 22,
-      "speed": 81,
-      "consistency": 77,
-      "overtaking": 80,
-      "defending": 78,
-      "tyreManagement": 78,
-      "salary": 1.2,
-      "contractEnd": 2028
+      "id": "hamilton",
+      "name": "루이스 해밀턴",
+      "nationality": "영국",
+      "age": 41,
+      "speed": 91,
+      "consistency": 90,
+      "overtaking": 91,
+      "defending": 90,
+      "tyreManagement": 92,
+      "salary": 50,
+      "contractEnd": 2026
     },
     {
-      "id": "d20",
-      "name": "브루노 카르발류",
-      "nationality": "브라질",
-      "age": 37,
-      "speed": 78,
-      "consistency": 89,
-      "overtaking": 76,
-      "defending": 85,
+      "id": "norris",
+      "name": "랜도 노리스",
+      "nationality": "영국",
+      "age": 26,
+      "speed": 93,
+      "consistency": 88,
+      "overtaking": 89,
+      "defending": 86,
       "tyreManagement": 89,
+      "salary": 35,
+      "contractEnd": 2027
+    },
+    {
+      "id": "piastri",
+      "name": "오스카 피아스트리",
+      "nationality": "호주",
+      "age": 24,
+      "speed": 93,
+      "consistency": 91,
+      "overtaking": 88,
+      "defending": 88,
+      "tyreManagement": 89,
+      "salary": 25,
+      "contractEnd": 2028
+    },
+    {
+      "id": "verstappen",
+      "name": "막스 페르스타펜",
+      "nationality": "네덜란드",
+      "age": 28,
+      "speed": 97,
+      "consistency": 93,
+      "overtaking": 95,
+      "defending": 92,
+      "tyreManagement": 92,
+      "salary": 55,
+      "contractEnd": 2028
+    },
+    {
+      "id": "hadjar",
+      "name": "아이작 하자르",
+      "nationality": "프랑스",
+      "age": 21,
+      "speed": 87,
+      "consistency": 84,
+      "overtaking": 85,
+      "defending": 82,
+      "tyreManagement": 83,
       "salary": 3,
       "contractEnd": 2027
     },
     {
-      "id": "d21",
-      "name": "베이티 사아리넨",
-      "nationality": "핀란드",
-      "age": 19,
-      "speed": 80,
-      "consistency": 74,
-      "overtaking": 79,
-      "defending": 72,
-      "tyreManagement": 73,
-      "salary": 0.5,
+      "id": "albon",
+      "name": "알렉산더 알본",
+      "nationality": "태국",
+      "age": 30,
+      "speed": 88,
+      "consistency": 88,
+      "overtaking": 86,
+      "defending": 87,
+      "tyreManagement": 87,
+      "salary": 10,
       "contractEnd": 2027
     },
     {
-      "id": "d22",
-      "name": "알레한드로 페냐",
+      "id": "sainz",
+      "name": "카를로스 사인츠",
       "nationality": "스페인",
+      "age": 31,
+      "speed": 90,
+      "consistency": 90,
+      "overtaking": 88,
+      "defending": 89,
+      "tyreManagement": 89,
+      "salary": 15,
+      "contractEnd": 2027
+    },
+    {
+      "id": "lawson",
+      "name": "리암 로슨",
+      "nationality": "뉴질랜드",
       "age": 24,
-      "speed": 79,
-      "consistency": 79,
-      "overtaking": 77,
+      "speed": 84,
+      "consistency": 80,
+      "overtaking": 85,
+      "defending": 82,
+      "tyreManagement": 80,
+      "salary": 3,
+      "contractEnd": 2026
+    },
+    {
+      "id": "lindblad",
+      "name": "아르비드 린드블라드",
+      "nationality": "영국",
+      "age": 18,
+      "speed": 83,
+      "consistency": 76,
+      "overtaking": 84,
+      "defending": 77,
+      "tyreManagement": 78,
+      "salary": 1,
+      "contractEnd": 2027
+    },
+    {
+      "id": "ocon",
+      "name": "에스테반 오콘",
+      "nationality": "프랑스",
+      "age": 29,
+      "speed": 86,
+      "consistency": 88,
+      "overtaking": 85,
+      "defending": 87,
+      "tyreManagement": 85,
+      "salary": 8,
+      "contractEnd": 2026
+    },
+    {
+      "id": "bearman",
+      "name": "올리버 베어먼",
+      "nationality": "영국",
+      "age": 20,
+      "speed": 85,
+      "consistency": 81,
+      "overtaking": 86,
+      "defending": 80,
+      "tyreManagement": 81,
+      "salary": 3,
+      "contractEnd": 2027
+    },
+    {
+      "id": "gasly",
+      "name": "피에르 가슬리",
+      "nationality": "프랑스",
+      "age": 30,
+      "speed": 87,
+      "consistency": 87,
+      "overtaking": 85,
+      "defending": 85,
+      "tyreManagement": 85,
+      "salary": 10,
+      "contractEnd": 2028
+    },
+    {
+      "id": "colapinto",
+      "name": "프랑코 콜라핀토",
+      "nationality": "아르헨티나",
+      "age": 22,
+      "speed": 82,
+      "consistency": 77,
+      "overtaking": 83,
+      "defending": 79,
+      "tyreManagement": 79,
+      "salary": 2,
+      "contractEnd": 2026
+    },
+    {
+      "id": "alonso",
+      "name": "페르난도 알론소",
+      "nationality": "스페인",
+      "age": 44,
+      "speed": 91,
+      "consistency": 92,
+      "overtaking": 92,
+      "defending": 94,
+      "tyreManagement": 93,
+      "salary": 20,
+      "contractEnd": 2026
+    },
+    {
+      "id": "stroll",
+      "name": "랜스 스트롤",
+      "nationality": "캐나다",
+      "age": 27,
+      "speed": 82,
+      "consistency": 80,
+      "overtaking": 82,
+      "defending": 81,
+      "tyreManagement": 82,
+      "salary": 12,
+      "contractEnd": 2027
+    },
+    {
+      "id": "hulkenberg",
+      "name": "니코 휠켄베르크",
+      "nationality": "독일",
+      "age": 38,
+      "speed": 86,
+      "consistency": 89,
+      "overtaking": 83,
+      "defending": 86,
+      "tyreManagement": 86,
+      "salary": 8,
+      "contractEnd": 2026
+    },
+    {
+      "id": "bortoleto",
+      "name": "가브리에우 보르톨레투",
+      "nationality": "브라질",
+      "age": 21,
+      "speed": 85,
+      "consistency": 83,
+      "overtaking": 84,
+      "defending": 81,
+      "tyreManagement": 82,
+      "salary": 2,
+      "contractEnd": 2027
+    },
+    {
+      "id": "perez",
+      "name": "세르히오 페레스",
+      "nationality": "멕시코",
+      "age": 36,
+      "speed": 86,
+      "consistency": 85,
+      "overtaking": 88,
+      "defending": 86,
+      "tyreManagement": 91,
+      "salary": 10,
+      "contractEnd": 2027
+    },
+    {
+      "id": "bottas",
+      "name": "발테리 보타스",
+      "nationality": "핀란드",
+      "age": 36,
+      "speed": 86,
+      "consistency": 88,
+      "overtaking": 82,
+      "defending": 85,
+      "tyreManagement": 86,
+      "salary": 8,
+      "contractEnd": 2027
+    },
+    {
+      "id": "tsunoda",
+      "name": "츠노다 유키",
+      "nationality": "일본",
+      "age": 25,
+      "speed": 86,
+      "consistency": 81,
+      "overtaking": 85,
+      "defending": 80,
+      "tyreManagement": 81,
+      "salary": 3,
+      "contractEnd": 2026
+    },
+    {
+      "id": "zhou",
+      "name": "저우관위",
+      "nationality": "중국",
+      "age": 26,
+      "speed": 82,
+      "consistency": 84,
+      "overtaking": 80,
+      "defending": 82,
+      "tyreManagement": 83,
+      "salary": 2,
+      "contractEnd": 2026
+    },
+    {
+      "id": "drugovich",
+      "name": "펠리피 드루고비치",
+      "nationality": "브라질",
+      "age": 25,
+      "speed": 82,
+      "consistency": 82,
+      "overtaking": 81,
+      "defending": 80,
+      "tyreManagement": 81,
+      "salary": 1,
+      "contractEnd": 2026
+    },
+    {
+      "id": "doohan",
+      "name": "잭 두한",
+      "nationality": "호주",
+      "age": 23,
+      "speed": 81,
+      "consistency": 78,
+      "overtaking": 80,
       "defending": 78,
       "tyreManagement": 78,
-      "salary": 0.8,
-      "contractEnd": 2027
-    },
-    {
-      "id": "d23",
-      "name": "이사벨라 콘티",
-      "nationality": "이탈리아",
-      "age": 21,
-      "speed": 79,
-      "consistency": 76,
-      "overtaking": 80,
-      "defending": 74,
-      "tyreManagement": 76,
-      "salary": 0.6,
-      "contractEnd": 2028
-    },
-    {
-      "id": "d24",
-      "name": "박도윤",
-      "nationality": "대한민국",
-      "age": 19,
-      "speed": 78,
-      "consistency": 73,
-      "overtaking": 79,
-      "defending": 71,
-      "tyreManagement": 72,
-      "salary": 0.4,
-      "contractEnd": 2028
+      "salary": 1,
+      "contractEnd": 2026
     }
   ],
   "circuits": [

@@ -8,7 +8,8 @@ export { carScore };
 const WORLD_URL = new URL('../data/world.json', import.meta.url);
 
 const TIERS = ['strong', 'midfield', 'backmarker'];
-const EXPECTED_TIER_COUNT = { strong: 2, midfield: 5, backmarker: 3 };
+const EXPECTED_TEAMS = 11;
+const EXPECTED_TIER_COUNT = { strong: 3, midfield: 5, backmarker: 3 };
 const CIRCUIT_TYPES = ['고속', '시가지', '테크니컬', '밸런스'];
 const BOARD_GOAL_TYPES = ['constructorPosition', 'pointsFinishes'];
 const CAR_STATS = ['powerUnit', 'aero', 'chassis', 'reliability'];
@@ -135,7 +136,7 @@ export function validateWorld(world) {
       err(`${label}: 이사회 목표(type, target, text)가 잘못됐어요`);
     }
   }
-  if (world.teams.length !== 10) err(`팀은 10개여야 해요 (지금 ${world.teams.length}개)`);
+  if (world.teams.length !== EXPECTED_TEAMS) err(`팀은 ${EXPECTED_TEAMS}개여야 해요 (지금 ${world.teams.length}개)`);
   for (const tier of TIERS) {
     if (tierCount[tier] !== EXPECTED_TIER_COUNT[tier]) {
       warn(`${tier} 등급 팀이 ${tierCount[tier]}개예요 (계획: ${EXPECTED_TIER_COUNT[tier]}개)`);
@@ -153,7 +154,7 @@ export function validateWorld(world) {
     const label = `드라이버 "${d.name ?? d.id}"`;
     if (!isText(d.name)) err(`${label}: 이름이 없어요`);
     if (!isText(d.nationality)) err(`${label}: 국적이 없어요`);
-    checkRange(`${label} 나이`, d.age, 19, 38);
+    checkRange(`${label} 나이`, d.age, 17, 45);
     for (const s of DRIVER_STATS) checkRange(`${label} ${s}`, d[s], 0, 100);
     checkRange(`${label} 연봉`, d.salary, 0, 100);
     if (!Number.isInteger(d.contractEnd) || d.contractEnd < (world.season?.startYear ?? 0)) {
@@ -161,7 +162,7 @@ export function validateWorld(world) {
     }
   }
   const reserves = world.drivers.filter((d) => !driverOwner.has(d.id));
-  if (world.drivers.length - reserves.length !== 20) err('팀에 소속된 드라이버는 20명이어야 해요');
+  if (world.drivers.length - reserves.length !== EXPECTED_TEAMS * 2) err(`팀에 소속된 드라이버는 ${EXPECTED_TEAMS * 2}명이어야 해요`);
   if (reserves.length < 1) warn('예비 드라이버가 없어요');
 
   // 서킷
