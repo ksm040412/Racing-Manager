@@ -147,6 +147,31 @@ export function validateWorld(world) {
       if (!isNum(ic.crashModeFactor?.[mode])) err(`balance.incidents.crashModeFactor.${mode}: 숫자가 필요해요`);
     }
   }
+  const eco = world.economy;
+  if (!eco || !Array.isArray(eco.prizeByPosition) || !eco.prizeByPosition.every((x) => isNum(x) && x >= 0)) {
+    err('economy.prizeByPosition: 순위별 상금 목록이 필요해요');
+  }
+  const dv = eco?.development;
+  if (!dv) err('economy.development: 개발 수치가 필요해요');
+  else {
+    for (const a of ['powerUnit', 'aero', 'chassis', 'reliability']) {
+      if (!dv.areas?.[a] || !isText(dv.areas[a].name) || !Number.isInteger(dv.areas[a].delay) || dv.areas[a].delay < 1) {
+        err(`economy.development.areas.${a}: name, delay(1 이상 정수)가 필요해요`);
+      }
+    }
+    for (const p of ['small', 'medium', 'large']) {
+      const pk = dv.packages?.[p];
+      if (!pk || !isText(pk.name) || !isNum(pk.cost) || pk.cost <= 0 || !isNum(pk.gain) || pk.gain <= 0) {
+        err(`economy.development.packages.${p}: name, cost, gain(0보다 큼)이 필요해요`);
+      }
+    }
+    for (const k of ['maxStat', 'headroomBase', 'headroomMin', 'headroomMax', 'repeatFactor', 'resultSpread', 'lateSeasonRound', 'backmarkerLateBonus']) {
+      if (!isNum(dv[k]) || dv[k] < 0) err(`economy.development.${k}: 0 이상의 숫자가 필요해요`);
+    }
+  }
+  for (const k of ['reserve', 'paceRounds', 'strongLateSkip', 'reliabilityWeight']) {
+    if (!isNum(eco?.ai?.[k]) || eco.ai[k] < 0) err(`economy.ai.${k}: 0 이상의 숫자가 필요해요`);
+  }
   const tm = world.tyres?.model;
   if (!tm || !isNum(tm.wearPenaltyPer100) || !isNum(tm.cliffStart) || !isNum(tm.cliffFactor)) {
     err('tyres.model: wearPenaltyPer100, cliffStart, cliffFactor가 필요해요');
@@ -164,6 +189,7 @@ export function validateWorld(world) {
     if (!TIERS.includes(t.tier)) err(`${label}: 등급은 ${TIERS.join('/')} 중 하나여야 해요 (${t.tier})`);
     else tierCount[t.tier] += 1;
     checkRange(`${label} 예산`, t.budget, 1, 1000);
+    checkRange(`${label} 스폰서 수입`, t.sponsor, 0, 1000);
 
     if (!carsById.has(t.carId)) err(`${label}: 없는 차량 "${t.carId}"를 가리켜요`);
     else if (carOwner.has(t.carId)) err(`${label}: 차량 "${t.carId}"를 "${carOwner.get(t.carId)}" 팀과 같이 써요`);

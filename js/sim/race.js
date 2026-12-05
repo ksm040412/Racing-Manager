@@ -11,7 +11,7 @@
 // 3단계-1: 날씨(비·노면 젖음), 고장·사고 리타이어, 세이프티카, AI의 날씨·세이프티카 대응.
 
 import { createRng } from './random.js';
-import { carScore, lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm } from './pace.js';
+import { carScore, lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, copyCarStats, carStatsOf } from './pace.js';
 import { runQualifying } from './qualifying.js';
 import {
   weatherPlan,
@@ -40,6 +40,7 @@ import {
  * options.grid: runQualifying 결과 (없으면 예선을 바로 돌린다)
  * options.strategies: { [driverId]: { startTyre, stops: [{lap, tyre}] } } 플레이어 전략. 없는 드라이버는 AI가 정한다
  * options.playerDriverIds: 플레이어가 조종하는 드라이버 (AI처럼 알아서 피트하지 않는다)
+ * options.cars: 세이브의 차량 수치(save.cars, 개발 반영). 없으면 데이터 기본값
  * options.playerAuto: true면 플레이어 차도 날씨·세이프티카·타이어 마모에 AI처럼 대응한다 (테스트 모드, 건너뛰기)
  */
 export function createRace(world, options) {
@@ -107,6 +108,7 @@ export function createRace(world, options) {
     finished: false,
     rngState: rng.state,
     playerAuto,
+    carStats: copyCarStats(options.cars),
     cars,
     fastestLap: null,
     events: [],
@@ -185,7 +187,8 @@ export function pitLossNow(world, race) {
 export function stepLap(world, race) {
   if (race.finished) return race;
   const circuit = findCircuit(world, race.circuitId);
-  const { drivers, cars: carData } = lookup(world);
+  const { drivers } = lookup(world);
+  const carOf = (id) => carStatsOf(world, race.carStats, id);
   const rng = createRng(race.seed, race.rngState);
   const b = world.balance;
   const inc = b.incidents;
@@ -207,7 +210,7 @@ export function stepLap(world, race) {
     const mode = b.paceModes[car.paceMode];
     let time =
       circuit.baseLapTime +
-      basePenalty(world, circuit, carData.get(car.carId), driver) +
+      basePenalty(world, circuit, carOf(car.carId), driver) +
       car.form +
       tyrePace(world, car.tyre, wetness) +
       wearPenalty(world, car.wear) +
@@ -225,7 +228,7 @@ export function stepLap(world, race) {
       tyreManagementFactor(world, driver.tyreManagement) * (underSC ? inc.scWearFactor : 1);
     car.tyreLaps += 1;
 
-    const failChance = (100 - carData.get(car.carId).reliability) * inc.mechanicalPerPoint;
+    const failChance = (100 - carOf(car.carId).reliability) * inc.mechanicalPerPoint;
     if (failRoll < failChance) {
       retire(race, car, lapNo, 'mechanical');
       incidents.push('mechanical');

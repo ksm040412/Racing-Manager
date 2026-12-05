@@ -22,6 +22,26 @@ export function findCircuit(world, circuitId) {
   return circuit;
 }
 
+/**
+ * 세이브의 차량 수치(개발로 바뀐 값)를 레이스·예선 상태에 넣을 모양으로 복사한다. 없으면 null (데이터 기본값을 쓴다)
+ * cars: save.cars ({ [carId]: { powerUnit, aero, chassis, reliability } })
+ */
+export function copyCarStats(cars) {
+  if (!cars) return null;
+  const out = {};
+  for (const id of Object.keys(cars)) {
+    const c = cars[id];
+    out[id] = { id, powerUnit: c.powerUnit, aero: c.aero, chassis: c.chassis, reliability: c.reliability };
+  }
+  return out;
+}
+
+/** 이 차의 수치: 상태에 넣어 둔 세이브 수치가 있으면 그것, 없으면 데이터 기본값 */
+export function carStatsOf(world, stored, carId) {
+  if (stored && stored[carId]) return stored[carId];
+  return world.cars.find((c) => c.id === carId);
+}
+
 /** 차와 드라이버 실력에 따른 기본 속도 손해(초). 낮을수록 빠르다. */
 export function basePenalty(world, circuit, car, driver) {
   const b = world.balance;

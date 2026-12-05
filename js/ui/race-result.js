@@ -75,7 +75,7 @@ export function renderRaceResult(ctx) {
     tr.appendChild(start);
     let gap = '-';
     if (row.status === 'finished') gap = row.position === 1 ? formatTime(row.totalTime) : `+${row.gap.toFixed(1)}초`;
-    if (row.status === 'dnf') gap = `${row.retiredLap}랩 ${RETIRE_REASON[row.retireReason] || ''}`;
+    if (row.status === 'dnf') gap = `${row.retiredLap}랩`;
     tr.appendChild(el('td', 'num', gap));
     const tyres = el('td');
     const wrap = el('span', 'tyres');
@@ -85,14 +85,15 @@ export function renderRaceResult(ctx) {
     tr.appendChild(tyres);
     const best = el('td', `num${fl && fl.driverId === row.driverId ? ' fastest' : ''}`, row.bestLap ? formatTime(row.bestLap.time) : '-');
     tr.appendChild(best);
-    const status = STATUS_LABEL[row.status] || row.status;
+    // 리타이어는 이유만 (고장/사고) — 표가 세로 화면 너비를 넘지 않게
+    const status = row.status === 'dnf' ? `${RETIRE_REASON[row.retireReason] || '리타이어'}` : STATUS_LABEL[row.status] || row.status;
     tr.appendChild(el('td', row.status === 'finished' ? 'dim' : 'status-bad', status));
     tr.appendChild(el('td', 'num', row.points ? `+${row.points}` : '0'));
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
   root.appendChild(box('table-wrap', table));
-  root.appendChild(el('p', 'hint', '보라색 기록이 이번 레이스 최고 랩이에요. 리타이어는 고장(차 신뢰성)이나 사고(드라이버 실수, 비, 공격 페이스)로 생겨요. 리타이어·실격은 0점이에요.'));
+  root.appendChild(el('p', 'hint', '보라색 기록이 이번 레이스 최고 랩이에요. 리타이어(상태 칸의 고장·사고, 간격 칸은 멈춘 랩)는 차 신뢰성이나 드라이버 실수·비·공격 페이스 때문에 생겨요. 리타이어·실격은 0점이에요.'));
 
   const last = round >= world.circuits.length;
   root.appendChild(el('p', 'hint', last

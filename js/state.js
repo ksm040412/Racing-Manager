@@ -2,9 +2,11 @@
 // 화면(DOM)은 건드리지 않는다. (localStorage, 브라우저 기능만 쓴다)
 
 import { hashSeed } from './sim/random.js';
-import { compactResult, isValidCompactResult } from './sim/season.js';
+import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
+import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1 } from './sim/economy.js';
 
-export const SAVE_VERSION = 1;
+// 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
+export const SAVE_VERSION = 2;
 const STORAGE_KEY = 'racingManager.save';
 const CODE_PREFIX = 'RM';
 
@@ -34,23 +36,61 @@ export function createNewGame(world, playerTeamId, seed = randomSeed()) {
     round: 0, // 끝낸 라운드 수 (0이면 아직 1라운드 전)
     createdAt: now,
     updatedAt: now,
-    // 시즌 중 바뀌는 현재 상태 (예산, 드라이버 구성, 차량 수치)
-    teams: Object.fromEntries(
-      world.teams.map((t) => [t.id, { budget: t.budget, driverIds: [...t.driverIds], carId: t.carId }]),
-    ),
+    // 시즌 중 바뀌는 현재 상태 (예산(시작 돈 + 스폰서), 드라이버 구성, 이번 시즌 개발 횟수, 진행 중 개발)
+    teams: Object.fromEntries(world.teams.map((t) => [t.id, initialTeamState(world, t)])),
     cars: Object.fromEntries(
       world.cars.map((c) => [c.id, { powerUnit: c.powerUnit, aero: c.aero, chassis: c.chassis, reliability: c.reliability }]),
     ),
     results: [],
+    finance: initialFinance(world, playerTeamId), // 내 팀 이번 시즌 돈 흐름
+    devLog: [], // 내 팀 끝난 개발
   };
 }
 
 // ---------- 검사와 버전 변환 ----------
 
 /** 예전 버전 세이브를 지금 버전으로 바꾼다. 버전이 오를 때마다 여기에 단계를 추가한다. */
-export function migrateSave(save) {
+export function migrateSave(world, save) {
   const s = save;
-  // 예: if (s.version === 1) { ...바꾸기...; s.version = 2; }
+  if (s.version === 1) {
+    // 1 → 2: 예산 흐름과 개발이 생겼다. 지금까지 끝낸 레이스의 스폰서·상금·연봉을 다시 계산해 넣는다.
+    // (버전 1에서는 개발이 없었으므로 차량 수치와 진행 중 개발은 그대로/없음)
+    const prizes = {};
+    for (const compact of s.results || []) {
+      try {
+        for (const row of expandResult(world, compact).rows) prizes[row.teamId] = (prizes[row.teamId] || 0) + prizeFor(world, row.position, row.status);
+      } catch (err) {
+        // 망가진 결과는 아래 검사에서 걸러진다
+      }
+    }
+    for (const t of world.teams) {
+      const old = s.teams && s.teams[t.id];
+      if (!old) continue;
+      const fresh = initialTeamState(world, t);
+      const salary = salaryPerRace(world, { teams: { [t.id]: old } }, t.id) * (s.round || 0);
+      old.budget = round1(fresh.budget + (prizes[t.id] || 0) - salary);
+      old.dev = [0, 0, 0, 0];
+      old.projects = [];
+    }
+    if (s.teams && s.teams[s.playerTeamId]) {
+      s.finance = initialFinance(world, s.playerTeamId);
+      s.finance.prize = round1(prizes[s.playerTeamId] || 0);
+      s.finance.salary = round1(salaryPerRace(world, s, s.playerTeamId) * (s.round || 0));
+      const last = (s.results || [])[s.results.length - 1];
+      if (last) {
+        try {
+          s.finance.lastPrize = round1(expandResult(world, last).rows
+            .filter((r) => r.teamId === s.playerTeamId)
+            .reduce((sum, r) => sum + prizeFor(world, r.position, r.status), 0));
+        } catch (err) {
+          // 망가진 결과는 아래 검사에서 걸러진다
+        }
+        s.finance.lastSalary = round1(salaryPerRace(world, s, s.playerTeamId));
+      }
+    }
+    s.devLog = [];
+    s.version = 2;
+  }
   return s;
 }
 
@@ -63,7 +103,7 @@ export function checkSave(world, raw) {
   if (raw.version > SAVE_VERSION) {
     throw new Error('더 새로운 버전의 게임에서 만든 세이브예요. 게임 주소를 새로고침한 뒤 다시 시도해 주세요');
   }
-  const save = migrateSave(JSON.parse(JSON.stringify(raw)));
+  const save = migrateSave(world, JSON.parse(JSON.stringify(raw)));
   if (!world.teams.some((t) => t.id === save.playerTeamId)) throw new Error('세이브에 있는 팀을 찾을 수 없어요');
   if (!Number.isInteger(save.round) || save.round < 0 || save.round > world.circuits.length) {
     throw new Error('세이브의 라운드 정보가 잘못됐어요');
@@ -72,6 +112,21 @@ export function checkSave(world, raw) {
   if (!save.teams || !save.cars || !Array.isArray(save.results)) throw new Error('세이브 내용이 일부 빠져 있어요');
   if (save.results.length !== save.round) throw new Error('세이브의 레이스 결과 수가 라운드와 맞지 않아요');
   if (!save.results.every((r) => isValidCompactResult(world, r))) throw new Error('세이브의 레이스 결과가 망가졌어요');
+  for (const t of world.teams) {
+    const team = save.teams[t.id];
+    if (!team || typeof team.budget !== 'number' || !Array.isArray(team.driverIds) || !save.cars[team.carId]) {
+      throw new Error('세이브의 팀 정보가 망가졌어요');
+    }
+    if (!Array.isArray(team.dev) || team.dev.length !== DEV_AREAS.length || !Array.isArray(team.projects)) {
+      throw new Error('세이브의 개발 정보가 망가졌어요');
+    }
+    const car = save.cars[team.carId];
+    if (!DEV_AREAS.every((a) => typeof car[a] === 'number' && car[a] >= 0 && car[a] <= 100)) throw new Error('세이브의 차량 수치가 망가졌어요');
+    if (!team.projects.every((x) => DEV_AREAS.includes(x.a) && typeof x.g === 'number' && Number.isInteger(x.d))) {
+      throw new Error('세이브의 개발 정보가 망가졌어요');
+    }
+  }
+  if (!save.finance || typeof save.finance.prize !== 'number' || !Array.isArray(save.devLog)) throw new Error('세이브의 예산 기록이 빠져 있어요');
   return save;
 }
 
@@ -199,14 +254,21 @@ export function importSaveCode(world, input) {
 // ---------- 시즌 진행 ----------
 
 /**
- * 끝난 레이스 결과를 세이브에 넣고 다음 라운드로 넘어간다.
+ * 끝난 레이스 결과를 세이브에 넣고 다음 라운드로 넘어간다. 상금·연봉, 끝난 개발, AI 개발도 여기서.
  * 결과는 짧은 형태(compactResult)로 저장한다. 저장(saveGame)은 부른 쪽에서 한다.
+ * 돌려주는 값: 내 팀 정산 { prize, salary, completed: [{ area, gain }] }
  */
-export function applyRaceResult(world, save, result) {
+export function finishRound(world, save, result) {
   const circuit = world.circuits[save.round];
   if (!circuit || circuit.id !== result.circuitId) throw new Error('이번 라운드의 레이스 결과가 아니에요');
   save.results.push(compactResult(world, result, save.round + 1));
   save.round += 1;
+  return settleRace(world, save, result);
+}
+
+/** finishRound와 같지만 세이브를 돌려준다 (예전부터 쓰던 모양) */
+export function applyRaceResult(world, save, result) {
+  finishRound(world, save, result);
   return save;
 }
 

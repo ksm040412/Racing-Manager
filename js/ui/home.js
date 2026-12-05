@@ -1,6 +1,7 @@
 // 홈(대시보드): 다음 레이스, 내 팀 순위, 내 드라이버 순위, 최근 레이스 결과
 import { el, box, button } from './dom.js';
-import { teamView, teamById, driverById, placeLabel, forecastText } from './format.js';
+import { teamView, teamById, driverById, placeLabel, forecastText, formatMoney } from './format.js';
+import { activeProjects } from '../sim/economy.js';
 import { teamTag } from './widgets.js';
 import { seasonStandings, expandResult, raceSummary, weekendSeed } from '../sim/season.js';
 import { weatherForecast } from '../sim/weather.js';
@@ -17,6 +18,12 @@ export function renderHome(ctx) {
     el('h1', 'hero-title', team.name),
     el('p', 'hero-sub', team.drivers.map((d) => d.name).join(' · ')),
   );
+  const devs = activeProjects(save, save.playerTeamId);
+  const money = box('hero-money',
+    el('span', 'hero-money-value', formatMoney(team.budget)),
+    el('span', 'hero-money-label', devs.length ? `예산 · 개발 중 ${devs.length}개` : '예산'));
+  const toTeam = button('팀·개발 →', () => ctx.go('team'), 'ghost');
+  hero.appendChild(box('hero-row', money, toTeam));
   hero.style.setProperty('--team', team.color);
 
   const root = box('screen', hero);

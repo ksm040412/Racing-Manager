@@ -122,6 +122,37 @@
       "aiScPitWindow": 10
     }
   },
+  "economy": {
+    "_설명": "돈 단위는 M(백만). 팀의 budget은 게임 시작 때 가진 돈, sponsor는 시즌 시작 때 들어오는 스폰서 수입. prizeByPosition: 레이스마다 드라이버 순위별 상금(실격은 0). 드라이버 연봉은 시즌 라운드 수로 나눠 레이스마다 나간다. development: 부문(areas)을 골라 패키지(packages)를 사면 delay레이스 뒤 수치가 오른다. 오르는 양 = 패키지 gain × 여유(= (maxStat - 지금 수치) ÷ headroomBase, headroomMin~Max) × repeatFactor^(이번 시즌 같은 부문 투자 횟수), 완료될 때 ±resultSpread 비율로 흔들린다. lateSeasonRound 라운드를 끝낸 뒤 시작한 개발은 하위권 팀이 backmarkerLateBonus만큼 더 효과를 본다(따라잡기). ai: AI 팀은 레이스마다 (예산 - 남은 연봉 - reserve)를 남은 레이스 수로 나눈 것의 paceRounds배까지 쓴다 (시즌 내내 고르게 개발). lateSeasonRound 이후 강팀은 strongLateSkip 확률로 쉰다(다음 시즌 차에 집중). reliabilityWeight: AI가 신뢰성을 고르는 비중.",
+    "prizeByPosition": [2.4, 2.0, 1.8, 1.6, 1.4, 1.3, 1.2, 1.1, 1.0, 0.9, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25],
+    "development": {
+      "areas": {
+        "powerUnit": { "name": "파워유닛", "delay": 4 },
+        "aero": { "name": "공력", "delay": 2 },
+        "chassis": { "name": "섀시", "delay": 3 },
+        "reliability": { "name": "신뢰성", "delay": 2 }
+      },
+      "packages": {
+        "small": { "name": "소형", "cost": 6, "gain": 1.0 },
+        "medium": { "name": "중형", "cost": 12, "gain": 1.7 },
+        "large": { "name": "대형", "cost": 24, "gain": 2.8 }
+      },
+      "maxStat": 99,
+      "headroomBase": 25,
+      "headroomMin": 0.2,
+      "headroomMax": 1.2,
+      "repeatFactor": 0.7,
+      "resultSpread": 0.2,
+      "lateSeasonRound": 12,
+      "backmarkerLateBonus": 0.25
+    },
+    "ai": {
+      "reserve": 15,
+      "paceRounds": 3,
+      "strongLateSkip": 0.5,
+      "reliabilityWeight": 0.6
+    }
+  },
   "tyres": {
     "_설명": "pace: 새 타이어 기준 랩타임 손해(초). wearPerLap: 한 랩에 닳는 양(%). wearPenaltyPer100: 마모 100%일 때 손해(초). cliffStart 이후로는 (마모-cliffStart)² × cliffFactor 초가 더해진다(절벽). 젖은 노면(wetness 0~100): 마른 타이어는 wetness × balance.weather.dryTyreWetPenalty초 느려진다. 인터미디어트/웨트는 wetMin~wetMax 노면에서 pace초, 그 범위를 벗어난 1만큼 offPacePerPoint초 느려지고, wetMin보다 마른 노면에서는 1만큼 마모가 dryWearPerPoint배씩 빨라진다.",
     "model": {
@@ -188,6 +219,7 @@
       "color": "#27f4d2",
       "tier": "strong",
       "budget": 150,
+      "sponsor": 90,
       "carId": "car-mercedes",
       "driverIds": [
         "russell",
@@ -205,6 +237,7 @@
       "color": "#e8002d",
       "tier": "strong",
       "budget": 150,
+      "sponsor": 95,
       "carId": "car-ferrari",
       "driverIds": [
         "leclerc",
@@ -222,6 +255,7 @@
       "color": "#ff8000",
       "tier": "strong",
       "budget": 150,
+      "sponsor": 90,
       "carId": "car-mclaren",
       "driverIds": [
         "norris",
@@ -239,6 +273,7 @@
       "color": "#3671c6",
       "tier": "strong",
       "budget": 150,
+      "sponsor": 90,
       "carId": "car-redbull",
       "driverIds": [
         "verstappen",
@@ -256,6 +291,7 @@
       "color": "#64c4ff",
       "tier": "midfield",
       "budget": 120,
+      "sponsor": 55,
       "carId": "car-williams",
       "driverIds": [
         "albon",
@@ -273,6 +309,7 @@
       "color": "#6692ff",
       "tier": "midfield",
       "budget": 110,
+      "sponsor": 45,
       "carId": "car-racingbulls",
       "driverIds": [
         "lawson",
@@ -290,6 +327,7 @@
       "color": "#9ea3a8",
       "tier": "midfield",
       "budget": 105,
+      "sponsor": 45,
       "carId": "car-haas",
       "driverIds": [
         "ocon",
@@ -307,6 +345,7 @@
       "color": "#0093cc",
       "tier": "midfield",
       "budget": 110,
+      "sponsor": 50,
       "carId": "car-alpine",
       "driverIds": [
         "gasly",
@@ -324,6 +363,7 @@
       "color": "#229971",
       "tier": "backmarker",
       "budget": 140,
+      "sponsor": 65,
       "carId": "car-astonmartin",
       "driverIds": [
         "alonso",
@@ -341,6 +381,7 @@
       "color": "#ff5a1f",
       "tier": "backmarker",
       "budget": 120,
+      "sponsor": 60,
       "carId": "car-audi",
       "driverIds": [
         "hulkenberg",
@@ -358,6 +399,7 @@
       "color": "#f5f5f5",
       "tier": "backmarker",
       "budget": 110,
+      "sponsor": 50,
       "carId": "car-cadillac",
       "driverIds": [
         "perez",

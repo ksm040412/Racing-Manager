@@ -12,12 +12,12 @@
 // 예선 상태(q)는 평범한 데이터라서 그대로 저장할 수 있다.
 
 import { createRng } from './random.js';
-import { lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, entries } from './pace.js';
+import { lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, entries, copyCarStats, carStatsOf } from './pace.js';
 
 export const PUSH_MODES = ['safe', 'normal', 'attack'];
 
 /** 예선 상태를 만든다 */
-export function createQualifying(world, { circuitId, seed, playerDriverIds = [] }) {
+export function createQualifying(world, { circuitId, seed, playerDriverIds = [], cars = null }) {
   findCircuit(world, circuitId);
   const all = entries(world);
   const cfg = world.balance.qualifying;
@@ -25,6 +25,7 @@ export function createQualifying(world, { circuitId, seed, playerDriverIds = [] 
     circuitId,
     seed,
     playerDriverIds: [...playerDriverIds],
+    cars: copyCarStats(cars), // 세이브의 차량 수치 (개발 반영). 없으면 데이터 기본값
     sessionIndex: 0, // 다음에 달릴 단계 (0 = Q1)
     finished: false,
     entrants: all.map((e) => e.driverId), // 지금 단계에 나가는 드라이버
@@ -64,7 +65,7 @@ export function runQualifyingSession(world, q, orders = {}) {
   const cfg = world.balance.qualifying;
   const session = cfg.sessions[q.sessionIndex];
   const circuit = findCircuit(world, q.circuitId);
-  const { drivers, cars } = lookup(world);
+  const { drivers } = lookup(world);
   const form = weekendForm(world, q.circuitId, q.seed);
   const soft = world.tyres.compounds.soft;
   const rng = createRng(`quali:${q.seed}:${q.circuitId}:${q.sessionIndex}`);
@@ -76,7 +77,7 @@ export function runQualifyingSession(world, q, orders = {}) {
     const order = normalizeOrder(world, orders[driverId] || suggestQualiOrder(world, q, driverId));
     const push = cfg.pushModes[order.push];
     const base =
-      circuit.baseLapTime + basePenalty(world, circuit, cars.get(entry.carId), driver) + (form[driverId] ?? 0) + soft.pace + push.pace;
+      circuit.baseLapTime + basePenalty(world, circuit, carStatsOf(world, q.cars, entry.carId), driver) + (form[driverId] ?? 0) + soft.pace + push.pace;
     const sd = lapNoiseSd(world, driver) * 1.2;
     const chance = mistakeChance(world, order.push, driver);
     const runs = [];
