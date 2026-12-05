@@ -140,3 +140,41 @@ export function pickAiStrategy(ranked, circuit, rng) {
   }
   return { startTyre: chosen.startTyre, stops };
 }
+
+/**
+ * 전략을 구간(스틴트)별로 나눠 타이어 마모를 예상한다 (보통 페이스로 달린다고 가정).
+ * level: 'ok' 괜찮음 / 'worn' 절벽을 넘어 끝 무렵 조금 느려짐 / 'over' 절벽 때문에 랩당 2초 넘게 느려짐 (마모 약 88% 이상)
+ * 돌려주는 값: [{ tyre, fromLap, toLap, laps, endWear, level }]
+ */
+export function stintInfo(world, circuit, strategy, driver) {
+  const factor = tyreManagementFactor(world, driver?.tyreManagement ?? 80);
+  const cliff = world.tyres.model.cliffStart;
+  const marks = [0, ...strategy.stops.map((s) => s.lap), circuit.laps];
+  const tyres = [strategy.startTyre, ...strategy.stops.map((s) => s.tyre)];
+  return tyres.map((tyre, i) => {
+    const laps = Math.max(0, marks[i + 1] - marks[i]);
+    const per = world.tyres.compounds[tyre] ? world.tyres.compounds[tyre].wearPerLap : 0;
+    const endWear = Math.round(per * factor * laps);
+    const cliffLoss = endWear > cliff ? (endWear - cliff) ** 2 * world.tyres.model.cliffFactor : 0;
+    const level = cliffLoss >= 2 ? 'over' : endWear > cliff ? 'worn' : 'ok';
+    return { tyre, fromLap: marks[i] + 1, toLap: marks[i + 1], laps, endWear, level };
+  });
+}
+
+/**
+ * 피트를 하나 더 넣은 새 전략: 가장 긴 구간을 반으로 나누고, 그 구간과 다른 타이어를 고른다.
+ * 피트가 이미 maxStops개면 그대로 돌려준다.
+ */
+export function withExtraStop(world, circuit, strategy, maxStops = 3) {
+  if (strategy.stops.length >= maxStops) return strategy;
+  const stints = stintInfo(world, circuit, strategy, null);
+  let longest = 0;
+  stints.forEach((s, i) => { if (s.laps > stints[longest].laps) longest = i; });
+  const target = stints[longest];
+  if (target.laps < 2) return strategy;
+  const lap = target.fromLap - 1 + Math.floor(target.laps / 2);
+  const tyre = target.tyre === 'hard' ? 'medium' : 'hard';
+  const stops = strategy.stops.map((s) => ({ lap: s.lap, tyre: s.tyre }));
+  stops.splice(longest, 0, { lap, tyre });
+  return { startTyre: strategy.startTyre, stops };
+}

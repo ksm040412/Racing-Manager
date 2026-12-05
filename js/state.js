@@ -2,6 +2,7 @@
 // 화면(DOM)은 건드리지 않는다. (localStorage, 브라우저 기능만 쓴다)
 
 import { hashSeed } from './sim/random.js';
+import { compactResult, isValidCompactResult } from './sim/season.js';
 
 export const SAVE_VERSION = 1;
 const STORAGE_KEY = 'racingManager.save';
@@ -69,6 +70,8 @@ export function checkSave(world, raw) {
   }
   if (typeof save.seed !== 'string' && typeof save.seed !== 'number') throw new Error('세이브의 시드 정보가 없어요');
   if (!save.teams || !save.cars || !Array.isArray(save.results)) throw new Error('세이브 내용이 일부 빠져 있어요');
+  if (save.results.length !== save.round) throw new Error('세이브의 레이스 결과 수가 라운드와 맞지 않아요');
+  if (!save.results.every((r) => isValidCompactResult(world, r))) throw new Error('세이브의 레이스 결과가 망가졌어요');
   return save;
 }
 
@@ -191,4 +194,18 @@ export function importSaveCode(world, input) {
     throw new Error('세이브 코드를 읽을 수 없어요');
   }
   return checkSave(world, raw);
+}
+
+// ---------- 시즌 진행 ----------
+
+/**
+ * 끝난 레이스 결과를 세이브에 넣고 다음 라운드로 넘어간다.
+ * 결과는 짧은 형태(compactResult)로 저장한다. 저장(saveGame)은 부른 쪽에서 한다.
+ */
+export function applyRaceResult(world, save, result) {
+  const circuit = world.circuits[save.round];
+  if (!circuit || circuit.id !== result.circuitId) throw new Error('이번 라운드의 레이스 결과가 아니에요');
+  save.results.push(compactResult(world, result, save.round + 1));
+  save.round += 1;
+  return save;
 }

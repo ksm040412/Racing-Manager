@@ -1,6 +1,9 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
-import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore } from './state.js';
+import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, applyRaceResult } from './state.js';
+import { createRace, runToEnd, getRaceResult } from './sim/race.js';
+import { recommendStrategy } from './sim/strategy.js';
+import { weekendSeed } from './sim/season.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
@@ -8,6 +11,10 @@ import { renderTeamSelect } from './ui/team-select.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
 import { renderPlaceholder } from './ui/placeholder.js';
+import { renderCalendar } from './ui/calendar.js';
+import { renderWeekend } from './ui/weekend.js';
+import { renderRaceResult } from './ui/race-result.js';
+import { teamView } from './ui/format.js';
 
 const root = document.getElementById('app');
 
@@ -18,7 +25,9 @@ const SCREENS = {
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderPlaceholder('순위', '드라이버·컨스트럭터 순위표는 2단계-4에서 만들어요.') },
   team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderPlaceholder('팀', '차량 개발과 예산 관리는 3단계에서 만들어요.') },
-  calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderPlaceholder('캘린더', '24라운드 일정은 2단계-2에서 만들어요.') },
+  calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderCalendar },
+  weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
+  raceResult: { layout: 'full', needsGame: true, needs: 'lastRace', render: renderRaceResult },
   settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true },
 };
 
@@ -28,11 +37,14 @@ const ctx = {
   storageOk: true,
   loadError: null,
   current: 'title',
+  weekend: null, // 진행 중인 레이스 주말 (예선 결과, 전략). 브라우저 메모리에만 둔다
+  lastRace: null, // 방금 끝난 레이스 결과 (결과 화면용)
 
   go(name) {
     const screen = SCREENS[name];
     if (!screen) throw new Error(`없는 화면: ${name}`);
     if (screen.needsGame && !ctx.save) name = 'title';
+    else if (screen.needs && !ctx[screen.needs]) name = 'home';
     ctx.current = name;
     draw();
   },
@@ -43,7 +55,45 @@ const ctx = {
     if (!saveGame(save)) ctx.storageOk = false;
   },
 
+  /** 다음 라운드의 레이스 주말 화면 열기. 같은 라운드면 하던 것(예선, 전략)을 이어서 보여준다 */
+  openWeekend() {
+    const { world, save } = ctx;
+    const circuit = world.circuits[save.round];
+    if (!circuit) return ctx.go('home');
+    const round = save.round + 1;
+    if (!ctx.weekend || ctx.weekend.round !== round || ctx.weekend.saveSeed !== save.seed) {
+      const team = teamView(world, save, save.playerTeamId);
+      const strategies = {};
+      for (const d of team.drivers) strategies[d.id] = recommendStrategy(world, circuit, d);
+      ctx.weekend = { round, saveSeed: save.seed, circuitId: circuit.id, seed: weekendSeed(save.seed, round), grid: null, strategies };
+    }
+    ctx.go('weekend');
+  },
+
+  /** 레이스를 끝까지 계산하고, 결과를 세이브에 넣어 자동 저장한 뒤 결과 화면으로 */
+  runRace() {
+    const { world, save } = ctx;
+    const wk = ctx.weekend;
+    if (!wk || !wk.grid) return;
+    const team = teamView(world, save, save.playerTeamId);
+    const race = createRace(world, {
+      circuitId: wk.circuitId,
+      seed: wk.seed,
+      grid: wk.grid,
+      strategies: wk.strategies,
+      playerDriverIds: team.drivers.map((d) => d.id),
+    });
+    runToEnd(world, race);
+    const result = getRaceResult(race);
+    ctx.commit(applyRaceResult(world, save, result));
+    ctx.lastRace = { result, round: wk.round };
+    ctx.weekend = null;
+    ctx.go('raceResult');
+  },
+
   startNewGame(teamId) {
+    ctx.weekend = null;
+    ctx.lastRace = null;
     ctx.commit(createNewGame(ctx.world, teamId));
     ctx.loadError = null;
     ctx.go('home');
@@ -51,6 +101,8 @@ const ctx = {
   },
 
   loadFromCode(save) {
+    ctx.weekend = null;
+    ctx.lastRace = null;
     ctx.commit(save);
     ctx.loadError = null;
     ctx.go('home');
@@ -60,6 +112,8 @@ const ctx = {
   resetGame() {
     clearSavedGame();
     ctx.save = null;
+    ctx.weekend = null;
+    ctx.lastRace = null;
     ctx.go('title');
     toast('게임을 초기화했어요');
   },
