@@ -11,10 +11,68 @@ export function el(tag, className, text) {
 /** 안의 내용을 모두 지우고 새로 넣기 (replaceChildren 대신) */
 export function setChildren(parent, ...children) {
   while (parent.firstChild) parent.removeChild(parent.firstChild);
-  for (const child of children) parent.appendChild(child);
+  for (const child of children) if (child) parent.appendChild(child);
 }
 
 /** 화면에 오류 문구 보여주기 */
 export function showError(parent, message) {
   setChildren(parent, el('p', 'error-text', message));
+}
+
+/** 버튼 만들기. kind: 'primary' | 'ghost' | 'danger' */
+export function button(label, onClick, kind = 'primary') {
+  const b = el('button', `btn btn-${kind}`, label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** 여러 요소를 한 상자에 담기 */
+export function box(className, ...children) {
+  const node = el('div', className);
+  for (const child of children) if (child) node.appendChild(child);
+  return node;
+}
+
+/** 화면 아래에 잠깐 떴다 사라지는 알림 */
+export function toast(message) {
+  const old = document.querySelector('.toast');
+  if (old) old.remove();
+  const t = el('div', 'toast', message);
+  t.setAttribute('role', 'status');
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add('toast-hide'), 1800);
+  setTimeout(() => t.remove(), 2300);
+}
+
+/**
+ * 화면 안의 확인 창 (브라우저 기본 팝업 대신).
+ * 돌려주는 값: 확인을 누르면 true, 취소면 false (Promise)
+ */
+export function confirmDialog({ title, message, confirmLabel = '확인', cancelLabel = '취소', danger = false }) {
+  return new Promise((resolve) => {
+    const overlay = el('div', 'overlay');
+    const dialog = el('div', 'dialog');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    const close = (answer) => {
+      overlay.remove();
+      resolve(answer);
+    };
+    if (title) dialog.appendChild(el('h2', 'dialog-title', title));
+    if (message) dialog.appendChild(el('p', 'dialog-message', message));
+    const actions = box(
+      'dialog-actions',
+      button(cancelLabel, () => close(false), 'ghost'),
+      button(confirmLabel, () => close(true), danger ? 'danger' : 'primary'),
+    );
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+    // 바깥 어두운 곳을 누르면 취소
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close(false);
+    });
+    document.body.appendChild(overlay);
+    actions.lastChild.focus();
+  });
 }

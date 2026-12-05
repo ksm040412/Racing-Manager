@@ -1,19 +1,99 @@
 // 게임 시작과 화면 전환을 담당한다.
-// 지금(1단계)은 데이터를 불러와 검사하고, 임시 팀 목록 표를 보여준다.
 import { loadWorld, validateWorld } from './data.js';
-import { renderDataPreview, renderLoadError } from './ui/team-table.js';
+import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore } from './state.js';
+import { el, setChildren, showError, toast } from './ui/dom.js';
+import { renderShell } from './ui/shell.js';
+import { renderTitle } from './ui/title.js';
+import { renderTeamSelect } from './ui/team-select.js';
+import { renderHome } from './ui/home.js';
+import { renderSettings } from './ui/settings.js';
+import { renderPlaceholder } from './ui/placeholder.js';
 
 const root = document.getElementById('app');
+
+// 화면 목록. layout: 'tabs'는 탭 바가 있는 화면, 'full'은 전체 화면(타이틀, 팀 선택, 레이스 화면)
+const SCREENS = {
+  title: { layout: 'full', render: renderTitle },
+  teamSelect: { layout: 'full', render: renderTeamSelect },
+  home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
+  standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderPlaceholder('순위', '드라이버·컨스트럭터 순위표는 2단계-4에서 만들어요.') },
+  team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderPlaceholder('팀', '차량 개발과 예산 관리는 3단계에서 만들어요.') },
+  calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderPlaceholder('캘린더', '24라운드 일정은 2단계-2에서 만들어요.') },
+  settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true },
+};
+
+const ctx = {
+  world: null,
+  save: null,
+  storageOk: true,
+  loadError: null,
+  current: 'title',
+
+  go(name) {
+    const screen = SCREENS[name];
+    if (!screen) throw new Error(`없는 화면: ${name}`);
+    if (screen.needsGame && !ctx.save) name = 'title';
+    ctx.current = name;
+    draw();
+  },
+
+  /** 세이브를 바꾸고 브라우저에 저장 */
+  commit(save) {
+    ctx.save = save;
+    if (!saveGame(save)) ctx.storageOk = false;
+  },
+
+  startNewGame(teamId) {
+    ctx.commit(createNewGame(ctx.world, teamId));
+    ctx.loadError = null;
+    ctx.go('home');
+    toast('새 게임을 시작했어요');
+  },
+
+  loadFromCode(save) {
+    ctx.commit(save);
+    ctx.loadError = null;
+    ctx.go('home');
+    toast('세이브를 불러왔어요');
+  },
+
+  resetGame() {
+    clearSavedGame();
+    ctx.save = null;
+    ctx.go('title');
+    toast('게임을 초기화했어요');
+  },
+};
+
+function draw() {
+  const screen = SCREENS[ctx.current];
+  const content = screen.render(ctx);
+  const page = screen.layout === 'tabs' ? renderShell(ctx, screen.tab, content) : content;
+  document.body.classList.toggle('has-tabbar', screen.layout === 'tabs');
+  setChildren(root, page);
+  window.scrollTo(0, 0);
+}
 
 async function start() {
   let world;
   try {
     world = await loadWorld();
   } catch (err) {
-    renderLoadError(root, err.message);
+    showError(root, err.message);
     return;
   }
-  renderDataPreview(root, world, validateWorld(world));
+  const check = validateWorld(world);
+  if (check.errors.length) {
+    setChildren(root, el('h1', 'screen-title', '게임 데이터 오류'), el('p', 'error-text', check.errors.join(' / ')));
+    return;
+  }
+  ctx.world = world;
+  ctx.storageOk = canStore();
+  const loaded = loadSavedGame(world);
+  ctx.save = loaded.save;
+  ctx.loadError = loaded.error || null;
+  root.className = 'app';
+  ctx.go('title');
 }
 
-start().catch((err) => renderLoadError(root, `화면을 그리다 오류가 났어요: ${err.message}`));
+start().catch((err) => showError(root, `화면을 그리다 오류가 났어요: ${err.message}`));
