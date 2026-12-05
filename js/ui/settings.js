@@ -36,6 +36,28 @@ export function renderSettings(ctx) {
   );
   root.appendChild(reset);
 
+  // 테스트 모드 스위치
+  const sw = el('button', 'switch');
+  sw.type = 'button';
+  sw.setAttribute('role', 'switch');
+  sw.appendChild(el('span', 'switch-knob'));
+  const swText = el('span', 'switch-text');
+  const paint = () => {
+    const on = !!ctx.settings.testMode;
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.classList.toggle('switch-on', on);
+    swText.textContent = on ? '켜짐' : '꺼짐';
+  };
+  sw.addEventListener('click', () => { ctx.setTestMode(!ctx.settings.testMode); paint(); });
+  sw.setAttribute('aria-label', '테스트 모드');
+  paint();
+  root.appendChild(box(
+    'panel',
+    el('h2', 'panel-title', '테스트 모드'),
+    el('p', 'hint', '켜면 홈에 "다음 레이스 자동 진행" 버튼이 생겨요. 추천 전략으로 레이스를 바로 끝내요. 시즌을 빨리 끝까지 돌려 볼 때 쓰세요.'),
+    box('row', sw, swText),
+  ));
+
   const links = box('row', button('타이틀 화면으로', () => ctx.go('title'), 'ghost'));
   const test = el('a', 'btn btn-ghost', '레이스 엔진 테스트');
   test.href = 'sim-test.html';

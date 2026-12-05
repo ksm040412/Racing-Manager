@@ -162,3 +162,29 @@ export function raceSummary(world, result, teamId) {
     teamPoints: mine.reduce((sum, row) => sum + row.points, 0),
   };
 }
+
+/** 시즌 24라운드를 모두 끝냈는지 */
+export function isSeasonOver(world, save) {
+  return save.round >= world.circuits.length;
+}
+
+/**
+ * 이사회 목표 달성 여부.
+ * constructorPosition: 컨스트럭터 target위 이내 / pointsFinishes: 포인트를 딴 레이스(드라이버 한 명당 1번) target회 이상
+ * 돌려주는 값: { text, type, target, value, achieved }
+ */
+export function boardGoalStatus(world, save, standings = seasonStandings(world, save)) {
+  const team = world.teams.find((t) => t.id === save.playerTeamId);
+  const goal = team.boardGoal;
+  let value;
+  if (goal.type === 'constructorPosition') {
+    value = standings.constructors.find((c) => c.teamId === team.id).position;
+    return { text: goal.text, type: goal.type, target: goal.target, value, achieved: value <= goal.target };
+  }
+  value = 0;
+  for (const compact of save.results) {
+    const result = expandResult(world, compact);
+    value += result.rows.filter((r) => r.teamId === team.id && pointsFor(world, r.position, r.status) > 0).length;
+  }
+  return { text: goal.text, type: goal.type, target: goal.target, value, achieved: value >= goal.target };
+}

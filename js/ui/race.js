@@ -168,7 +168,6 @@ export function renderRace(ctx) {
   }
 
   function afterLap() {
-    if (race.finished) ctx.saveRaceResult();
     refreshAll();
   }
 

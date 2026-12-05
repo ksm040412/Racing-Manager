@@ -3,6 +3,7 @@ import { loadWorld, validateWorld } from '../data.js';
 import { simulateRace } from '../sim/race.js';
 import { runBatch } from '../sim/batch.js';
 import { el, setChildren, showError } from './dom.js';
+import { formatTime } from './format.js';
 
 const TIER_LABEL = { strong: '강팀', midfield: '중위권', backmarker: '하위권' };
 const output = document.getElementById('output');
@@ -52,11 +53,6 @@ function tyreTag(id) {
   return span;
 }
 
-function formatTime(sec) {
-  const m = Math.floor(sec / 60);
-  const s = (sec - m * 60).toFixed(3).padStart(6, '0');
-  return `${m}:${s}`;
-}
 
 /** 처음 열 때마다 다른 시드: 시간 + 누른 횟수 (Math.random은 쓰지 않는다) */
 function newSeed() {

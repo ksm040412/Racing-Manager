@@ -209,3 +209,31 @@ export function applyRaceResult(world, save, result) {
   save.round += 1;
   return save;
 }
+
+// ---------- 설정 (세이브와 따로 저장: 테스트 모드 등) ----------
+const SETTINGS_KEY = 'racingManager.settings';
+
+/** 설정 읽기. 없거나 망가졌으면 기본값 */
+export function loadSettings() {
+  const s = storage();
+  const base = { testMode: false };
+  if (!s) return base;
+  try {
+    const raw = JSON.parse(s.getItem(SETTINGS_KEY) || '{}');
+    return { ...base, testMode: raw.testMode === true };
+  } catch (err) {
+    return base;
+  }
+}
+
+/** 설정 저장. 성공하면 true */
+export function saveSettings(settings) {
+  const s = storage();
+  if (!s) return false;
+  try {
+    s.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}

@@ -1,10 +1,11 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
-import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, applyRaceResult } from './state.js';
+import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, applyRaceResult, loadSettings, saveSettings } from './state.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
 import { createQualifying } from './sim/qualifying.js';
-import { weekendSeed } from './sim/season.js';
+import { weekendSeed, isSeasonOver } from './sim/season.js';
+import { autoWeekend } from './sim/weekend.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
@@ -16,6 +17,8 @@ import { renderCalendar } from './ui/calendar.js';
 import { renderWeekend } from './ui/weekend.js';
 import { renderRaceResult } from './ui/race-result.js';
 import { renderRace } from './ui/race.js';
+import { renderStandings } from './ui/standings.js';
+import { renderSeasonEnd } from './ui/season-end.js';
 import { teamView } from './ui/format.js';
 
 const root = document.getElementById('app');
@@ -25,7 +28,8 @@ const SCREENS = {
   title: { layout: 'full', render: renderTitle },
   teamSelect: { layout: 'full', render: renderTeamSelect },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
-  standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderPlaceholder('순위', '드라이버·컨스트럭터 순위표는 2단계-4에서 만들어요.') },
+  standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
+  seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
   team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderPlaceholder('팀', '차량 개발과 예산 관리는 3단계에서 만들어요.') },
   calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderCalendar },
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
@@ -42,6 +46,8 @@ const ctx = {
   current: 'title',
   weekend: null, // 진행 중인 레이스 주말 (예선 결과, 전략). 브라우저 메모리에만 둔다
   lastRace: null, // 방금 끝난 레이스 결과 (결과 화면용)
+  settings: loadSettings(), // 테스트 모드 등 (세이브와 따로 저장)
+  standingsTab: 'drivers',
   race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
 
   go(name) {
@@ -93,22 +99,49 @@ const ctx = {
     ctx.go('race');
   },
 
-  /** 끝난 레이스 결과를 세이브에 넣어 자동 저장 (한 번만) */
-  saveRaceResult() {
-    const live = ctx.race;
-    if (!live || !live.state.finished || live.saved) return;
-    const result = getRaceResult(live.state);
-    ctx.commit(applyRaceResult(ctx.world, ctx.save, result));
-    ctx.lastRace = { result, round: live.round };
-    ctx.weekend = null;
-    live.saved = true;
-  },
-
-  /** 결과 화면으로 */
+  /** 레이스가 끝나면 결과 화면으로 (아직 시즌에 반영하지 않는다. "계속"을 눌러야 반영·저장) */
   showRaceResult() {
-    ctx.saveRaceResult();
+    const live = ctx.race;
+    if (!live || !live.state.finished) return;
+    ctx.lastRace = { result: getRaceResult(live.state), round: live.round, applied: false };
     ctx.race = null;
     ctx.go('raceResult');
+  },
+
+  /** 결과 화면 "계속": 결과를 시즌에 반영하고 자동 저장한 뒤 홈(시즌이 끝났으면 시즌 종료 화면)으로 */
+  continueAfterRace() {
+    const last = ctx.lastRace;
+    if (last && !last.applied) {
+      ctx.commit(applyRaceResult(ctx.world, ctx.save, last.result));
+      last.applied = true;
+      ctx.weekend = null;
+    }
+    ctx.lastRace = null;
+    ctx.go(isSeasonOver(ctx.world, ctx.save) ? 'seasonEnd' : 'home');
+  },
+
+  /** 테스트 모드: 다음 레이스를 추천 지시·전략으로 바로 끝내고 저장 */
+  autoRace() {
+    const { world, save } = ctx;
+    if (isSeasonOver(world, save)) return ctx.go('seasonEnd');
+    const round = save.round + 1;
+    const result = autoWeekend(world, save);
+    ctx.commit(applyRaceResult(world, save, result));
+    ctx.weekend = null;
+    ctx.race = null;
+    const winner = result.rows[0];
+    const name = world.drivers.find((d) => d.id === winner.driverId).name;
+    if (isSeasonOver(world, save)) {
+      ctx.go('seasonEnd');
+    } else {
+      ctx.go('home');
+    }
+    toast(`라운드 ${round} 끝: 우승 ${name}`);
+  },
+
+  setTestMode(on) {
+    ctx.settings.testMode = !!on;
+    saveSettings(ctx.settings);
   },
 
   startNewGame(teamId) {

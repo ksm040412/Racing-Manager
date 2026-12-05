@@ -30,11 +30,13 @@ function nextRacePanel(ctx, total) {
   const { world, save } = ctx;
   const circuit = world.circuits[save.round];
   if (!circuit) {
+    const end = button('시즌 결과 보기', () => ctx.go('seasonEnd'), 'primary');
+    end.classList.add('btn-big');
     return box(
       'panel next-race',
       el('p', 'next-race-label', '시즌 종료'),
       el('h2', 'next-race-name', `${save.seasonYear} 시즌 ${total}라운드를 모두 마쳤어요`),
-      el('p', 'hint', '시즌 마무리 화면은 다음 작업(2단계-4)에서 만들어요.'),
+      end,
     );
   }
   const panel = box(
@@ -46,6 +48,12 @@ function nextRacePanel(ctx, total) {
   const start = button('레이스 주말 시작', () => ctx.openWeekend(), 'primary');
   start.classList.add('btn-big');
   panel.appendChild(start);
+  if (ctx.settings && ctx.settings.testMode) {
+    const auto = button('다음 레이스 자동 진행', () => ctx.autoRace(), 'ghost');
+    auto.classList.add('btn-big', 'btn-test');
+    panel.appendChild(auto);
+    panel.appendChild(el('p', 'hint', '테스트 모드: 추천 예선 지시와 추천 전략으로 레이스를 바로 끝내고 저장해요. (설정에서 끌 수 있어요)'));
+  }
   return panel;
 }
 
@@ -57,7 +65,7 @@ function standingsPanel(ctx, team, standings) {
 
   panel.appendChild(box(
     'big-stat',
-    el('span', 'big-stat-value', raced ? `${mine.position}위` : '-'),
+    el('span', 'big-stat-value', raced ? `${mine.position}위` : '시즌 전'),
     el('span', 'big-stat-label', `컨스트럭터 · ${mine.points}점`),
   ));
 
