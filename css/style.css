@@ -932,3 +932,40 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
   .team-grid { grid-template-columns: repeat(3, 1fr); }
   .strategy-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 }
+
+/* ---------- 팀 탭: 예산, 차량, 개발 ---------- */
+.hero-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.hero-money { display: flex; align-items: baseline; gap: 8px; }
+.hero-money-value { font-family: var(--mono); font-size: 1.4rem; font-weight: 800; }
+.hero-money-label { color: var(--text-dim); font-size: 0.85rem; }
+.team-grid { display: grid; gap: 0 14px; }
+.money-in { color: var(--ok); }
+.money-out { color: var(--danger); }
+.money-free { color: var(--ok); font-weight: 800; }
+.mini-label { color: var(--text-dim); font-size: 0.9rem; }
+.car-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.car-row:last-of-type { border-bottom: none; }
+.car-row-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.car-area { flex: 1; font-weight: 700; }
+.car-value { font-family: var(--mono); font-size: 1.15rem; font-weight: 800; }
+.car-rank { min-width: 64px; text-align: right; color: var(--text-dim); font-size: 0.88rem; font-weight: 700; }
+.car-rank.rank-top { color: var(--ok); }
+.car-rank.rank-low { color: var(--danger); }
+.car-bar { position: relative; display: block; height: 10px; border-radius: 5px; overflow: visible; }
+.car-bar .bar-fill { border-radius: 5px; }
+.car-best { position: absolute; top: -3px; width: 2px; height: 16px; margin-left: -1px; background: #fff; }
+.car-note { margin: 4px 0 0; color: var(--text-dim); font-size: 0.8rem; }
+.dev-grid { display: grid; gap: 0 14px; }
+.dev-card { display: flex; flex-direction: column; gap: 8px; border-top: 4px solid var(--team); }
+.dev-card .card-head { margin-bottom: 0; }
+.dev-area { font-size: 1.05rem; font-weight: 800; }
+.dev-btn { width: 100%; justify-content: space-between; font-family: inherit; }
+.dev-progress { display: grid; gap: 6px; }
+.dev-status { margin: 0; color: var(--ok); font-weight: 700; }
+.dev-left { margin: 0; font-size: 1.15rem; font-weight: 800; }
+@media (min-width: 700px) {
+  .dev-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 900px) {
+  .team-grid { grid-template-columns: 1fr 1fr; align-items: start; }
+}

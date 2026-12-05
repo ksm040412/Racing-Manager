@@ -1,0 +1,207 @@
+// 팀 탭: 예산(돈 흐름), 차량 4개 부문 수치와 리그 순위, 개발 투자, 드라이버 연봉.
+// 계산은 js/sim/economy.js 함수를 불러서 한다.
+import { el, box, button, confirmDialog } from './dom.js';
+import { teamView, teamById, formatMoney } from './format.js';
+import { teamTag } from './widgets.js';
+import {
+  DEV_AREAS,
+  DEV_PACKAGES,
+  devEstimate,
+  activeProjects,
+  areaRankings,
+  spendable,
+  remainingSalary,
+  seasonSalary,
+} from '../sim/economy.js';
+
+const REASON = {
+  busy: '이미 개발 중이에요',
+  money: '돈이 모자라요',
+  season: '시즌 안에 못 끝나요',
+  max: '이미 최고 수치예요',
+};
+
+export function renderTeam(ctx) {
+  const { world, save } = ctx;
+  const team = teamView(world, save, save.playerTeamId);
+  const root = box('screen team-screen');
+  root.style.setProperty('--team', team.color);
+
+  const hero = box('hero',
+    el('p', 'hero-label', '내 팀'),
+    el('h1', 'hero-title', team.name),
+    el('p', 'hero-sub', `${save.seasonYear} 시즌 · ${save.round}/${world.circuits.length}라운드 끝`));
+  root.appendChild(hero);
+
+  root.appendChild(box('team-grid', moneyPanel(ctx, team), carPanel(ctx, team)));
+  root.appendChild(devSection(ctx, team));
+  root.appendChild(driversPanel(ctx, team));
+  return root;
+}
+
+/** 예산과 이번 시즌 돈 흐름 */
+function moneyPanel(ctx, team) {
+  const { world, save } = ctx;
+  const f = save.finance;
+  const panel = box('panel money-panel', el('h2', 'panel-title', '예산'));
+  panel.appendChild(box('big-stat',
+    el('span', 'big-stat-value', formatMoney(team.budget)),
+    el('span', 'big-stat-label', '지금 가진 돈')));
+  const free = spendable(world, save, team.id);
+  const rows = [
+    ['개발에 쓸 수 있는 돈', formatMoney(free), 'money-free'],
+    ['남은 레이스 연봉 (따로 남겨 둠)', formatMoney(remainingSalary(world, save, team.id)), ''],
+  ];
+  const list = el('div', 'mini-list');
+  rows.forEach(([label, value, cls]) => list.appendChild(box('mini-row', el('span', 'mini-label', label), el('span', `mini-value ${cls}`, value))));
+  panel.appendChild(list);
+
+  panel.appendChild(el('p', 'mini-title', '이번 시즌 돈 흐름'));
+  const flow = el('div', 'mini-list');
+  const line = (label, amount) => flow.appendChild(box('mini-row',
+    el('span', 'mini-label', label),
+    el('span', `mini-value ${amount > 0 ? 'money-in' : amount < 0 ? 'money-out' : ''}`, `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${formatMoney(Math.abs(amount))}`)));
+  line('시즌 시작 스폰서 수입', f.sponsor);
+  line('레이스 상금', f.prize);
+  line('드라이버 연봉', -f.salary);
+  line('차량 개발', -f.development);
+  panel.appendChild(flow);
+  if (save.round > 0) {
+    panel.appendChild(el('p', 'hint', `지난 레이스: 상금 +${formatMoney(f.lastPrize)}, 연봉 −${formatMoney(f.lastSalary)}`));
+  }
+  panel.appendChild(el('p', 'hint', '상금은 레이스마다 두 드라이버 순위에 따라 들어와요(실격은 0). 연봉은 레이스마다 나가요.'));
+  return panel;
+}
+
+/** 차량 4개 부문 수치와 리그(11팀) 순위 */
+function carPanel(ctx, team) {
+  const { world, save } = ctx;
+  const ranks = areaRankings(world, save);
+  const areas = world.economy.development.areas;
+  const total = world.teams.length;
+  const panel = box('panel', el('h2', 'panel-title', '차량'));
+  for (const area of DEV_AREAS) {
+    const list = ranks[area];
+    const mine = list.find((r) => r.teamId === team.id);
+    const best = list[0];
+    const row = box('car-row');
+    row.appendChild(box('car-row-head',
+      el('span', 'car-area', areas[area].name),
+      el('span', 'car-value', mine.value.toFixed(1)),
+      el('span', `car-rank${mine.rank <= 3 ? ' rank-top' : mine.rank > total - 3 ? ' rank-low' : ''}`, `${mine.rank}위 / ${total}`)));
+    // 막대: 60~100을 0~100%로. 흰 선은 리그 1위 수치
+    const bar = el('span', 'bar car-bar');
+    const fill = el('span', 'bar-fill');
+    fill.style.width = `${scale(mine.value)}%`;
+    fill.style.background = 'var(--team)';
+    bar.appendChild(fill);
+    const mark = el('span', 'car-best');
+    mark.style.left = `${scale(best.value)}%`;
+    bar.appendChild(mark);
+    row.appendChild(bar);
+    if (best.teamId !== team.id) {
+      row.appendChild(el('p', 'car-note', `1위 ${teamById(world, best.teamId).name} ${best.value.toFixed(1)} (차이 ${(best.value - mine.value).toFixed(1)})`));
+    } else {
+      row.appendChild(el('p', 'car-note', '리그 1위!'));
+    }
+    panel.appendChild(row);
+  }
+  panel.appendChild(el('p', 'hint', '파워유닛·공력·섀시는 속도, 신뢰성은 고장 확률에 영향을 줘요. 흰 선은 리그 1위 수치예요.'));
+  return panel;
+}
+
+function scale(v) {
+  return Math.max(0, Math.min(100, ((v - 60) / 40) * 100));
+}
+
+/** 개발 투자: 부문마다 진행 상황 또는 패키지 3개 */
+function devSection(ctx, team) {
+  const { world, save } = ctx;
+  const dv = world.economy.development;
+  const wrap = el('section');
+  wrap.appendChild(el('h2', 'section-title', '차량 개발'));
+  wrap.appendChild(el('p', 'hint',
+    `부문을 골라 투자하면 몇 레이스 뒤 수치가 올라요. 같은 부문에 이번 시즌 여러 번 투자할수록 효과가 줄고(한 번마다 ×${dv.repeatFactor}), 수치가 높을수록 올리기 어려워요. 한 부문은 한 번에 하나씩만 개발할 수 있어요.`));
+  const grid = box('dev-grid');
+  const active = activeProjects(save, team.id);
+  for (const area of DEV_AREAS) {
+    const info = dv.areas[area];
+    const card = box('panel dev-card');
+    const count = save.teams[team.id].dev[DEV_AREAS.indexOf(area)];
+    card.appendChild(box('card-head',
+      el('span', 'dev-area', info.name),
+      el('span', 'card-sub', `${info.delay}레이스 걸림 · 이번 시즌 ${count}번 투자`)));
+    const now = active.find((p) => p.area === area);
+    if (now) {
+      const pkg = dv.packages[now.pkg];
+      const prog = box('dev-progress');
+      prog.appendChild(el('p', 'dev-status', `개발 중 · ${pkg.name} 패키지 · 예상 +${now.gain.toFixed(1)}`));
+      prog.appendChild(el('p', 'dev-left', now.remaining > 0 ? `완료까지 ${now.remaining}레이스` : '다음 레이스 뒤 완료'));
+      const bar = el('span', 'bar');
+      const fill = el('span', 'bar-fill');
+      const done = info.delay - now.remaining;
+      fill.style.width = `${Math.round((done / info.delay) * 100)}%`;
+      fill.style.background = 'var(--ok)';
+      bar.appendChild(fill);
+      prog.appendChild(bar);
+      card.appendChild(prog);
+    } else {
+      for (const pkg of DEV_PACKAGES) {
+        const est = devEstimate(world, save, team.id, area, pkg);
+        const label = `${dv.packages[pkg].name} ${formatMoney(est.cost)} → +${est.gain.toFixed(1)}`;
+        const b = button(label, () => invest(ctx, area, pkg), 'ghost');
+        b.classList.add('dev-btn');
+        b.disabled = !est.ok;
+        card.appendChild(b);
+        if (!est.ok && est.reason === 'season') {
+          card.appendChild(el('p', 'hint', REASON.season));
+          break;
+        }
+      }
+      const any = devEstimate(world, save, team.id, area, 'small');
+      if (!any.ok && any.reason === 'money') card.appendChild(el('p', 'hint', REASON.money));
+    }
+    grid.appendChild(card);
+  }
+  wrap.appendChild(grid);
+
+  const log = save.devLog || [];
+  if (log.length) {
+    const panel = box('panel', el('h2', 'panel-title', '끝난 개발'));
+    const list = el('div', 'mini-list');
+    [...log].reverse().slice(0, 8).forEach((x) => list.appendChild(box('mini-row',
+      el('span', 'mini-label', `라운드 ${x.r} 뒤`),
+      el('span', 'mini-value money-in', `${dv.areas[x.a].name} +${x.g.toFixed(1)}`))));
+    panel.appendChild(list);
+    wrap.appendChild(panel);
+  }
+  return wrap;
+}
+
+async function invest(ctx, area, pkg) {
+  const { world, save } = ctx;
+  const est = devEstimate(world, save, save.playerTeamId, area, pkg);
+  if (!est.ok) return;
+  const dv = world.economy.development;
+  const ok = await confirmDialog({
+    title: `${dv.areas[area].name} 개발에 투자할까요?`,
+    message: `${dv.packages[pkg].name} 패키지 · ${formatMoney(est.cost)}\n` +
+      `${est.delay}레이스 뒤(라운드 ${est.doneRound} 끝난 뒤) 약 +${est.gain.toFixed(1)} 올라요. 실제로는 조금 더 많거나 적을 수 있어요.\n` +
+      `남는 돈: ${formatMoney(spendable(world, save, save.playerTeamId) - est.cost)} (개발에 쓸 수 있는 돈)`,
+    confirmLabel: '투자하기',
+  });
+  if (ok) ctx.invest(area, pkg);
+}
+
+/** 드라이버와 연봉 */
+function driversPanel(ctx, team) {
+  const { world } = ctx;
+  const panel = box('panel', el('h2', 'panel-title', '드라이버 연봉'));
+  const list = el('div', 'mini-list');
+  team.drivers.forEach((d) => list.appendChild(box('mini-row',
+    teamTag(teamById(world, team.id), d.name),
+    el('span', 'mini-value', `연 ${formatMoney(d.salary)} · ${d.contractEnd}년까지`))));
+  panel.appendChild(list);
+  panel.appendChild(el('p', 'hint', `한 시즌 연봉 합 ${formatMoney(seasonSalary(world, team.drivers.map((d) => d.id)))} (레이스마다 ${world.circuits.length}분의 1씩 나가요). 계약·이적은 다음 단계에서 만들어요.`));
+  return panel;
+}

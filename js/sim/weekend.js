@@ -15,13 +15,13 @@ export function autoWeekend(world, save) {
   if (!circuit) return null;
   const seed = weekendSeed(save.seed, save.round + 1);
   const playerIds = save.teams[save.playerTeamId].driverIds;
-  const q = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: playerIds });
+  const q = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: playerIds, cars: save.cars });
   runQualifyingToEnd(world, q);
   const strategies = {};
   for (const id of playerIds) {
     strategies[id] = recommendStrategy(world, circuit, world.drivers.find((d) => d.id === id));
   }
-  const race = createRace(world, { circuitId: circuit.id, seed, grid: qualifyingGrid(q), strategies, playerDriverIds: playerIds, playerAuto: true });
+  const race = createRace(world, { circuitId: circuit.id, seed, grid: qualifyingGrid(q), strategies, playerDriverIds: playerIds, playerAuto: true, cars: save.cars });
   runToEnd(world, race);
   return getRaceResult(race);
 }

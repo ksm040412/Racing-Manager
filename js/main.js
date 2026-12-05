@@ -1,6 +1,7 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
-import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, applyRaceResult, loadSettings, saveSettings } from './state.js';
+import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings } from './state.js';
+import { startDevelopment } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
 import { createQualifying } from './sim/qualifying.js';
@@ -12,14 +13,14 @@ import { renderTitle } from './ui/title.js';
 import { renderTeamSelect } from './ui/team-select.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
-import { renderPlaceholder } from './ui/placeholder.js';
+import { renderTeam } from './ui/team.js';
 import { renderCalendar } from './ui/calendar.js';
 import { renderWeekend } from './ui/weekend.js';
 import { renderRaceResult } from './ui/race-result.js';
 import { renderRace } from './ui/race.js';
 import { renderStandings } from './ui/standings.js';
 import { renderSeasonEnd } from './ui/season-end.js';
-import { teamView } from './ui/format.js';
+import { teamView, formatMoney } from './ui/format.js';
 
 const root = document.getElementById('app');
 
@@ -30,7 +31,7 @@ const SCREENS = {
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
-  team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderPlaceholder('팀', '차량 개발과 예산 관리는 3단계에서 만들어요.') },
+  team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderTeam },
   calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderCalendar },
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
   race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace },
@@ -76,7 +77,7 @@ const ctx = {
       const strategies = {};
       for (const d of team.drivers) strategies[d.id] = recommendStrategy(world, circuit, d);
       const seed = weekendSeed(save.seed, round);
-      const quali = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: team.drivers.map((d) => d.id) });
+      const quali = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: team.drivers.map((d) => d.id), cars: save.cars });
       ctx.weekend = { round, saveSeed: save.seed, circuitId: circuit.id, seed, quali, qualiOrders: {}, grid: null, strategies };
     }
     ctx.go('weekend');
@@ -94,6 +95,7 @@ const ctx = {
       grid: wk.grid,
       strategies: wk.strategies,
       playerDriverIds: team.drivers.map((d) => d.id),
+      cars: save.cars,
     });
     ctx.race = { state, round: wk.round, speed: 'normal', paused: true, saved: false };
     ctx.go('race');
@@ -111,13 +113,16 @@ const ctx = {
   /** 결과 화면 "계속": 결과를 시즌에 반영하고 자동 저장한 뒤 홈(시즌이 끝났으면 시즌 종료 화면)으로 */
   continueAfterRace() {
     const last = ctx.lastRace;
+    let settle = null;
     if (last && !last.applied) {
-      ctx.commit(applyRaceResult(ctx.world, ctx.save, last.result));
+      settle = finishRound(ctx.world, ctx.save, last.result);
+      ctx.commit(ctx.save);
       last.applied = true;
       ctx.weekend = null;
     }
     ctx.lastRace = null;
     ctx.go(isSeasonOver(ctx.world, ctx.save) ? 'seasonEnd' : 'home');
+    if (settle) toast(settleText(ctx.world, settle));
   },
 
   /** 테스트 모드: 다음 레이스를 추천 지시·전략으로 바로 끝내고 저장 */
@@ -126,7 +131,8 @@ const ctx = {
     if (isSeasonOver(world, save)) return ctx.go('seasonEnd');
     const round = save.round + 1;
     const result = autoWeekend(world, save);
-    ctx.commit(applyRaceResult(world, save, result));
+    const settle = finishRound(world, save, result);
+    ctx.commit(save);
     ctx.weekend = null;
     ctx.race = null;
     const winner = result.rows[0];
@@ -136,7 +142,17 @@ const ctx = {
     } else {
       ctx.go('home');
     }
-    toast(`라운드 ${round} 끝: 우승 ${name}`);
+    toast(`라운드 ${round} 끝: 우승 ${name} · ${settleText(world, settle)}`);
+  },
+
+  /** 팀 탭: 차량 개발에 투자하고 저장 */
+  invest(area, pkg) {
+    const { world, save } = ctx;
+    const est = startDevelopment(world, save, save.playerTeamId, area, pkg);
+    if (!est) return;
+    ctx.commit(save);
+    ctx.go('team');
+    toast(`${world.economy.development.areas[area].name} 개발 시작! ${est.delay}레이스 뒤 완료`);
   },
 
   setTestMode(on) {
@@ -174,6 +190,13 @@ const ctx = {
     toast('게임을 초기화했어요');
   },
 };
+
+/** 레이스 정산 알림 문구: 상금·연봉, 끝난 개발 */
+function settleText(world, settle) {
+  const parts = [`상금 +${formatMoney(settle.prize)} · 연봉 −${formatMoney(settle.salary)}`];
+  for (const c of settle.completed) parts.push(`${world.economy.development.areas[c.area].name} 개발 완료 +${c.gain.toFixed(1)}`);
+  return parts.join(' · ');
+}
 
 function draw() {
   const screen = SCREENS[ctx.current];
