@@ -169,8 +169,8 @@
       "id": "redbull",
       "name": "레드불 레이싱",
       "color": "#3671c6",
-      "tier": "midfield",
-      "budget": 145,
+      "tier": "strong",
+      "budget": 150,
       "carId": "car-redbull",
       "driverIds": [
         "verstappen",
@@ -178,8 +178,8 @@
       ],
       "boardGoal": {
         "type": "constructorPosition",
-        "target": 4,
-        "text": "컨스트럭터 4위 이내"
+        "target": 3,
+        "text": "컨스트럭터 3위 이내"
       }
     },
     {
@@ -326,37 +326,37 @@
     },
     {
       "id": "car-redbull",
-      "powerUnit": 86,
-      "aero": 87,
-      "chassis": 86,
-      "reliability": 82
+      "powerUnit": 89,
+      "aero": 91,
+      "chassis": 90,
+      "reliability": 84
     },
     {
       "id": "car-williams",
-      "powerUnit": 85,
-      "aero": 83,
-      "chassis": 84,
+      "powerUnit": 86,
+      "aero": 84,
+      "chassis": 85,
       "reliability": 86
     },
     {
       "id": "car-racingbulls",
-      "powerUnit": 84,
-      "aero": 82,
-      "chassis": 82,
+      "powerUnit": 85,
+      "aero": 83,
+      "chassis": 83,
       "reliability": 81
     },
     {
       "id": "car-haas",
-      "powerUnit": 83,
-      "aero": 81,
-      "chassis": 82,
+      "powerUnit": 84,
+      "aero": 82,
+      "chassis": 83,
       "reliability": 83
     },
     {
       "id": "car-alpine",
-      "powerUnit": 84,
-      "aero": 81,
-      "chassis": 81,
+      "powerUnit": 85,
+      "aero": 82,
+      "chassis": 82,
       "reliability": 82
     },
     {

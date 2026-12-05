@@ -9,7 +9,7 @@ const WORLD_URL = new URL('../data/world.json', import.meta.url);
 
 const TIERS = ['strong', 'midfield', 'backmarker'];
 const EXPECTED_TEAMS = 11;
-const EXPECTED_TIER_COUNT = { strong: 3, midfield: 5, backmarker: 3 };
+const EXPECTED_TIER_COUNT = { strong: 4, midfield: 4, backmarker: 3 };
 const CIRCUIT_TYPES = ['고속', '시가지', '테크니컬', '밸런스'];
 const BOARD_GOAL_TYPES = ['constructorPosition', 'pointsFinishes'];
 const CAR_STATS = ['powerUnit', 'aero', 'chassis', 'reliability'];
