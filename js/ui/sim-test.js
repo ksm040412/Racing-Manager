@@ -2,6 +2,7 @@
 import { loadWorld, validateWorld } from '../data.js';
 import { simulateRace } from '../sim/race.js';
 import { runBatch } from '../sim/batch.js';
+import { el, setChildren, showError } from './dom.js';
 
 const TIER_LABEL = { strong: '강팀', midfield: '중위권', backmarker: '하위권' };
 const output = document.getElementById('output');
@@ -10,13 +11,6 @@ const btnMany = document.getElementById('run-many');
 
 let world;
 let runCount = 0;
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 
 function table(headers, rows) {
   const wrap = el('div', 'table-wrap');
@@ -94,7 +88,8 @@ function showOne() {
   });
 
   const fl = result.fastestLap;
-  output.replaceChildren(
+  setChildren(
+    output,
     el('h2', 'section-title', `${circuit.name} · ${circuit.laps}랩`),
     el('p', 'hint', `시드 ${seed} · 최고 랩: ${drivers.get(fl.driverId).name} ${formatTime(fl.time)} (${fl.lap}랩)`),
     table(['순위', '드라이버', '팀', '출발', '간격', '피트', '타이어', '최고 랩'], rows),
@@ -118,7 +113,8 @@ function showMany() {
   const tierRows = Object.entries(batch.totals).map(([tier, t]) => [TIER_LABEL[tier], String(t.wins), String(t.podiums)]);
   const x = batch.extras;
 
-  output.replaceChildren(
+  setChildren(
+    output,
     el('h2', 'section-title', '레이스 100번 결과 (24개 서킷을 돌아가며)'),
     el('p', 'hint', `시드 ${seed} · 계산 시간 ${ms}ms · 포디움은 1~3위 횟수 (한 레이스에 3자리), 평균 순위는 두 드라이버 평균`),
     table(['팀', '등급', '우승', '포디움', '평균 순위'], rows),
@@ -135,23 +131,28 @@ function guard(fn) {
     try {
       fn();
     } catch (err) {
-      output.replaceChildren(el('p', 'error-text', `오류: ${err.message}`));
+      showError(output, `오류: ${err.message}`);
     }
   };
 }
 
-try {
-  world = await loadWorld();
+async function start() {
+  try {
+    world = await loadWorld();
+  } catch (err) {
+    showError(output, `데이터를 불러오지 못했어요: ${err.message}`);
+    return;
+  }
   const check = validateWorld(world);
   if (check.errors.length) {
-    output.replaceChildren(el('p', 'error-text', `데이터 오류: ${check.errors.join(' / ')}`));
-  } else {
-    output.replaceChildren(el('p', 'hint', '버튼을 눌러 레이스를 돌려 보세요.'));
-    btnOne.disabled = false;
-    btnMany.disabled = false;
-    btnOne.addEventListener('click', guard(showOne));
-    btnMany.addEventListener('click', guard(showMany));
+    showError(output, `데이터 오류: ${check.errors.join(' / ')}`);
+    return;
   }
-} catch (err) {
-  output.replaceChildren(el('p', 'error-text', err.message));
+  setChildren(output, el('p', 'hint', '버튼을 눌러 레이스를 돌려 보세요.'));
+  btnOne.disabled = false;
+  btnMany.disabled = false;
+  btnOne.addEventListener('click', guard(showOne));
+  btnMany.addEventListener('click', guard(showMany));
 }
+
+start().catch((err) => showError(output, `오류: ${err.message}`));

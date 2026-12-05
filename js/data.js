@@ -5,7 +5,7 @@ import { carScore } from './sim/race.js';
 
 export { carScore };
 
-const WORLD_URL = new URL('../data/world.json', import.meta.url);
+const WORLD_URL = new URL('../data/world.json', import.meta.url).href;
 
 const TIERS = ['strong', 'midfield', 'backmarker'];
 const EXPECTED_TEAMS = 11;

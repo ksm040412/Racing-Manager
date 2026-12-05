@@ -5,9 +5,15 @@ import { renderDataPreview, renderLoadError } from './ui/team-table.js';
 
 const root = document.getElementById('app');
 
-try {
-  const world = await loadWorld();
+async function start() {
+  let world;
+  try {
+    world = await loadWorld();
+  } catch (err) {
+    renderLoadError(root, err.message);
+    return;
+  }
   renderDataPreview(root, world, validateWorld(world));
-} catch (err) {
-  renderLoadError(root, err.message);
 }
+
+start().catch((err) => renderLoadError(root, `화면을 그리다 오류가 났어요: ${err.message}`));

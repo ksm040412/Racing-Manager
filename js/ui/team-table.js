@@ -1,5 +1,7 @@
 // 임시 화면: 데이터가 제대로 읽히는지 팀 목록 표로 보여준다. (2단계에서 팀 선택 화면으로 바뀐다)
 
+import { el, setChildren } from './dom.js';
+
 const TIER_LABEL = { strong: '강팀', midfield: '중위권', backmarker: '하위권' };
 const CAR_STATS = [
   ['powerUnit', '파워유닛'],
@@ -7,13 +9,6 @@ const CAR_STATS = [
   ['chassis', '섀시'],
   ['reliability', '신뢰성'],
 ];
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 
 function renderCheck(result) {
   const box = el('section', 'check');
@@ -98,7 +93,8 @@ export function renderDataPreview(root, world, result) {
   link.href = 'sim-test.html';
   const toolbar = el('div', 'toolbar');
   toolbar.append(link);
-  root.replaceChildren(
+  setChildren(
+    root,
     el('h1', 'page-title', 'Racing Manager · 데이터 확인'),
     toolbar,
     renderCheck(result),
@@ -109,5 +105,5 @@ export function renderDataPreview(root, world, result) {
 export function renderLoadError(root, message) {
   const box = el('section', 'check check-bad');
   box.append(el('h2', null, '데이터를 읽지 못했어요'), el('p', null, message));
-  root.replaceChildren(el('h1', 'page-title', 'Racing Manager'), box);
+  setChildren(root, el('h1', 'page-title', 'Racing Manager'), box);
 }
