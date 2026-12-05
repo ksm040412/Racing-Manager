@@ -1,7 +1,7 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
 import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, applyRaceResult } from './state.js';
-import { createRace, runToEnd, getRaceResult } from './sim/race.js';
+import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
 import { createQualifying } from './sim/qualifying.js';
 import { weekendSeed } from './sim/season.js';
@@ -15,6 +15,7 @@ import { renderPlaceholder } from './ui/placeholder.js';
 import { renderCalendar } from './ui/calendar.js';
 import { renderWeekend } from './ui/weekend.js';
 import { renderRaceResult } from './ui/race-result.js';
+import { renderRace } from './ui/race.js';
 import { teamView } from './ui/format.js';
 
 const root = document.getElementById('app');
@@ -28,6 +29,7 @@ const SCREENS = {
   team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderPlaceholder('팀', '차량 개발과 예산 관리는 3단계에서 만들어요.') },
   calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderCalendar },
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
+  race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace },
   raceResult: { layout: 'full', needsGame: true, needs: 'lastRace', render: renderRaceResult },
   settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true },
 };
@@ -40,6 +42,7 @@ const ctx = {
   current: 'title',
   weekend: null, // 진행 중인 레이스 주말 (예선 결과, 전략). 브라우저 메모리에만 둔다
   lastRace: null, // 방금 끝난 레이스 결과 (결과 화면용)
+  race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
 
   go(name) {
     const screen = SCREENS[name];
@@ -73,30 +76,45 @@ const ctx = {
     ctx.go('weekend');
   },
 
-  /** 레이스를 끝까지 계산하고, 결과를 세이브에 넣어 자동 저장한 뒤 결과 화면으로 */
+  /** 레이스 상태를 만들고 진행 화면으로. (레이스 상태는 메모리에만 두므로 새로고침하면 처음부터) */
   runRace() {
     const { world, save } = ctx;
     const wk = ctx.weekend;
     if (!wk || !wk.grid) return;
     const team = teamView(world, save, save.playerTeamId);
-    const race = createRace(world, {
+    const state = createRace(world, {
       circuitId: wk.circuitId,
       seed: wk.seed,
       grid: wk.grid,
       strategies: wk.strategies,
       playerDriverIds: team.drivers.map((d) => d.id),
     });
-    runToEnd(world, race);
-    const result = getRaceResult(race);
-    ctx.commit(applyRaceResult(world, save, result));
-    ctx.lastRace = { result, round: wk.round };
+    ctx.race = { state, round: wk.round, speed: 'normal', paused: true, saved: false };
+    ctx.go('race');
+  },
+
+  /** 끝난 레이스 결과를 세이브에 넣어 자동 저장 (한 번만) */
+  saveRaceResult() {
+    const live = ctx.race;
+    if (!live || !live.state.finished || live.saved) return;
+    const result = getRaceResult(live.state);
+    ctx.commit(applyRaceResult(ctx.world, ctx.save, result));
+    ctx.lastRace = { result, round: live.round };
     ctx.weekend = null;
+    live.saved = true;
+  },
+
+  /** 결과 화면으로 */
+  showRaceResult() {
+    ctx.saveRaceResult();
+    ctx.race = null;
     ctx.go('raceResult');
   },
 
   startNewGame(teamId) {
     ctx.weekend = null;
     ctx.lastRace = null;
+    ctx.race = null;
     ctx.commit(createNewGame(ctx.world, teamId));
     ctx.loadError = null;
     ctx.go('home');
@@ -106,6 +124,7 @@ const ctx = {
   loadFromCode(save) {
     ctx.weekend = null;
     ctx.lastRace = null;
+    ctx.race = null;
     ctx.commit(save);
     ctx.loadError = null;
     ctx.go('home');
@@ -117,6 +136,7 @@ const ctx = {
     ctx.save = null;
     ctx.weekend = null;
     ctx.lastRace = null;
+    ctx.race = null;
     ctx.go('title');
     toast('게임을 초기화했어요');
   },

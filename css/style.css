@@ -611,6 +611,73 @@ body.has-tabbar {
 .data-table tr.row-cut td { border-top: 2px solid var(--danger); }
 .data-table .warn-cell { color: var(--warn); }
 
+/* ---------- 레이스 진행 ---------- */
+.race-screen { padding-top: 0; }
+.race-head {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin: 0 -16px 14px;
+  padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+  background: rgba(14, 17, 22, 0.96);
+  border-bottom: 2px solid var(--team);
+}
+.race-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.race-name { color: var(--text-dim); font-size: 0.85rem; }
+.lap-line { display: flex; align-items: baseline; gap: 10px; }
+.lap-count { font-family: var(--mono); font-size: 1.5rem; font-weight: 800; }
+.race-status { color: var(--text-dim); font-size: 0.9rem; font-weight: 700; }
+.race-done { color: var(--ok); }
+.race-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.race-layout { display: grid; gap: 0 14px; }
+.race-side { min-width: 0; }
+.live-table td { padding-top: 7px; padding-bottom: 7px; }
+.pos-cell { padding-left: 12px !important; }
+.tyre-cell { display: inline-flex; align-items: center; gap: 6px; }
+.pit-flag {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--warn);
+  color: #000;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+.driver-control { border-top: 4px solid var(--team); }
+.tyre-status { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.92rem; }
+.wear-bar { display: block; margin-top: 8px; height: 8px; }
+.wear-worn { color: var(--warn); }
+.wear-over { color: var(--danger); font-weight: 700; }
+.pit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seg-icon { padding: 0; width: var(--tap-min); justify-content: center; }
+.seg-btn:disabled { opacity: 0.4; cursor: default; }
+.plan-box .stop-row { padding: 6px 0; }
+.plan-lap { min-width: 52px; text-align: center; font-family: var(--mono); font-weight: 700; }
+.event-log { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.event { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.86rem; }
+.event:last-child { border-bottom: none; }
+.event-mine { background: rgba(255, 255, 255, 0.05); font-weight: 700; }
+.event-lap { min-width: 36px; color: var(--text-dim); font-family: var(--mono); font-size: 0.78rem; }
+.event-kind { flex: none; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); font-size: 0.72rem; color: var(--text-dim); }
+.kind-pit { color: var(--warn); border-color: rgba(255, 204, 0, 0.4); }
+.kind-fastestLap { color: #c77dff; border-color: rgba(199, 125, 255, 0.5); }
+.kind-dsq { color: var(--danger); border-color: rgba(255, 69, 58, 0.5); }
+.event-empty { color: var(--text-dim); font-size: 0.88rem; }
+
+/* 세로 화면: 순위표를 화면 절반 정도로 줄여 조작 패널이 바로 아래 보이게 (표 안에서 스크롤) */
+.race-standings .table-wrap { max-height: 46vh; overflow-y: auto; }
+
+@media (orientation: landscape) and (min-width: 900px) {
+  .race-standings .table-wrap { max-height: none; }
+  .race-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+}
+
 /* ---------- 레이스 결과 ---------- */
 .result-mine { border-left: 6px solid var(--team); }
 

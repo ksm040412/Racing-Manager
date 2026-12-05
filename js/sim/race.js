@@ -340,3 +340,48 @@ function cloneStrategy(s) {
 function round3(x) {
   return Math.round(x * 1000) / 1000;
 }
+
+/**
+ * 진행 화면용 순위: 순위대로 정렬하고 1위와의 차이(gap), 바로 앞차와의 차이(interval)를 붙인다.
+ * 돌려주는 값: [{ car, gap, interval }] (1위는 gap·interval이 0)
+ */
+export function getLiveStandings(race) {
+  const order = getStandings(race);
+  const leader = order[0] ? order[0].totalTime : 0;
+  return order.map((car, i) => ({
+    car,
+    gap: round3(car.totalTime - leader),
+    interval: i === 0 ? 0 : round3(car.totalTime - order[i - 1].totalTime),
+  }));
+}
+
+/**
+ * 타이어 규정(마른 노면 두 종류) 상태.
+ * met: 이미 지켰는지 / planned: 남은 계획(부른 피트 포함)대로 가면 지키는지
+ */
+export function tyreRuleStatus(race, driverId) {
+  const car = race.cars.find((c) => c.driverId === driverId);
+  if (!car) return { met: false, planned: false };
+  const used = car.compoundsUsed;
+  const asStrategy = (extra) => ({ startTyre: used[0], stops: [...used.slice(1), ...extra].map((t) => ({ tyre: t })) });
+  const upcoming = [...(car.pendingPit ? [car.pendingPit.tyre] : []), ...car.plan.slice(car.pendingPit ? 1 : 0).map((s) => s.tyre)];
+  return {
+    met: usesTwoDryCompounds(asStrategy([])),
+    planned: usesTwoDryCompounds(asStrategy(upcoming)),
+  };
+}
+
+/**
+ * 레이스 중 "피트 추가" 기본값: 마지막 계획 피트(없으면 지금 랩)와 결승선 사이 가운데,
+ * 타이어는 아직 안 쓴 마른 타이어(다 썼으면 하드). 넣을 자리가 없으면 null.
+ */
+export function suggestExtraStop(race, driverId) {
+  const car = race.cars.find((c) => c.driverId === driverId);
+  if (!car || race.finished) return null;
+  const from = car.plan.length ? car.plan[car.plan.length - 1].lap : race.lap;
+  const lap = Math.floor((from + race.totalLaps) / 2);
+  if (lap <= from || lap >= race.totalLaps || lap <= race.lap) return null;
+  const used = [...car.compoundsUsed, ...car.plan.map((s) => s.tyre)];
+  const tyre = DRY_COMPOUNDS.find((c) => !used.includes(c)) || 'hard';
+  return { lap, tyre };
+}

@@ -142,22 +142,29 @@ export function pickAiStrategy(ranked, circuit, rng) {
 }
 
 /**
+ * 마모(%) 단계: 'ok' 괜찮음 / 'worn' 절벽을 넘어 조금씩 느려짐 / 'over' 절벽 때문에 랩당 2초 넘게 느려짐 (약 88% 이상)
+ */
+export function wearLevel(world, wear) {
+  const m = world.tyres.model;
+  const cliffLoss = wear > m.cliffStart ? (wear - m.cliffStart) ** 2 * m.cliffFactor : 0;
+  if (cliffLoss >= 2) return 'over';
+  return wear > m.cliffStart ? 'worn' : 'ok';
+}
+
+/**
  * 전략을 구간(스틴트)별로 나눠 타이어 마모를 예상한다 (보통 페이스로 달린다고 가정).
  * level: 'ok' 괜찮음 / 'worn' 절벽을 넘어 끝 무렵 조금 느려짐 / 'over' 절벽 때문에 랩당 2초 넘게 느려짐 (마모 약 88% 이상)
  * 돌려주는 값: [{ tyre, fromLap, toLap, laps, endWear, level }]
  */
 export function stintInfo(world, circuit, strategy, driver) {
   const factor = tyreManagementFactor(world, driver?.tyreManagement ?? 80);
-  const cliff = world.tyres.model.cliffStart;
   const marks = [0, ...strategy.stops.map((s) => s.lap), circuit.laps];
   const tyres = [strategy.startTyre, ...strategy.stops.map((s) => s.tyre)];
   return tyres.map((tyre, i) => {
     const laps = Math.max(0, marks[i + 1] - marks[i]);
     const per = world.tyres.compounds[tyre] ? world.tyres.compounds[tyre].wearPerLap : 0;
     const endWear = Math.round(per * factor * laps);
-    const cliffLoss = endWear > cliff ? (endWear - cliff) ** 2 * world.tyres.model.cliffFactor : 0;
-    const level = cliffLoss >= 2 ? 'over' : endWear > cliff ? 'worn' : 'ok';
-    return { tyre, fromLap: marks[i] + 1, toLap: marks[i + 1], laps, endWear, level };
+    return { tyre, fromLap: marks[i] + 1, toLap: marks[i + 1], laps, endWear, level: wearLevel(world, endWear) };
   });
 }
 
