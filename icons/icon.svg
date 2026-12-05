@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Racing Manager 아이콘: 어두운 배경 + RM 글자 + 색 라인. 내용은 가운데 80% 안에 둔다(아이콘 모양이 둥글게 잘려도 보이도록) -->
+  <rect width="512" height="512" fill="#0e1116"/>
+  <rect x="0" y="0" width="512" height="512" fill="#171c24" opacity="0.55"/>
+  <!-- 비스듬한 색 라인 (빨강, 노랑, 흰색) -->
+  <g transform="skewX(-18)">
+    <rect x="150" y="332" width="300" height="22" rx="4" fill="#ff3b30"/>
+    <rect x="182" y="366" width="240" height="14" rx="4" fill="#ffcc00"/>
+    <rect x="214" y="392" width="180" height="10" rx="4" fill="#e6e9ef"/>
+  </g>
+  <!-- RM 글자 -->
+  <text x="256" y="300" text-anchor="middle"
+        font-family="'Arial Black', 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="196" font-weight="900" font-style="italic" letter-spacing="-6"
+        fill="#ffffff">RM</text>
+  <!-- 위쪽 짧은 라인 -->
+  <rect x="136" y="112" width="96" height="10" rx="5" fill="#ff3b30"/>
+</svg>

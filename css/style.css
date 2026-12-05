@@ -750,6 +750,38 @@ body.has-tabbar {
   .champ-grid { grid-template-columns: 1fr 1fr; }
 }
 
+/* ---------- 앱으로 설치했을 때 안전 영역 (노치·홈 바) ----------
+   보통 브라우저에서는 안전 영역이 0이라 모양이 그대로다. */
+/* 탭 바가 없는 전체 화면: 맨 아래 버튼이 홈 바에 가리지 않게 */
+body:not(.has-tabbar) .screen { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+/* 제목 줄이 없는 전체 화면(시즌 종료)은 위쪽 상태 표시줄만큼 띄운다 */
+.season-end { padding-top: max(16px, env(safe-area-inset-top)); }
+
+/* ---------- 설정: 앱 설치 안내 ---------- */
+.install-steps { margin: 8px 0 4px; padding-left: 22px; line-height: 1.7; color: var(--text-dim); font-size: 0.92rem; }
+
+/* ---------- 새 버전 알림 버튼 (js/pwa.js) ---------- */
+.update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 300;
+  min-height: 52px;
+  max-width: calc(100% - 32px);
+  padding: 0 22px;
+  border: 2px solid var(--warn);
+  border-radius: 999px;
+  background: #1f2633;
+  color: var(--text);
+  font: inherit;
+  font-weight: 800;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
+
 /* ---------- 확인 창, 알림 ---------- */
 .overlay {
   position: fixed;
@@ -759,7 +791,7 @@ body.has-tabbar {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   background: rgba(0, 0, 0, 0.6);
 }
 
