@@ -61,6 +61,26 @@
       "_설명": "마모 배율 = base - 타이어관리 × perPoint",
       "base": 1.3,
       "perPoint": 0.005
+    },
+    "qualifying": {
+      "_설명": "탈락식 예선. advance: 다음 단계로 올라가는 인원(마지막 단계는 0). newSoftSets: 예선 전체에서 쓸 수 있는 새 소프트 타이어 세트 수. 새 세트가 없으면 쓴 타이어로 달려 usedTyrePenalty초 느리다. trackEvolutionPerRun: 단계 안에서 뒤에 달릴수록 노면이 좋아져 빨라지는 초. pushModes의 mistake: 한 번 달릴 때 실수할 확률(일관성 낮을수록 커짐). 실수하면 mistakeDeleteShare 비율로 기록이 지워지고(트랙 이탈), 나머지는 mistakeLossMin~Max초 느려진다.",
+      "sessions": [
+        { "name": "Q1", "advance": 16 },
+        { "name": "Q2", "advance": 10 },
+        { "name": "Q3", "advance": 0 }
+      ],
+      "maxRuns": 3,
+      "newSoftSets": 5,
+      "usedTyrePenalty": 0.35,
+      "trackEvolutionPerRun": 0.08,
+      "mistakeDeleteShare": 0.35,
+      "mistakeLossMin": 0.4,
+      "mistakeLossMax": 1.5,
+      "pushModes": {
+        "safe": { "name": "안전하게", "pace": 0.2, "mistake": 0.01 },
+        "normal": { "name": "보통", "pace": 0, "mistake": 0.04 },
+        "attack": { "name": "한계까지", "pace": -0.15, "mistake": 0.12 }
+      }
     }
   },
   "tyres": {
