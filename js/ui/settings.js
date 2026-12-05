@@ -1,6 +1,7 @@
 // 설정 화면: 세이브 코드 복사·불러오기, 게임 초기화
 import { el, box, button, confirmDialog } from './dom.js';
 import { saveCodeExport, saveCodeImport } from './save-code.js';
+import { isStandalone, getAppVersion } from '../pwa.js';
 
 export function renderSettings(ctx) {
   const root = el('div', 'screen');
@@ -11,6 +12,7 @@ export function renderSettings(ctx) {
   }
 
   root.appendChild(saveCodeExport(ctx.save));
+  root.appendChild(installGuide());
   root.appendChild(saveCodeImport(ctx.world, async (save) => {
     const ok = await confirmDialog({
       title: '이 세이브로 바꿀까요?',
@@ -64,4 +66,27 @@ export function renderSettings(ctx) {
   links.appendChild(test);
   root.appendChild(links);
   return root;
+}
+
+/** 아이패드 홈 화면에 앱으로 설치하는 방법 */
+function installGuide() {
+  const panel = box('panel install-guide');
+  panel.appendChild(el('h2', 'panel-title', '아이패드에 앱으로 설치하기'));
+  if (isStandalone()) {
+    panel.appendChild(el('p', 'ok-text', '✓ 지금 홈 화면 앱으로 실행 중이에요. 인터넷이 없어도 열려요.'));
+  }
+  panel.appendChild(el('p', 'warning-text', '⚠ 앱으로 설치하기 전에 세이브 코드를 먼저 복사해 두세요. 홈 화면 앱은 사파리와 저장 공간이 달라서, 설치한 앱에서는 진행 상황이 안 보일 수 있어요.'));
+  const steps = el('ol', 'install-steps');
+  [
+    '위의 "복사" 버튼으로 세이브 코드를 복사해 메모 앱 등에 붙여 둬요',
+    '사파리에서 공유 버튼(네모에 위쪽 화살표)을 누르고 "홈 화면에 추가"를 눌러요',
+    '홈 화면의 RM 아이콘으로 게임을 열고, 설정 → "세이브 코드로 불러오기"에 붙여넣어요',
+  ].forEach((text) => steps.appendChild(el('li', null, text)));
+  panel.appendChild(steps);
+  const version = el('p', 'hint', '');
+  panel.appendChild(version);
+  getAppVersion().then((v) => {
+    version.textContent = v ? `기기에 저장된 게임 버전: ${v} (인터넷 없이 실행 가능)` : '';
+  });
+  return panel;
 }
