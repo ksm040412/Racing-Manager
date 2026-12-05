@@ -1,4 +1,4 @@
-// 레이스 시뮬레이션: 예선과 본선을 한 랩씩 계산한다.
+// 레이스 시뮬레이션: 본선을 한 랩씩 계산한다. (예선은 qualifying.js)
 // 화면(DOM)을 건드리지 않는다. 난수는 시드 기반(random.js)만 쓴다.
 //
 // 사용 순서
@@ -8,10 +8,20 @@
 //   const result = getRaceResult(race);
 //
 // 레이스 상태(race)는 평범한 데이터라서 그대로 저장했다가 이어서 계산할 수 있다.
+// 3단계-1: 날씨(비·노면 젖음), 고장·사고 리타이어, 세이프티카, AI의 날씨·세이프티카 대응.
 
 import { createRng } from './random.js';
 import { carScore, lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm } from './pace.js';
 import { runQualifying } from './qualifying.js';
+import {
+  weatherPlan,
+  nextWetness,
+  tyrePace,
+  tyreWearRate,
+  conditionTyre,
+  tyreKind,
+  isDryTyre,
+} from './weather.js';
 
 // 예전부터 race.js에서 불러 쓰던 함수들 (다른 파일이 그대로 쓸 수 있게)
 export { carScore, weekendForm, runQualifying };
@@ -22,13 +32,15 @@ import {
   rankStrategies,
   pickAiStrategy,
   usesTwoDryCompounds,
+  planDryFinish,
 } from './strategy.js';
 
 /**
  * 레이스 상태를 만든다.
  * options.grid: runQualifying 결과 (없으면 예선을 바로 돌린다)
  * options.strategies: { [driverId]: { startTyre, stops: [{lap, tyre}] } } 플레이어 전략. 없는 드라이버는 AI가 정한다
- * options.playerDriverIds: 플레이어가 조종하는 드라이버 (AI 비상 피트를 하지 않는다)
+ * options.playerDriverIds: 플레이어가 조종하는 드라이버 (AI처럼 알아서 피트하지 않는다)
+ * options.playerAuto: true면 플레이어 차도 날씨·세이프티카·타이어 마모에 AI처럼 대응한다 (테스트 모드, 건너뛰기)
  */
 export function createRace(world, options) {
   const { circuitId, seed } = options;
@@ -36,21 +48,32 @@ export function createRace(world, options) {
   const { drivers } = lookup(world);
   const grid = options.grid ?? runQualifying(world, circuitId, seed);
   const rng = createRng(`race:${seed}:${circuitId}`);
+  // AI 성향(날씨 판단 기준)은 따로 뽑아서 다른 난수 순서에 영향을 주지 않게
+  const aiRng = createRng(`ai:${seed}:${circuitId}`);
   const playerIds = new Set(options.playerDriverIds ?? []);
+  const playerAuto = !!options.playerAuto;
   const ranked = rankStrategies(world, circuit, 1);
   const form = weekendForm(world, circuitId, seed);
   const b = world.balance;
+  const wx = weatherPlan(world, circuitId, seed);
+  const startKind = wx.startWetness > 0 ? conditionTyre(world, wx.startWetness) : 'dry';
 
   const cars = grid.map((g, index) => {
-    const driver = drivers.get(g.driverId);
     const team = world.teams.find((t) => t.id === g.teamId);
     const given = options.strategies?.[g.driverId];
     const plan = given ? cloneStrategy(given) : pickAiStrategy(ranked, circuit, rng);
+    const isPlayer = playerIds.has(g.driverId);
+    const weatherCall = aiRng.range(b.weather.aiCallMin, b.weather.aiCallMax);
+    // 젖은 출발: AI(와 자동 대응 중인 플레이어)는 젖은 노면용 타이어로 출발하고, 마른 뒤 계획은 나중에 다시 세운다
+    if (startKind !== 'dry' && (!isPlayer || playerAuto)) {
+      plan.startTyre = startKind;
+      plan.stops = [];
+    }
     return {
       driverId: g.driverId,
       teamId: g.teamId,
       carId: team.carId,
-      isPlayer: playerIds.has(g.driverId),
+      isPlayer,
       gridPosition: index + 1,
       position: index + 1,
       // 출발 대열 간격만큼 뒤에서 시작
@@ -67,6 +90,11 @@ export function createRace(world, options) {
       form: form[g.driverId] ?? 0,
       pitStops: [],
       pittedThisLap: false,
+      pitTime: 0,
+      weatherCall,
+      lapsDone: 0,
+      retiredLap: null,
+      retireReason: null,
       status: 'running',
     };
   });
@@ -78,9 +106,21 @@ export function createRace(world, options) {
     lap: 0,
     finished: false,
     rngState: rng.state,
+    playerAuto,
     cars,
     fastestLap: null,
     events: [],
+    weather: {
+      chance: wx.chance,
+      sky: wx.sky,
+      rainByLap: wx.rainByLap,
+      rain: wx.startWetness > 0 ? wx.rainByLap[0] : 0,
+      wetness: wx.startWetness,
+      wetStart: wx.startWetness > 0,
+      wetRace: wx.startWetness > 0,
+      rainLaps: 0,
+    },
+    safetyCar: { lapsLeft: 0, count: 0, laps: [] },
   };
 }
 
@@ -89,10 +129,14 @@ export function getStandings(race) {
   return [...race.cars].sort((a, b) => a.position - b.position);
 }
 
+function findCar(race, driverId) {
+  return race.cars.find((c) => c.driverId === driverId);
+}
+
 /** 플레이어 지시: 이번에 계산할 랩이 끝날 때 피트인. 다음 계획 피트 하나를 대신한다. */
 export function callPit(race, driverId, tyre) {
-  const car = race.cars.find((c) => c.driverId === driverId);
-  if (!car || race.finished) return false;
+  const car = findCar(race, driverId);
+  if (!car || race.finished || car.status !== 'running') return false;
   if (race.lap + 1 >= race.totalLaps) return false; // 마지막 랩에는 피트인할 수 없다
   car.pendingPit = { tyre };
   return true;
@@ -100,20 +144,41 @@ export function callPit(race, driverId, tyre) {
 
 /** 지시 취소 */
 export function cancelPit(race, driverId) {
-  const car = race.cars.find((c) => c.driverId === driverId);
+  const car = findCar(race, driverId);
   if (car) car.pendingPit = null;
 }
 
 /** 플레이어 지시: 페이스 모드 attack(공격) / normal(보통) / save(절약) */
 export function setPaceMode(race, driverId, mode) {
-  const car = race.cars.find((c) => c.driverId === driverId);
+  const car = findCar(race, driverId);
   if (car && ['attack', 'normal', 'save'].includes(mode)) car.paceMode = mode;
 }
 
 /** 남은 피트 계획을 바꾼다. stops: [{lap, tyre}] */
 export function setPlan(race, driverId, stops) {
-  const car = race.cars.find((c) => c.driverId === driverId);
+  const car = findCar(race, driverId);
   if (car) car.plan = stops.filter((s) => s.lap > race.lap).map((s) => ({ ...s })).sort((a, b) => a.lap - b.lap);
+}
+
+/** 출발 전(0랩)에만: 출발 타이어 바꾸기 (비 오는 출발 대비) */
+export function setStartTyre(race, driverId, tyre) {
+  const car = findCar(race, driverId);
+  if (!car || race.lap !== 0) return false;
+  car.tyre = tyre;
+  car.compoundsUsed = [tyre];
+  return true;
+}
+
+/** 플레이어 차도 AI처럼 날씨·세이프티카에 대응하게 (결과로 건너뛸 때) */
+export function setPlayerAuto(race, on) {
+  race.playerAuto = !!on;
+}
+
+/** 지금 피트인하면 피트 레인에서 잃는 시간(초, 정비 시간 제외). 세이프티카 중이면 줄어든다 */
+export function pitLossNow(world, race) {
+  const circuit = findCircuit(world, race.circuitId);
+  const factor = race.safetyCar.lapsLeft > 0 ? world.balance.incidents.scPitLossFactor : 1;
+  return circuit.pitLossTime * factor;
 }
 
 /** 한 랩을 계산한다. 레이스가 끝나면 race.finished가 true가 된다. */
@@ -123,60 +188,100 @@ export function stepLap(world, race) {
   const { drivers, cars: carData } = lookup(world);
   const rng = createRng(race.seed, race.rngState);
   const b = world.balance;
-  const compounds = world.tyres.compounds;
+  const inc = b.incidents;
   const lapNo = race.lap + 1;
   const lapsLeftBefore = race.totalLaps - race.lap;
 
-  const order = getStandings(race);
+  // 0) 날씨: 이번 랩의 비와 노면
+  const wetness = advanceWeather(world, race, lapNo);
+  const underSC = race.safetyCar.lapsLeft > 0;
+  const pitLoss = circuit.pitLossTime * (underSC ? inc.scPitLossFactor : 1);
+
+  const order = getStandings(race).filter((c) => c.status === 'running');
   const prevTimes = new Map(order.map((c) => [c.driverId, c.totalTime]));
+  const incidents = [];
 
   // 1) 각 차의 이번 랩 기록 계산
   for (const car of order) {
     const driver = drivers.get(car.driverId);
-    const compound = compounds[car.tyre];
     const mode = b.paceModes[car.paceMode];
     let time =
       circuit.baseLapTime +
       basePenalty(world, circuit, carData.get(car.carId), driver) +
       car.form +
-      compound.pace +
+      tyrePace(world, car.tyre, wetness) +
       wearPenalty(world, car.wear) +
       b.fuelStartPenalty * (lapsLeftBefore / race.totalLaps) +
       mode.pace +
-      rng.normal(lapNoiseSd(world, driver));
+      rng.normal(lapNoiseSd(world, driver) * (1 + (wetness / 100) * b.weather.wetNoiseFactor));
     if (lapNo === 1) time += Math.abs(rng.normal(b.startNoiseSd));
 
+    // 고장·사고 판정 (차마다 언제나 두 번 뽑는다)
+    const failRoll = rng.next();
+    const crashRoll = rng.next();
+
     // 타이어 마모
-    car.wear += compound.wearPerLap * mode.wear * tyreManagementFactor(world, driver.tyreManagement);
+    car.wear += tyreWearRate(world, car.tyre, wetness) * mode.wear *
+      tyreManagementFactor(world, driver.tyreManagement) * (underSC ? inc.scWearFactor : 1);
     car.tyreLaps += 1;
+
+    const failChance = (100 - carData.get(car.carId).reliability) * inc.mechanicalPerPoint;
+    if (failRoll < failChance) {
+      retire(race, car, lapNo, 'mechanical');
+      incidents.push('mechanical');
+      continue;
+    }
+    if (crashRoll < crashChance(world, car, driver, wetness, lapNo, underSC)) {
+      retire(race, car, lapNo, 'crash');
+      incidents.push('crash');
+      continue;
+    }
 
     // 피트스톱 (이번 랩 끝에 들어온다)
     car.pittedThisLap = false;
-    const pitTyre = decidePit(world, race, car, lapNo);
+    car.pitTime = 0;
+    const pitTyre = decidePit(world, race, circuit, car, lapNo, { wetness, underSC }, rng);
     if (pitTyre) {
       const service = rng.range(b.pitServiceMin, b.pitServiceMax);
-      const duration = circuit.pitLossTime + service;
-      time += duration;
-      car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service) });
-      race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service) });
+      const duration = pitLoss + service;
+      car.pitTime = duration;
+      car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC });
+      race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC });
       car.tyre = pitTyre;
       car.tyreLaps = 0;
       car.wear = 0;
       if (!car.compoundsUsed.includes(pitTyre)) car.compoundsUsed.push(pitTyre);
       car.pittedThisLap = true;
     }
-
-    car.lastLap = time;
-    car.totalTime += time;
+    car.lastLap = time + car.pitTime;
+    car.lapsDone = lapNo;
   }
 
-  // 2) 추월 판정: 앞 순서부터, 따라잡은 차가 앞차를 넘을 수 있는지
-  resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng);
+  const running = order.filter((c) => c.status === 'running');
+  if (underSC) {
+    // 세이프티카: 모두 같은 느린 속도로, 앞차와 간격이 줄어든다. 추월 없음 (피트인한 차만 뒤로 밀린다)
+    const scLap = circuit.baseLapTime * inc.scLapFactor;
+    let trackPrev = null;
+    let oldPrev = null;
+    for (const car of running) {
+      const old = prevTimes.get(car.driverId);
+      const onTrack = trackPrev === null ? old + scLap : trackPrev + Math.max(inc.scMinGap, (old - oldPrev) * inc.scGapClose);
+      trackPrev = onTrack;
+      oldPrev = old;
+      car.totalTime = onTrack + car.pitTime;
+      car.lastLap = car.totalTime - old;
+    }
+  } else {
+    for (const car of running) car.totalTime += car.lastLap;
+    // 2) 추월 판정: 앞 순서부터, 따라잡은 차가 앞차를 넘을 수 있는지
+    resolveOvertakes(world, race, circuit, running, prevTimes, drivers, rng);
+  }
 
   // 3) 순위, 최고 랩 갱신
-  const sorted = [...race.cars].sort((a, b) => a.totalTime - b.totalTime);
+  const sorted = sortCars(race.cars);
   sorted.forEach((car, i) => {
     car.position = i + 1;
+    if (car.status !== 'running' || underSC) return;
     // 피트인한 랩은 최고 랩에서 뺀다
     if (!car.pittedThisLap && (car.bestLap === null || car.lastLap < car.bestLap.time)) {
       car.bestLap = { time: round3(car.lastLap), lap: lapNo };
@@ -187,10 +292,91 @@ export function stepLap(world, race) {
     }
   });
 
+  // 4) 세이프티카: 진행 중이면 한 랩 줄이고, 아니면 이번 랩 사고·고장으로 나올지 판정
+  const sc = race.safetyCar;
+  if (underSC) {
+    sc.lapsLeft -= 1;
+    sc.laps.push(lapNo);
+    if (sc.lapsLeft === 0 && lapNo < race.totalLaps) race.events.push({ lap: lapNo, type: 'safetyCarIn' });
+  } else {
+    for (const kind of incidents) {
+      const p = kind === 'crash' ? inc.safetyCarAfterCrash : inc.safetyCarAfterFailure;
+      if (!rng.chance(p)) continue;
+      const laps = Math.min(rng.int(inc.safetyCarLapsMin, inc.safetyCarLapsMax), race.totalLaps - lapNo);
+      if (laps > 0) {
+        sc.lapsLeft = laps;
+        sc.count += 1;
+        race.events.push({
+          lap: lapNo,
+          type: 'safetyCar',
+          laps,
+          pitLoss: Math.round(circuit.pitLossTime * inc.scPitLossFactor),
+          normalPitLoss: circuit.pitLossTime,
+        });
+      }
+      break;
+    }
+  }
+
   race.lap = lapNo;
   race.rngState = rng.state;
   if (race.lap >= race.totalLaps) finishRace(world, race);
   return race;
+}
+
+/** 이번 랩의 비를 적용하고 노면 젖음을 돌려준다. 바뀌면 사건 기록에 남긴다 */
+function advanceWeather(world, race, lapNo) {
+  const wx = race.weather;
+  const rain = wx.rainByLap[lapNo - 1] || 0;
+  if (rain !== wx.rain) {
+    let type = null;
+    if (wx.rain === 0) type = 'rainStart';
+    else if (rain === 0) type = 'rainStop';
+    else type = rain > wx.rain ? 'rainHeavy' : 'rainLight';
+    race.events.push({ lap: lapNo, type, rain });
+  }
+  const before = conditionTyre(world, wx.wetness);
+  wx.rain = rain;
+  wx.wetness = Math.round(nextWetness(world, wx.wetness, rain) * 10) / 10;
+  if (rain > 0) {
+    wx.wetRace = true;
+    wx.rainLaps += 1;
+  }
+  const after = conditionTyre(world, wx.wetness);
+  if (after !== before) race.events.push({ lap: lapNo, type: 'trackChange', kind: after });
+  return wx.wetness;
+}
+
+function crashChance(world, car, driver, wetness, lapNo, underSC) {
+  const inc = world.balance.incidents;
+  let p = inc.crashBase * (0.5 + (100 - driver.consistency) / 30);
+  p *= inc.crashModeFactor[car.paceMode] ?? 1;
+  p *= 1 + (wetness / 100) * inc.wetCrashFactor;
+  if (isDryTyre(world, car.tyre) && wetness > 20) p *= 1 + (wetness - 20) * inc.slickOnWetPerPoint;
+  if (lapNo === 1) p *= inc.firstLapFactor;
+  if (underSC) p *= inc.underSafetyCarFactor;
+  return p;
+}
+
+function retire(race, car, lapNo, reason) {
+  car.status = 'dnf';
+  car.retiredLap = lapNo;
+  car.retireReason = reason;
+  car.pendingPit = null;
+  car.plan = [];
+  car.lastLap = null;
+  car.pittedThisLap = false;
+  race.events.push({ lap: lapNo, type: 'dnf', driverId: car.driverId, reason });
+}
+
+/** 달리는 차는 시간 순, 리타이어한 차는 오래 달린 순(늦게 멈춘 차가 앞), 실격은 맨 뒤 */
+function sortCars(cars) {
+  const rank = (c) => (c.status === 'dsq' ? 2 : c.status === 'dnf' ? 1 : 0);
+  return [...cars].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (a.status === 'dnf' && a.lapsDone !== b.lapsDone) return b.lapsDone - a.lapsDone;
+    return a.totalTime - b.totalTime;
+  });
 }
 
 /** 레이스를 끝까지 계산한다 */
@@ -200,7 +386,7 @@ export function runToEnd(world, race) {
 }
 
 /** 이번 랩 끝에 피트인할지, 한다면 어떤 타이어로 바꿀지 */
-function decidePit(world, race, car, lapNo) {
+function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   if (lapNo >= race.totalLaps) return null;
 
   if (car.pendingPit) {
@@ -211,27 +397,70 @@ function decidePit(world, race, car, lapNo) {
     return tyre;
   }
 
+  const auto = !car.isPlayer || race.playerAuto;
+  const lapsLeft = race.totalLaps - lapNo;
+  const want = conditionTyre(world, cond.wetness);
+
+  if (auto) {
+    // 날씨: 지금 타이어가 노면에 안 맞아 많이 느리면 바꾸러 들어온다
+    if (tyreKind(world, car.tyre) !== want && lapsLeft >= 2) {
+      const now = tyrePace(world, car.tyre, cond.wetness) + wearPenalty(world, car.wear);
+      const better = tyrePace(world, want === 'dry' ? 'soft' : want, cond.wetness);
+      if (now - better > car.weatherCall) return switchForConditions(world, race, circuit, car, lapNo, want);
+    }
+    // 세이프티카: 곧 들어올 계획이었으면 지금 싸게 들어온다
+    if (cond.underSC && lapsLeft > 3) {
+      const next = car.plan[0];
+      if (next && next.lap - lapNo <= world.balance.incidents.aiScPitWindow && rng.chance(0.85)) {
+        car.plan.shift();
+        return fitTyre(world, race, circuit, car, lapNo, want, next.tyre);
+      }
+      if (!next && car.wear >= 45 && lapsLeft >= 6 && rng.chance(0.85)) {
+        return emergencyTyre(world, race, circuit, car, lapNo, want);
+      }
+    }
+  }
+
   const next = car.plan[0];
   if (next && next.lap <= lapNo) {
     car.plan.shift();
-    return next.tyre;
+    return auto ? fitTyre(world, race, circuit, car, lapNo, want, next.tyre) : next.tyre;
   }
 
   // AI 비상 피트: 타이어가 절벽을 한참 넘었는데 곧 들어올 계획이 없으면
-  if (!car.isPlayer) {
-    const lapsLeft = race.totalLaps - lapNo;
+  if (auto) {
     const plannedSoon = next && next.lap - lapNo <= 2;
     if (car.wear >= 88 && !plannedSoon && lapsLeft > 3) {
-      const tyre = aiEmergencyTyre(world, car, lapsLeft);
       // 남은 계획에 이 타이어로 바꾸는 계획이 있으면 대신 쓴 것으로 친다
       if (next) car.plan.shift();
-      return tyre;
+      return emergencyTyre(world, race, circuit, car, lapNo, want);
     }
   }
   return null;
 }
 
-function aiEmergencyTyre(world, car, lapsLeft) {
+/** 노면에 맞는 종류로 바꾼다. 마른 타이어로 돌아가면 남은 계획을 다시 세운다 */
+function switchForConditions(world, race, circuit, car, lapNo, want) {
+  if (want !== 'dry') {
+    car.plan = [];
+    return want;
+  }
+  const plan = planDryFinish(world, circuit, lapNo, tyreManagementFactor(world, driverTm(world, car)));
+  car.plan = plan.stops;
+  return plan.startTyre;
+}
+
+/** 계획한 타이어가 지금 노면에 맞지 않으면 맞는 것으로 */
+function fitTyre(world, race, circuit, car, lapNo, want, planned) {
+  if (tyreKind(world, planned) === want) return planned;
+  return switchForConditions(world, race, circuit, car, lapNo, want);
+}
+
+/** 비상(또는 세이프티카 때) 새 타이어 고르기 */
+function emergencyTyre(world, race, circuit, car, lapNo, want) {
+  if (want !== 'dry') return want;
+  if (race.weather.wetRace) return switchForConditions(world, race, circuit, car, lapNo, want);
+  const lapsLeft = race.totalLaps - lapNo;
   const compounds = world.tyres.compounds;
   const usedDry = car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
   // 규정을 아직 못 채웠으면 안 쓴 컴파운드 중에서
@@ -241,6 +470,11 @@ function aiEmergencyTyre(world, car, lapsLeft) {
   if (fits.length) return [...fits].sort((a, b) => compounds[a].pace - compounds[b].pace)[0];
   // 어느 것도 못 버티면 가장 오래가는 타이어
   return [...options].sort((a, b) => compounds[a].wearPerLap - compounds[b].wearPerLap)[0];
+}
+
+function driverTm(world, car) {
+  const d = world.drivers.find((x) => x.id === car.driverId);
+  return d ? d.tyreManagement : 80;
 }
 
 function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng) {
@@ -285,22 +519,25 @@ function logOvertake(race, car, target) {
 function finishRace(world, race) {
   race.finished = true;
   for (const car of race.cars) {
+    if (car.status === 'dnf') continue;
     car.status = 'finished';
+    // 비가 온 레이스는 타이어 2종류 규정이 없다
+    if (race.weather.wetRace) continue;
     if (!usesTwoDryCompounds({ startTyre: car.compoundsUsed[0], stops: car.compoundsUsed.slice(1).map((t) => ({ tyre: t })) })) {
       car.status = 'dsq';
       race.events.push({ lap: race.lap, type: 'dsq', driverId: car.driverId, reason: 'tyreRule' });
     }
   }
-  const finished = race.cars.filter((c) => c.status === 'finished').sort((a, b) => a.totalTime - b.totalTime);
-  const dsq = race.cars.filter((c) => c.status === 'dsq').sort((a, b) => a.totalTime - b.totalTime);
-  [...finished, ...dsq].forEach((car, i) => {
+  sortCars(race.cars).forEach((car, i) => {
     car.position = i + 1;
   });
 }
 
 /**
  * 레이스 결과.
- * rows: [{ position, driverId, teamId, gridPosition, status, totalTime, gap, pitStops, bestLap, compoundsUsed }]
+ * rows: [{ position, driverId, teamId, gridPosition, status, totalTime, gap, pitStops, bestLap, compoundsUsed, retiredLap, retireReason }]
+ * status: 'finished' 완주 / 'dnf' 리타이어 / 'dsq' 실격
+ * weather: { chance, sky, wetRace, wetStart, rainLaps }, safetyCars: 세이프티카 나온 횟수
  */
 export function getRaceResult(race) {
   const rows = getStandings(race);
@@ -310,6 +547,14 @@ export function getRaceResult(race) {
     seed: race.seed,
     laps: race.totalLaps,
     fastestLap: race.fastestLap,
+    weather: {
+      chance: race.weather.chance,
+      sky: race.weather.sky,
+      wetRace: race.weather.wetRace,
+      wetStart: race.weather.wetStart,
+      rainLaps: race.weather.rainLaps,
+    },
+    safetyCars: race.safetyCar.count,
     rows: rows.map((car) => ({
       position: car.position,
       driverId: car.driverId,
@@ -321,6 +566,8 @@ export function getRaceResult(race) {
       pitStops: car.pitStops.map((p) => ({ ...p })),
       bestLap: car.bestLap,
       compoundsUsed: [...car.compoundsUsed],
+      retiredLap: car.retiredLap,
+      retireReason: car.retireReason,
     })),
   };
 }
@@ -343,45 +590,112 @@ function round3(x) {
 
 /**
  * 진행 화면용 순위: 순위대로 정렬하고 1위와의 차이(gap), 바로 앞차와의 차이(interval)를 붙인다.
- * 돌려주는 값: [{ car, gap, interval }] (1위는 gap·interval이 0)
+ * 돌려주는 값: [{ car, gap, interval }] (1위는 gap·interval이 0, 리타이어한 차는 null)
  */
 export function getLiveStandings(race) {
   const order = getStandings(race);
   const leader = order[0] ? order[0].totalTime : 0;
-  return order.map((car, i) => ({
-    car,
-    gap: round3(car.totalTime - leader),
-    interval: i === 0 ? 0 : round3(car.totalTime - order[i - 1].totalTime),
-  }));
+  return order.map((car, i) => {
+    if (car.status === 'dnf') return { car, gap: null, interval: null };
+    return {
+      car,
+      gap: round3(car.totalTime - leader),
+      interval: i === 0 ? 0 : round3(car.totalTime - order[i - 1].totalTime),
+    };
+  });
+}
+
+/**
+ * 2D 진행 표시용: 한 바퀴를 0~1 막대로 보고 각 차가 어디쯤인지.
+ * 선두가 1(오른쪽 끝)이고, 선두와 벌어진 시간만큼 왼쪽에 있다. 한 바퀴 넘게 뒤지면 다시 오른쪽에서 시작한다.
+ * 돌려주는 값: [{ driverId, teamId, position, isPlayer, fraction, lapsDown, inPit }] (달리는 차만)
+ */
+export function getTrackMap(world, race) {
+  const circuit = findCircuit(world, race.circuitId);
+  const sc = race.safetyCar.lapsLeft > 0 && !race.finished;
+  const lapTime = circuit.baseLapTime * (sc ? world.balance.incidents.scLapFactor : 1);
+  const order = getStandings(race).filter((c) => c.status !== 'dnf');
+  const leader = order[0] ? order[0].totalTime : 0;
+  return order.map((car) => {
+    const gap = Math.max(0, car.totalTime - leader);
+    const lapsDown = Math.floor(gap / lapTime);
+    return {
+      driverId: car.driverId,
+      teamId: car.teamId,
+      position: car.position,
+      isPlayer: car.isPlayer,
+      fraction: 1 - (gap - lapsDown * lapTime) / lapTime,
+      lapsDown,
+      inPit: car.pittedThisLap,
+    };
+  });
 }
 
 /**
  * 타이어 규정(마른 노면 두 종류) 상태.
- * met: 이미 지켰는지 / planned: 남은 계획(부른 피트 포함)대로 가면 지키는지
+ * met: 이미 지켰는지 / planned: 남은 계획(부른 피트 포함)대로 가면 지키는지 / waived: 비가 와서 규정이 없어졌는지
  */
 export function tyreRuleStatus(race, driverId) {
-  const car = race.cars.find((c) => c.driverId === driverId);
-  if (!car) return { met: false, planned: false };
+  const car = findCar(race, driverId);
+  if (!car) return { met: false, planned: false, waived: false };
+  if (race.weather && race.weather.wetRace) return { met: true, planned: true, waived: true };
   const used = car.compoundsUsed;
   const asStrategy = (extra) => ({ startTyre: used[0], stops: [...used.slice(1), ...extra].map((t) => ({ tyre: t })) });
   const upcoming = [...(car.pendingPit ? [car.pendingPit.tyre] : []), ...car.plan.slice(car.pendingPit ? 1 : 0).map((s) => s.tyre)];
   return {
     met: usesTwoDryCompounds(asStrategy([])),
     planned: usesTwoDryCompounds(asStrategy(upcoming)),
+    waived: false,
   };
 }
 
 /**
  * 레이스 중 "피트 추가" 기본값: 마지막 계획 피트(없으면 지금 랩)와 결승선 사이 가운데,
- * 타이어는 아직 안 쓴 마른 타이어(다 썼으면 하드). 넣을 자리가 없으면 null.
+ * 타이어는 노면이 젖었으면 노면에 맞는 타이어, 아니면 아직 안 쓴 마른 타이어(다 썼으면 하드). 넣을 자리가 없으면 null.
  */
-export function suggestExtraStop(race, driverId) {
-  const car = race.cars.find((c) => c.driverId === driverId);
-  if (!car || race.finished) return null;
+export function suggestExtraStop(race, driverId, world) {
+  const car = findCar(race, driverId);
+  if (!car || race.finished || car.status !== 'running') return null;
   const from = car.plan.length ? car.plan[car.plan.length - 1].lap : race.lap;
   const lap = Math.floor((from + race.totalLaps) / 2);
   if (lap <= from || lap >= race.totalLaps || lap <= race.lap) return null;
+  if (world && race.weather) {
+    const want = conditionTyre(world, race.weather.wetness);
+    if (want !== 'dry') return { lap, tyre: want };
+  }
   const used = [...car.compoundsUsed, ...car.plan.map((s) => s.tyre)];
   const tyre = DRY_COMPOUNDS.find((c) => !used.includes(c)) || 'hard';
   return { lap, tyre };
+}
+
+/**
+ * 진행 화면 알림거리 (내 드라이버 기준). 문구는 화면이 만든다.
+ * [{ type: 'wetStart' }] 출발 전 노면이 젖어 있음
+ * [{ type: 'safetyCar', lapsLeft, pitLoss, normalPitLoss }] 세이프티카 중
+ * [{ type: 'wrongTyre', driverId, want: 'dry'|'intermediate'|'wet', loss }] 내 차 타이어가 노면에 안 맞음 (랩당 loss초 손해)
+ */
+export function raceAlerts(world, race, driverIds) {
+  if (race.finished) return [];
+  const alerts = [];
+  const wetness = race.weather.wetness;
+  if (race.lap === 0 && wetness > 0) alerts.push({ type: 'wetStart', wetness: Math.round(wetness) });
+  if (race.safetyCar.lapsLeft > 0) {
+    const circuit = findCircuit(world, race.circuitId);
+    alerts.push({
+      type: 'safetyCar',
+      lapsLeft: race.safetyCar.lapsLeft,
+      pitLoss: Math.round(circuit.pitLossTime * world.balance.incidents.scPitLossFactor),
+      normalPitLoss: circuit.pitLossTime,
+    });
+  }
+  const want = conditionTyre(world, wetness);
+  for (const id of driverIds) {
+    const car = findCar(race, id);
+    if (!car || car.status !== 'running') continue;
+    const tyre = car.pendingPit ? car.pendingPit.tyre : car.tyre;
+    if (tyreKind(world, tyre) === want) continue;
+    const loss = tyrePace(world, tyre, wetness) - tyrePace(world, want === 'dry' ? 'soft' : want, wetness);
+    if (loss >= 1) alerts.push({ type: 'wrongTyre', driverId: id, want, loss: Math.round(loss * 10) / 10 });
+  }
+  return alerts;
 }

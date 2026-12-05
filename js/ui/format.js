@@ -60,3 +60,38 @@ export const CIRCUIT_TYPE_NOTE = {
   테크니컬: '코너가 많아 공력(다운포스)이 중요해요',
   밸런스: '엔진과 공력이 고르게 중요해요',
 };
+
+/** 레이스 결과 한 줄의 순위 글자: "3위" / "리타이어" / "실격" */
+export function placeLabel(row) {
+  if (row.status === 'dsq') return '실격';
+  if (row.status === 'dnf') return '리타이어';
+  return `${row.position}위`;
+}
+
+/** 리타이어 이유 */
+export const RETIRE_REASON = { mechanical: '고장', crash: '사고' };
+
+/** 예보 하늘 */
+export const SKY = {
+  sunny: { icon: '☀', label: '맑음' },
+  cloudy: { icon: '☁', label: '흐림' },
+  rain: { icon: '🌧', label: '비 예상' },
+};
+
+/** 예보를 한 줄로: "☁ 흐림 · 비 가능성 25%" */
+export function forecastText(forecast) {
+  const sky = SKY[forecast.sky] || SKY.sunny;
+  return `${sky.icon} ${sky.label} · 비 가능성 ${Math.round(forecast.chance * 100)}%`;
+}
+
+/** 레이스 중 지금 날씨 표시: { icon, label } (now: weatherNow 결과, sky: 예보 하늘) */
+export function weatherNowLabel(now, sky) {
+  if (now.rain >= 2) return { icon: '🌧', label: '강한 비' };
+  if (now.rain === 1) return { icon: '🌦', label: '약한 비' };
+  if (now.wetness > 0) return { icon: '☁', label: '젖은 노면' };
+  if (sky === 'sunny') return { icon: '☀', label: '맑음' };
+  return { icon: '☁', label: '흐림' };
+}
+
+/** 노면에 맞는 타이어 종류 이름 */
+export const TYRE_KIND_NAME = { dry: '마른 타이어', intermediate: '인터미디어트', wet: '웨트' };

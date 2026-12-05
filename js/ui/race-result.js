@@ -1,11 +1,11 @@
-// 레이스 결과: 최종 순위, 획득 포인트, 최고 랩, 완주·실격, 내 팀 요약.
+// 레이스 결과: 최종 순위, 획득 포인트, 최고 랩, 완주·리타이어·실격, 날씨·세이프티카, 내 팀 요약.
 // "계속"을 누르면 결과를 시즌에 반영하고 자동 저장한 뒤 홈(마지막 라운드면 시즌 종료)으로.
 import { el, box, button } from './dom.js';
-import { teamById, driverById, formatTime } from './format.js';
+import { teamById, driverById, formatTime, RETIRE_REASON, SKY } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { raceSummary } from '../sim/season.js';
 
-const STATUS_LABEL = { finished: '완주', dsq: '실격' };
+const STATUS_LABEL = { finished: '완주', dnf: '리타이어', dsq: '실격' };
 
 export function renderRaceResult(ctx) {
   const { world, save } = ctx;
@@ -20,6 +20,7 @@ export function renderRaceResult(ctx) {
   root.appendChild(box('screen-header', box('header-text',
     el('p', 'header-sub', `라운드 ${round}/${world.circuits.length} · 결승 결과`),
     el('h1', 'screen-title', circuit.name))));
+  root.appendChild(raceFacts(world, result));
 
   // 위쪽 요약: 우승, 최고 랩, 내 팀
   const top = box('result-top');
@@ -40,7 +41,9 @@ export function renderRaceResult(ctx) {
   mine.appendChild(el('p', 'next-race-label', '내 팀'));
   mine.appendChild(el('p', 'result-points', `+${summary.teamPoints}점`));
   summary.mine.forEach((row) => {
-    const place = row.status === 'dsq' ? '실격 (타이어 규정 위반)' : `${row.position}위 (${row.gridPosition}번째 출발)`;
+    let place = `${row.position}위 (${row.gridPosition}번째 출발)`;
+    if (row.status === 'dsq') place = '실격 (타이어 규정 위반)';
+    if (row.status === 'dnf') place = `리타이어 (${row.retiredLap}랩, ${RETIRE_REASON[row.retireReason] || ''})`;
     mine.appendChild(box('mini-row', teamTag(myTeam, driverById(world, row.driverId).name), el('span', 'mini-value', `${place} · +${row.points}점`)));
   });
   top.appendChild(mine);
@@ -57,7 +60,7 @@ export function renderRaceResult(ctx) {
   summary.rows.forEach((row) => {
     const t = teamById(world, row.teamId);
     const tr = el('tr', row.teamId === save.playerTeamId ? 'row-mine' : null);
-    const pos = el('td', 'num pos-cell', row.status === 'dsq' ? '-' : String(row.position));
+    const pos = el('td', 'num pos-cell', row.status === 'finished' ? String(row.position) : '-');
     pos.style.boxShadow = `inset 5px 0 0 ${t.color}`;
     tr.appendChild(pos);
     const name = el('td');
@@ -72,6 +75,7 @@ export function renderRaceResult(ctx) {
     tr.appendChild(start);
     let gap = '-';
     if (row.status === 'finished') gap = row.position === 1 ? formatTime(row.totalTime) : `+${row.gap.toFixed(1)}초`;
+    if (row.status === 'dnf') gap = `${row.retiredLap}랩 ${RETIRE_REASON[row.retireReason] || ''}`;
     tr.appendChild(el('td', 'num', gap));
     const tyres = el('td');
     const wrap = el('span', 'tyres');
@@ -81,13 +85,14 @@ export function renderRaceResult(ctx) {
     tr.appendChild(tyres);
     const best = el('td', `num${fl && fl.driverId === row.driverId ? ' fastest' : ''}`, row.bestLap ? formatTime(row.bestLap.time) : '-');
     tr.appendChild(best);
-    tr.appendChild(el('td', row.status === 'finished' ? 'dim' : 'status-bad', STATUS_LABEL[row.status] || row.status));
+    const status = STATUS_LABEL[row.status] || row.status;
+    tr.appendChild(el('td', row.status === 'finished' ? 'dim' : 'status-bad', status));
     tr.appendChild(el('td', 'num', row.points ? `+${row.points}` : '0'));
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
   root.appendChild(box('table-wrap', table));
-  root.appendChild(el('p', 'hint', '보라색 기록이 이번 레이스 최고 랩이에요. 차 고장으로 인한 리타이어는 아직 없어요(다음 단계 기능).'));
+  root.appendChild(el('p', 'hint', '보라색 기록이 이번 레이스 최고 랩이에요. 리타이어는 고장(차 신뢰성)이나 사고(드라이버 실수, 비, 공격 페이스)로 생겨요. 리타이어·실격은 0점이에요.'));
 
   const last = round >= world.circuits.length;
   root.appendChild(el('p', 'hint', last
@@ -97,6 +102,23 @@ export function renderRaceResult(ctx) {
   next.classList.add('btn-big');
   root.appendChild(box('row', next));
   return root;
+}
+
+/** 날씨·세이프티카·리타이어 한 줄 요약 */
+function raceFacts(world, result) {
+  const wx = result.weather;
+  const parts = [];
+  if (wx) {
+    if (wx.wetRace) parts.push(`🌧 비 온 레이스 (${wx.wetStart ? '젖은 출발, ' : ''}비 ${wx.rainLaps}랩)`);
+    else {
+      const sky = wx.sky === 'sunny' ? SKY.sunny : SKY.cloudy;
+      parts.push(`${sky.icon} ${sky.label}, 비 없음`);
+    }
+  }
+  if (result.safetyCars !== undefined) parts.push(result.safetyCars ? `세이프티카 ${result.safetyCars}번` : '세이프티카 없음');
+  const out = result.rows.filter((r) => r.status === 'dnf').length;
+  parts.push(out ? `리타이어 ${out}대` : '리타이어 없음');
+  return el('p', 'result-facts', parts.join(' · '));
 }
 
 function driverTeam(result, driverId) {

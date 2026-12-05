@@ -11,6 +11,7 @@
   --ok: #34c759;
   --warn: #ffcc00;
   --danger: #ff453a;
+  --rain: #3d8bff;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --tabbar-h: 64px;
 }
@@ -670,6 +671,107 @@ body.has-tabbar {
 .kind-fastestLap { color: #c77dff; border-color: rgba(199, 125, 255, 0.5); }
 .kind-dsq { color: var(--danger); border-color: rgba(255, 69, 58, 0.5); }
 .event-empty { color: var(--text-dim); font-size: 0.88rem; }
+.kind-dnf { color: var(--danger); border-color: rgba(255, 69, 58, 0.5); }
+.kind-safetyCar, .kind-safetyCarIn { color: #000; background: var(--warn); border-color: var(--warn); font-weight: 800; }
+.kind-rainStart, .kind-rainStop, .kind-rainHeavy, .kind-rainLight, .kind-trackChange { color: #8fbaff; border-color: rgba(61, 139, 255, 0.6); }
+.event-alert { background: rgba(61, 139, 255, 0.08); }
+.event-alert-sc { background: rgba(255, 204, 0, 0.1); }
+
+/* 날씨·세이프티카 표시 (레이스 위쪽 막대) */
+.lap-line { flex-wrap: wrap; }
+.wx-chip, .sc-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.wx-chip.wx-wet { border-color: rgba(61, 139, 255, 0.5); color: #8fbaff; }
+.wx-chip.wx-rain { border-color: var(--rain); background: rgba(61, 139, 255, 0.18); color: #cfe0ff; }
+.sc-chip { background: var(--warn); border-color: var(--warn); color: #000; animation: sc-blink 1s ease-in-out infinite alternate; }
+@keyframes sc-blink { from { opacity: 1; } to { opacity: 0.55; } }
+
+/* 알림 */
+.race-alerts { display: grid; gap: 8px; }
+.race-alerts:not(:empty) { margin-bottom: 14px; }
+.race-alert {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.alert-sc { border: 2px solid var(--warn); background: rgba(255, 204, 0, 0.12); }
+.alert-sc strong { color: var(--warn); }
+.alert-rain { border: 2px solid var(--rain); background: rgba(61, 139, 255, 0.12); }
+.alert-rain strong { color: #8fbaff; }
+
+/* 2D 진행 막대: 선두가 오른쪽 끝, 막대 전체가 한 바퀴 */
+.track-bar { margin: 4px 0 12px; }
+.track-lane {
+  position: relative;
+  height: 34px;
+  border-radius: 17px;
+  background: linear-gradient(to right, #1f2530, #262d39);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.track-lane::before {
+  content: "";
+  position: absolute;
+  left: 3%;
+  right: 12%;
+  top: 50%;
+  border-top: 2px dashed rgba(255, 255, 255, 0.12);
+}
+.track-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  transition: left 0.6s ease;
+}
+.track-dot.mine {
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 0 2px #000;
+}
+.track-dot.in-pit { opacity: 0.45; }
+.track-sc {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  margin-top: -10px;
+  padding: 0 5px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--warn);
+  color: #000;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 20px;
+}
+.track-legend { display: flex; justify-content: space-between; margin-top: 4px; color: var(--text-dim); font-size: 0.75rem; }
+
+.data-table tr.row-out td { color: var(--text-dim); }
+.control-out { opacity: 0.7; }
+.start-tyre { margin-bottom: 4px; }
+.result-facts { margin: -6px 0 14px; color: var(--text-dim); font-size: 0.92rem; }
 
 /* 세로 화면: 순위표를 화면 절반 정도로 줄여 조작 패널이 바로 아래 보이게 (표 안에서 스크롤) */
 .race-standings .table-wrap { max-height: 46vh; overflow-y: auto; }

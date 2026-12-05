@@ -1,7 +1,7 @@
 // 시즌 진행: 포인트 계산과 드라이버/컨스트럭터 순위 집계.
 // 화면(DOM)을 건드리지 않는다.
 
-/** 순위에 따른 포인트 (실격은 0점) */
+/** 순위에 따른 포인트 (리타이어·실격은 0점) */
 export function pointsFor(world, position, status = 'finished') {
   if (status !== 'finished') return 0;
   return world.season.points[position - 1] ?? 0;
@@ -94,7 +94,8 @@ function decodeIndexes(text) {
 /**
  * 레이스 결과를 세이브에 넣을 짧은 형태로 바꾼다 (세이브 코드가 너무 길어지지 않게).
  * { r: 라운드(1부터), c: 서킷 id, d: 완주 순서대로 드라이버 번호 글자, t: 같은 순서의 팀 번호 글자,
- *   q: 맨 뒤에서부터 실격 수, f: 가장 빠른 랩 드라이버 번호 글자 }
+ *   x: 실격 바로 앞의 리타이어 수(있을 때만), q: 맨 뒤에서부터 실격 수(있을 때만), f: 가장 빠른 랩 드라이버 번호 글자 }
+ * 순서는 완주 → 리타이어 → 실격. x는 3단계-1에서 추가 (예전 세이브에는 없어서 0으로 읽는다)
  * 번호는 world.json의 drivers / teams 목록 순서다. (그래서 그 목록 순서는 바꾸지 않고 뒤에 추가만 한다)
  */
 export function compactResult(world, result, round) {
@@ -107,7 +108,9 @@ export function compactResult(world, result, round) {
     d: encodeIndexes(rows.map((row) => driverIndex.get(row.driverId))),
     t: encodeIndexes(rows.map((row) => teamIndex.get(row.teamId))),
   };
-  const dsq = rows.filter((row) => row.status !== 'finished').length;
+  const dnf = rows.filter((row) => row.status === 'dnf').length;
+  const dsq = rows.filter((row) => row.status === 'dsq').length;
+  if (dnf) compact.x = dnf;
   if (dsq) compact.q = dsq;
   if (result.fastestLap) compact.f = encodeIndexes([driverIndex.get(result.fastestLap.driverId)]);
   return compact;
@@ -118,16 +121,19 @@ export function isValidCompactResult(world, compact) {
   if (!compact || typeof compact.c !== 'string' || typeof compact.d !== 'string' || typeof compact.t !== 'string') return false;
   const d = decodeIndexes(compact.d);
   const t = decodeIndexes(compact.t);
-  return d.length === t.length && d.length > 0 &&
+  if (![compact.x, compact.q].every((v) => v === undefined || (Number.isInteger(v) && v >= 0))) return false;
+  const tail = (compact.x || 0) + (compact.q || 0);
+  return d.length === t.length && d.length > 0 && tail <= d.length &&
     d.every((i) => i >= 0 && i < world.drivers.length) &&
     t.every((i) => i >= 0 && i < world.teams.length);
 }
 
-/** 짧은 결과를 다시 읽기 쉬운 형태로: { round, circuitId, fastestDriverId, rows: [{ position, driverId, teamId, status }] } */
+/** 짧은 결과를 다시 읽기 쉬운 형태로: { round, circuitId, fastestDriverId, rows: [{ position, driverId, teamId, status('finished'|'dnf'|'dsq') }] } */
 export function expandResult(world, compact) {
   const d = decodeIndexes(compact.d);
   const t = decodeIndexes(compact.t);
   const dsq = compact.q || 0;
+  const dnf = compact.x || 0;
   const rows = d.map((di, i) => {
     const driver = world.drivers[di];
     const team = world.teams[t[i]];
@@ -136,7 +142,7 @@ export function expandResult(world, compact) {
       position: i + 1,
       driverId: driver.id,
       teamId: team.id,
-      status: i >= d.length - dsq ? 'dsq' : 'finished',
+      status: i >= d.length - dsq ? 'dsq' : i >= d.length - dsq - dnf ? 'dnf' : 'finished',
     };
   });
   const fastest = compact.f !== undefined ? world.drivers[decodeIndexes(compact.f)[0]] : null;

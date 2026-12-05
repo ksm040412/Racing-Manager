@@ -185,3 +185,30 @@ export function withExtraStop(world, circuit, strategy, maxStops = 3) {
   stops.splice(longest, 0, { lap, tyre });
   return { startTyre: strategy.startTyre, stops };
 }
+
+/**
+ * 레이스 도중 마른 타이어로 남은 랩을 달릴 계획 (비가 그쳐 마른 타이어로 돌아갈 때, AI용).
+ * 노 스톱(한 타이어로 끝까지) 또는 1스톱 중 예상 손해가 가장 적은 것. 비 온 레이스라 타이어 2종류 규정은 따지지 않는다.
+ * fromLap: 지금 끝나는 랩. 돌려주는 값: { startTyre, stops: [{ lap, tyre }] } (lap은 레이스 랩 번호)
+ */
+export function planDryFinish(world, circuit, fromLap, wearFactor = 1) {
+  const n = circuit.laps - fromLap;
+  const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
+  const tables = {};
+  for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, Math.max(1, n), wearFactor);
+  let best = null;
+  for (const c of DRY_COMPOUNDS) {
+    const cost = tables[c][Math.max(1, n)];
+    if (!best || cost < best.cost) best = { cost, startTyre: c, stops: [] };
+  }
+  const minStint = 3;
+  for (const a of DRY_COMPOUNDS) {
+    for (const b of DRY_COMPOUNDS) {
+      for (let p = minStint; p <= n - minStint; p++) {
+        const cost = tables[a][p] + tables[b][n - p] + pitCost;
+        if (cost < best.cost) best = { cost, startTyre: a, stops: [{ lap: fromLap + p, tyre: b }] };
+      }
+    }
+  }
+  return { startTyre: best.startTyre, stops: best.stops };
+}

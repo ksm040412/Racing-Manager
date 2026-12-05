@@ -1,6 +1,6 @@
 // 캘린더: 24라운드 목록. 끝난 라운드는 우승자와 내 팀 성적, 다음 라운드는 강조.
 import { el, box, button } from './dom.js';
-import { teamById, driverById } from './format.js';
+import { teamById, driverById, placeLabel } from './format.js';
 import { teamTag } from './widgets.js';
 import { expandResult, raceSummary } from '../sim/season.js';
 
@@ -28,7 +28,7 @@ export function renderCalendar(ctx) {
         const w = summary.winner;
         side.appendChild(box('cal-line', el('span', 'cal-label', '우승'), teamTag(teamById(world, w.teamId), driverById(world, w.driverId).name)));
       }
-      const mine = summary.mine.map((row) => (row.status === 'dsq' ? '실격' : `${row.position}위`)).join(' · ');
+      const mine = summary.mine.map((row) => placeLabel(row)).join(' · ');
       side.appendChild(box('cal-line', el('span', 'cal-label', '내 팀'), el('span', 'cal-mine', `${mine} (${summary.teamPoints}점)`)));
     } else if (isNext) {
       side.appendChild(el('span', 'badge-next', '다음 레이스'));

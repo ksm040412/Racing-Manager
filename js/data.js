@@ -125,6 +125,28 @@ export function validateWorld(world) {
       err(`tyres.compounds.${c}: name, pace, wearPerLap가 필요해요`);
     }
   }
+  for (const c of ['intermediate', 'wet']) {
+    const t = compounds[c];
+    if (t && !['wetMin', 'wetMax', 'offPacePerPoint', 'dryWearPerPoint'].every((k) => isNum(t[k]))) {
+      err(`tyres.compounds.${c}: wetMin, wetMax, offPacePerPoint, dryWearPerPoint 숫자가 필요해요`);
+    }
+  }
+  const wx = world.balance?.weather;
+  const WX_KEYS = ['forecastMin', 'forecastMax', 'maxChance', 'wetStartShare', 'durationMin', 'durationMaxShare', 'heavyShare',
+    'lightTarget', 'heavyTarget', 'wetApproach', 'wetStartFactor', 'dryPerLap', 'dryTyreWetPenalty', 'wetNoiseFactor', 'aiCallMin', 'aiCallMax'];
+  if (!wx) err('balance.weather: 날씨 수치가 필요해요');
+  else for (const k of WX_KEYS) if (!isNum(wx[k]) || wx[k] < 0) err(`balance.weather.${k}: 0 이상의 숫자가 필요해요`);
+  const ic = world.balance?.incidents;
+  const IC_KEYS = ['mechanicalPerPoint', 'crashBase', 'wetCrashFactor', 'slickOnWetPerPoint', 'firstLapFactor', 'underSafetyCarFactor',
+    'safetyCarAfterCrash', 'safetyCarAfterFailure', 'safetyCarLapsMin', 'safetyCarLapsMax', 'scLapFactor', 'scGapClose', 'scMinGap',
+    'scPitLossFactor', 'scWearFactor', 'aiScPitWindow'];
+  if (!ic) err('balance.incidents: 고장·사고·세이프티카 수치가 필요해요');
+  else {
+    for (const k of IC_KEYS) if (!isNum(ic[k]) || ic[k] < 0) err(`balance.incidents.${k}: 0 이상의 숫자가 필요해요`);
+    for (const mode of ['attack', 'normal', 'save']) {
+      if (!isNum(ic.crashModeFactor?.[mode])) err(`balance.incidents.crashModeFactor.${mode}: 숫자가 필요해요`);
+    }
+  }
   const tm = world.tyres?.model;
   if (!tm || !isNum(tm.wearPenaltyPer100) || !isNum(tm.cliffStart) || !isNum(tm.cliffFactor)) {
     err('tyres.model: wearPenaltyPer100, cliffStart, cliffFactor가 필요해요');
