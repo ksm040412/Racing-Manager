@@ -4,7 +4,7 @@
 import { createQualifying, runQualifyingToEnd, qualifyingGrid } from './qualifying.js';
 import { createRace, runToEnd, getRaceResult } from './race.js';
 import { recommendStrategy } from './strategy.js';
-import { weekendSeed } from './season.js';
+import { weekendSeed, seasonSeed } from './season.js';
 
 /**
  * 세이브의 다음 라운드를 자동으로 끝까지 계산한다. (세이브는 바꾸지 않는다)
@@ -13,7 +13,7 @@ import { weekendSeed } from './season.js';
 export function autoWeekend(world, save) {
   const circuit = world.circuits[save.round];
   if (!circuit) return null;
-  const seed = weekendSeed(save.seed, save.round + 1);
+  const seed = weekendSeed(seasonSeed(save), save.round + 1);
   const playerIds = save.teams[save.playerTeamId].driverIds;
   const q = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: playerIds, cars: save.cars });
   runQualifyingToEnd(world, q);

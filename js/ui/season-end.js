@@ -1,8 +1,9 @@
-// 시즌 종료 화면: 드라이버 챔피언, 컨스트럭터 챔피언, 내 팀 최종 순위, 이사회 목표.
+// 시즌 종료 화면: 드라이버 챔피언, 컨스트럭터 챔피언, 내 팀 최종 순위, 이사회 목표, 다음 시즌 시작.
 import { el, box, button, confirmDialog } from './dom.js';
 import { teamById, driverById } from './format.js';
 import { teamTag } from './widgets.js';
 import { seasonStandings, boardGoalStatus, isSeasonOver } from '../sim/season.js';
+import { missingSeats, marketView } from '../sim/career.js';
 
 export function renderSeasonEnd(ctx) {
   const { world, save } = ctx;
@@ -50,7 +51,36 @@ export function renderSeasonEnd(ctx) {
     el('p', 'goal-text', goal.text),
     el('p', 'goal-result', `${goal.achieved ? '✓ 달성' : '✗ 실패'} · ${valueText}`)));
 
-  root.appendChild(el('p', 'hint', '다음 시즌으로 이어가기는 나중 단계에서 만들어요. 지금은 새 게임으로 다시 시작할 수 있어요.'));
+  // 다음 시즌 준비: 계약 상황
+  const next = save.seasonYear + 1;
+  const view = marketView(world, save);
+  const missing = missingSeats(world, save);
+  const prep = box('panel next-season', el('h2', 'panel-title', `${next} 시즌 준비`));
+  const expiring = view.mine.filter((m) => m.expiring && !m.signing);
+  if (expiring.length) {
+    prep.appendChild(el('p', 'warning-text', `계약이 끝나 떠나는 드라이버: ${expiring.map((m) => m.driver.name).join(', ')}`));
+  }
+  if (missing > 0) {
+    prep.appendChild(el('p', 'warning-text', `다음 시즌 드라이버가 ${missing}명 모자라요. 드라이버 시장에서 계약하지 않으면 남은 드라이버 중에서 자동으로 채워요.`));
+  } else {
+    prep.appendChild(el('p', 'hint', '다음 시즌 드라이버 2명이 모두 정해졌어요.'));
+  }
+  prep.appendChild(el('p', 'hint', '다음 시즌을 시작하면: 포인트와 결과는 0으로, 차량 개발은 절반만 남아요. 드라이버는 나이가 1살 늘고 능력치가 바뀌며, 은퇴·신인·이적이 생겨요. 이번 시즌 기록은 순위 탭의 "기록"에 남아요.'));
+  const marketBtn = button('드라이버 시장', () => ctx.go('market'), 'ghost');
+  const nextBtn = button('다음 시즌 시작', async () => {
+    const ok = await confirmDialog({
+      title: `${next} 시즌을 시작할까요?`,
+      message: `${save.seasonYear} 시즌 기록을 남기고 새 시즌으로 넘어가요.\n포인트·결과는 0으로, 차량 개발 수치는 절반만 남아요.` +
+        (missing > 0 ? `\n\n드라이버 ${missing}명은 자동으로 채워요.` : ''),
+      confirmLabel: '다음 시즌 시작',
+    });
+    if (ok) ctx.nextSeason();
+  }, 'primary');
+  nextBtn.classList.add('btn-big');
+  prep.appendChild(box('row', marketBtn));
+  prep.appendChild(nextBtn);
+  root.appendChild(prep);
+
   const actions = box('row');
   actions.appendChild(button('순위표 보기', () => ctx.go('standings'), 'ghost'));
   const again = button('새 게임', async () => {
@@ -60,7 +90,7 @@ export function renderSeasonEnd(ctx) {
       confirmLabel: '새 게임',
     });
     if (ok) ctx.go('teamSelect');
-  }, 'primary');
+  }, 'ghost');
   actions.appendChild(again);
   root.appendChild(actions);
   return root;

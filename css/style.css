@@ -969,3 +969,39 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 @media (min-width: 900px) {
   .team-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 }
+
+/* ---------- 4단계-1: 드라이버 시장, 시즌 기록, 오프시즌 소식 ---------- */
+.market-stats { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.market-stats .big-stat-value { font-size: 1.5rem; font-family: var(--mono); }
+.market-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.market-row:last-child { border-bottom: none; }
+.market-info { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.market-meta { color: var(--text-dim); font-size: 0.85rem; }
+.market-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.market-done { color: var(--ok); font-weight: 700; font-size: 0.9rem; }
+.market-msg p { margin: 0; font-weight: 700; }
+.market-msg.msg-ok { border-left: 4px solid var(--ok); }
+.market-msg.msg-fail { border-left: 4px solid var(--danger); }
+.dot-free { background: var(--text-dim); }
+.offer-box { display: grid; gap: 10px; margin: 4px 0 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.03); }
+.offer-box .mini-title { margin: 0; font-size: 0.95rem; color: var(--text); font-weight: 800; }
+.offer-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.offer-stepper { display: flex; align-items: center; gap: 6px; }
+.offer-stepper .btn { min-width: 48px; padding-left: 8px; padding-right: 8px; justify-content: center; }
+.offer-value { min-width: 64px; text-align: center; font-family: var(--mono); font-size: 1.25rem; font-weight: 800; }
+.warn-text { color: var(--danger); }
+.news-list .mini-row { justify-content: flex-start; font-size: 0.92rem; }
+.history-card .card-head { margin-bottom: 6px; }
+.history-top { margin: 6px 0 0; padding-left: 0; list-style: none; display: grid; gap: 2px; }
+.history-top li { display: flex; justify-content: space-between; gap: 10px; color: var(--text-dim); font-size: 0.88rem; }
+.goal-ok-text { color: var(--ok); font-weight: 700; }
+.goal-fail-text { color: var(--danger); font-weight: 700; }
+.contract-note { border-left: 4px solid var(--team); }

@@ -153,6 +153,34 @@
       "reliabilityWeight": 0.6
     }
   },
+  "career": {
+    "_설명": "4단계-1 시즌 넘기기·드라이버 시장 규칙. 능력치·연봉·성향은 게임용 추정치다.",
+    "carCarry": 0.5,
+    "budgetCarry": 0.5,
+    "sponsorBest": 1.1,
+    "sponsorWorst": 0.9,
+    "salaryCapShare": 0.5,
+    "maxOfferSalary": 80,
+    "maxContractYears": 3,
+    "valueBase": 74,
+    "valueFactor": 0.11,
+    "eliteRating": 88,
+    "eliteAmbition": 1.5,
+    "statMin": 40,
+    "statMax": 99,
+    "traits": {
+      "money": { "name": "돈 중시", "note": "연봉을 가장 중요하게 봐요", "ambition": 0.15, "greed": 1.1 },
+      "winner": { "name": "우승 욕심", "note": "순위가 높은 팀을 좋아해요", "ambition": 0.9, "greed": 1.0 },
+      "loyal": { "name": "의리", "note": "지금 팀에 남는 걸 좋아해요", "ambition": 0.4, "greed": 1.0, "stayDiscount": 0.85 },
+      "balanced": { "name": "균형", "note": "연봉과 팀 순위를 고르게 봐요", "ambition": 0.45, "greed": 1.0 }
+    },
+    "rookies": { "min": 2, "max": 4, "ageMin": 18, "ageMax": 21, "statMin": 68, "statMax": 82, "salary": 1 },
+    "names": {
+      "first": ["다니엘", "루카", "마테오", "에밀", "하비에르", "노아", "레오", "토마스", "니코", "알렉스", "라파엘", "오스카르", "세바스티안", "윌리엄", "펠리페", "막스", "안드레아", "유키", "이안", "케빈", "마르코", "휴고", "엔조", "줄리안", "사무엘", "리암", "파블로", "카이", "테오", "빅토르"],
+      "last": ["모렐리", "하트만", "베르그", "실바", "코스타", "레너드", "폰타나", "크뤼거", "라센", "다비드", "오르테가", "브룩스", "피셔", "마르텔", "로시", "하야시", "콜린스", "바르가스", "니엘센", "뒤부아", "라미레스", "웨스트", "칼손", "페레이라", "본디", "그랜트", "미야자키", "보스", "클라인", "리베라"],
+      "nationalities": ["영국", "이탈리아", "프랑스", "독일", "스페인", "네덜란드", "브라질", "일본", "호주", "미국", "덴마크", "멕시코", "벨기에", "스위스"]
+    }
+  },
   "tyres": {
     "_설명": "pace: 새 타이어 기준 랩타임 손해(초). wearPerLap: 한 랩에 닳는 양(%). wearPenaltyPer100: 마모 100%일 때 손해(초). cliffStart 이후로는 (마모-cliffStart)² × cliffFactor 초가 더해진다(절벽). 젖은 노면(wetness 0~100): 마른 타이어는 wetness × balance.weather.dryTyreWetPenalty초 느려진다. 인터미디어트/웨트는 wetMin~wetMax 노면에서 pace초, 그 범위를 벗어난 1만큼 offPacePerPoint초 느려지고, wetMin보다 마른 노면에서는 1만큼 마모가 dryWearPerPoint배씩 빨라진다.",
     "model": {
@@ -503,7 +531,8 @@
       "defending": 89,
       "tyreManagement": 88,
       "salary": 25,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "winner"
     },
     {
       "id": "antonelli",
@@ -516,7 +545,8 @@
       "defending": 80,
       "tyreManagement": 82,
       "salary": 4,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "loyal"
     },
     {
       "id": "leclerc",
@@ -529,7 +559,8 @@
       "defending": 88,
       "tyreManagement": 86,
       "salary": 35,
-      "contractEnd": 2029
+      "contractEnd": 2029,
+      "trait": "loyal"
     },
     {
       "id": "hamilton",
@@ -542,7 +573,8 @@
       "defending": 90,
       "tyreManagement": 92,
       "salary": 50,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "winner"
     },
     {
       "id": "norris",
@@ -555,7 +587,8 @@
       "defending": 86,
       "tyreManagement": 89,
       "salary": 35,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "balanced"
     },
     {
       "id": "piastri",
@@ -568,7 +601,8 @@
       "defending": 88,
       "tyreManagement": 89,
       "salary": 25,
-      "contractEnd": 2028
+      "contractEnd": 2028,
+      "trait": "balanced"
     },
     {
       "id": "verstappen",
@@ -581,7 +615,8 @@
       "defending": 92,
       "tyreManagement": 92,
       "salary": 55,
-      "contractEnd": 2028
+      "contractEnd": 2028,
+      "trait": "winner"
     },
     {
       "id": "hadjar",
@@ -594,7 +629,8 @@
       "defending": 82,
       "tyreManagement": 83,
       "salary": 3,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "balanced"
     },
     {
       "id": "albon",
@@ -607,7 +643,8 @@
       "defending": 87,
       "tyreManagement": 87,
       "salary": 10,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "loyal"
     },
     {
       "id": "sainz",
@@ -620,7 +657,8 @@
       "defending": 89,
       "tyreManagement": 89,
       "salary": 15,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "money"
     },
     {
       "id": "lawson",
@@ -633,7 +671,8 @@
       "defending": 82,
       "tyreManagement": 80,
       "salary": 3,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "balanced"
     },
     {
       "id": "lindblad",
@@ -646,7 +685,8 @@
       "defending": 77,
       "tyreManagement": 78,
       "salary": 1,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "balanced"
     },
     {
       "id": "ocon",
@@ -659,7 +699,8 @@
       "defending": 87,
       "tyreManagement": 85,
       "salary": 8,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "money"
     },
     {
       "id": "bearman",
@@ -672,7 +713,8 @@
       "defending": 80,
       "tyreManagement": 81,
       "salary": 3,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "balanced"
     },
     {
       "id": "gasly",
@@ -685,7 +727,8 @@
       "defending": 85,
       "tyreManagement": 85,
       "salary": 10,
-      "contractEnd": 2028
+      "contractEnd": 2028,
+      "trait": "money"
     },
     {
       "id": "colapinto",
@@ -698,7 +741,8 @@
       "defending": 79,
       "tyreManagement": 79,
       "salary": 2,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "balanced"
     },
     {
       "id": "alonso",
@@ -711,7 +755,8 @@
       "defending": 94,
       "tyreManagement": 93,
       "salary": 20,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "winner"
     },
     {
       "id": "stroll",
@@ -724,7 +769,8 @@
       "defending": 81,
       "tyreManagement": 82,
       "salary": 12,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "loyal"
     },
     {
       "id": "hulkenberg",
@@ -737,7 +783,8 @@
       "defending": 86,
       "tyreManagement": 86,
       "salary": 8,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "loyal"
     },
     {
       "id": "bortoleto",
@@ -750,7 +797,8 @@
       "defending": 81,
       "tyreManagement": 82,
       "salary": 2,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "balanced"
     },
     {
       "id": "perez",
@@ -763,7 +811,8 @@
       "defending": 86,
       "tyreManagement": 91,
       "salary": 10,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "money"
     },
     {
       "id": "bottas",
@@ -776,7 +825,8 @@
       "defending": 85,
       "tyreManagement": 86,
       "salary": 8,
-      "contractEnd": 2027
+      "contractEnd": 2027,
+      "trait": "money"
     },
     {
       "id": "tsunoda",
@@ -789,7 +839,8 @@
       "defending": 80,
       "tyreManagement": 81,
       "salary": 3,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "winner"
     },
     {
       "id": "zhou",
@@ -802,7 +853,8 @@
       "defending": 82,
       "tyreManagement": 83,
       "salary": 2,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "balanced"
     },
     {
       "id": "drugovich",
@@ -815,7 +867,8 @@
       "defending": 80,
       "tyreManagement": 81,
       "salary": 1,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "balanced"
     },
     {
       "id": "doohan",
@@ -828,7 +881,8 @@
       "defending": 78,
       "tyreManagement": 78,
       "salary": 1,
-      "contractEnd": 2026
+      "contractEnd": 2026,
+      "trait": "winner"
     }
   ],
   "circuits": [

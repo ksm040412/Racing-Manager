@@ -13,6 +13,7 @@ import {
   remainingSalary,
   seasonSalary,
 } from '../sim/economy.js';
+import { driverRating } from '../sim/career.js';
 
 const REASON = {
   busy: '이미 개발 중이에요',
@@ -61,6 +62,10 @@ function moneyPanel(ctx, team) {
   const line = (label, amount) => flow.appendChild(box('mini-row',
     el('span', 'mini-label', label),
     el('span', `mini-value ${amount > 0 ? 'money-in' : amount < 0 ? 'money-out' : ''}`, `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${formatMoney(Math.abs(amount))}`)));
+  if (typeof f.carry === 'number') {
+    line('팀 기본 자금', f.base || 0);
+    line('지난 시즌에서 넘어온 돈', f.carry);
+  }
   line('시즌 시작 스폰서 수입', f.sponsor);
   line('레이스 상금', f.prize);
   line('드라이버 연봉', -f.salary);
@@ -193,15 +198,18 @@ async function invest(ctx, area, pkg) {
   if (ok) ctx.invest(area, pkg);
 }
 
-/** 드라이버와 연봉 */
+/** 드라이버: 나이, 능력, 연봉, 계약 */
 function driversPanel(ctx, team) {
-  const { world } = ctx;
-  const panel = box('panel', el('h2', 'panel-title', '드라이버 연봉'));
+  const { world, save } = ctx;
+  const panel = box('panel', el('h2', 'panel-title', '드라이버와 계약'));
   const list = el('div', 'mini-list');
   team.drivers.forEach((d) => list.appendChild(box('mini-row',
     teamTag(teamById(world, team.id), d.name),
-    el('span', 'mini-value', `연 ${formatMoney(d.salary)} · ${d.contractEnd}년까지`))));
+    el('span', `mini-value${d.contractEnd <= save.seasonYear ? ' warn-text' : ''}`,
+      `${d.age}세 · 능력 ${driverRating(d)} · 연 ${formatMoney(d.salary)} · ${d.contractEnd}년까지`))));
   panel.appendChild(list);
-  panel.appendChild(el('p', 'hint', `한 시즌 연봉 합 ${formatMoney(seasonSalary(world, team.drivers.map((d) => d.id)))} (레이스마다 ${world.circuits.length}분의 1씩 나가요). 계약·이적은 다음 단계에서 만들어요.`));
+  panel.appendChild(el('p', 'hint', `한 시즌 연봉 합 ${formatMoney(seasonSalary(world, team.drivers.map((d) => d.id)))} (레이스마다 ${world.circuits.length}분의 1씩 나가요). 빨간 글씨는 이번 시즌으로 계약이 끝나는 드라이버예요.`));
+  const go = button('드라이버 시장 →', () => ctx.go('market'), 'primary');
+  panel.appendChild(box('row', go));
   return panel;
 }

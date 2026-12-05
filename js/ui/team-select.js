@@ -47,7 +47,7 @@ export function renderTeamSelect(ctx) {
     button('← 뒤로', () => ctx.go('title'), 'ghost'),
     el('h1', 'screen-title', '팀 선택'),
   );
-  const teams = ctx.world.teams.map((t) => teamView(ctx.world, null, t.id));
+  const teams = ctx.baseWorld.teams.map((t) => teamView(ctx.baseWorld, null, t.id));
   const grid = box('team-grid', ...teams.map((t) => teamCard(ctx, t)));
   root.append(header, el('p', 'hint', '맡을 팀을 고르세요. 강팀은 우승을, 하위권은 포인트를 노려요.'), grid);
   return root;

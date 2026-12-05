@@ -3,8 +3,9 @@ import { el, box, button } from './dom.js';
 import { teamView, teamById, driverById, placeLabel, forecastText, formatMoney } from './format.js';
 import { activeProjects } from '../sim/economy.js';
 import { teamTag } from './widgets.js';
-import { seasonStandings, expandResult, raceSummary, weekendSeed } from '../sim/season.js';
+import { seasonStandings, expandResult, raceSummary, weekendSeed, seasonSeed } from '../sim/season.js';
 import { weatherForecast } from '../sim/weather.js';
+import { marketView } from '../sim/career.js';
 
 export function renderHome(ctx) {
   const { world, save } = ctx;
@@ -27,11 +28,41 @@ export function renderHome(ctx) {
   hero.style.setProperty('--team', team.color);
 
   const root = box('screen', hero);
+  const contract = contractNote(ctx, team);
+  if (contract) root.appendChild(contract);
   root.appendChild(nextRacePanel(ctx, total));
+  if (save.round === 0 && save.news && save.news.length) root.appendChild(newsPanel(ctx));
 
   const grid = box('home-grid', standingsPanel(ctx, team, standings), lastRacePanel(ctx));
   root.appendChild(grid);
   return root;
+}
+
+/** 이번 시즌으로 계약이 끝나는 내 드라이버가 있으면 알림 */
+function contractNote(ctx, team) {
+  const { world, save } = ctx;
+  const view = marketView(world, save);
+  const expiring = view.mine.filter((m) => m.expiring && !m.signing);
+  if (!expiring.length && view.seatsFree <= 0) return null;
+  const panel = box('panel contract-note');
+  panel.style.setProperty('--team', team.color);
+  panel.appendChild(el('p', 'next-race-label', '계약'));
+  panel.appendChild(el('p', 'hint', expiring.length
+    ? `${expiring.map((m) => m.driver.name).join(', ')}의 계약이 ${save.seasonYear} 시즌으로 끝나요. 다음 시즌 빈자리 ${view.seatsFree}석.`
+    : `다음 시즌 빈자리가 ${view.seatsFree}석 있어요.`));
+  panel.appendChild(button('드라이버 시장 →', () => ctx.go('market'), 'ghost'));
+  return panel;
+}
+
+/** 시즌이 바뀔 때 생긴 소식 (새 시즌 첫 레이스 전까지) */
+function newsPanel(ctx) {
+  const { save } = ctx;
+  const panel = box('panel', el('h2', 'panel-title', `오프시즌 소식 · ${save.seasonYear - 1} → ${save.seasonYear}`));
+  const list = el('div', 'mini-list news-list');
+  for (const line of save.news) list.appendChild(box('mini-row', el('span', null, line)));
+  panel.appendChild(list);
+  panel.appendChild(el('p', 'hint', `지난 시즌 기록은 순위 탭의 "기록"에서 볼 수 있어요. 이 소식은 첫 레이스가 끝나면 사라져요.`));
+  return panel;
 }
 
 function nextRacePanel(ctx, total) {
@@ -52,7 +83,7 @@ function nextRacePanel(ctx, total) {
     el('p', 'next-race-label', `다음 레이스 · 라운드 ${save.round + 1}/${total}`),
     el('h2', 'next-race-name', circuit.name),
     el('p', 'next-race-meta', `${circuit.type} 서킷 · ${circuit.laps}랩`),
-    el('p', 'next-race-meta', `날씨 예보: ${forecastText(weatherForecast(world, circuit.id, weekendSeed(save.seed, save.round + 1)))}`),
+    el('p', 'next-race-meta', `날씨 예보: ${forecastText(weatherForecast(world, circuit.id, weekendSeed(seasonSeed(save), save.round + 1)))}`),
   );
   const start = button('레이스 주말 시작', () => ctx.openWeekend(), 'primary');
   start.classList.add('btn-big');
