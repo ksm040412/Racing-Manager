@@ -68,7 +68,7 @@ export function renderWeekend(ctx) {
     let note;
     if (!wk.grid) note = el('p', 'hint', '먼저 예선을 해야 레이스를 시작할 수 있어요.');
     else if (problems) note = el('p', 'warning-text', '전략에 문제가 있어요. 그대로 시작하면 실격될 수 있어요.');
-    else note = el('p', 'hint', '지금은 레이스를 끝까지 바로 계산해서 결과만 보여줘요.');
+    else note = el('p', 'hint', '레이스 진행 화면에서 한 랩씩 보며 피트인과 페이스를 지시할 수 있어요.');
     setChildren(startArea, note, startBtn);
   };
 
