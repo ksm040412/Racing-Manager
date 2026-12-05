@@ -446,6 +446,146 @@ body.has-tabbar {
 .hero-title { margin: 4px 0; font-size: clamp(1.5rem, 5vw, 2.2rem); }
 .hero-sub { margin: 0; color: var(--text-dim); }
 
+/* ---------- 홈 대시보드 ---------- */
+.btn-big { width: 100%; min-height: 54px; font-size: 1.08rem; margin-top: 12px; }
+.next-race { border-left: 6px solid var(--accent); }
+.next-race-label { margin: 0; color: var(--text-dim); font-size: 0.85rem; }
+.next-race-name { margin: 4px 0; font-size: clamp(1.25rem, 4vw, 1.6rem); }
+.next-race-meta { margin: 0; color: var(--text-dim); font-size: 0.9rem; }
+.home-grid { display: grid; gap: 0 14px; }
+.big-stat { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.big-stat-value { font-size: 2rem; font-weight: 800; }
+.big-stat-label { color: var(--text-dim); }
+.mini-title { margin: 10px 0 4px; color: var(--text-dim); font-size: 0.8rem; }
+.mini-list { display: grid; gap: 2px; }
+.mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--line);
+}
+.mini-row:last-child { border-bottom: none; }
+.mini-row.mine { font-weight: 700; }
+.mini-label { color: var(--text-dim); font-size: 0.85rem; }
+.mini-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- 캘린더 ---------- */
+.calendar { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cal-row {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.cal-round { font-family: var(--mono); font-weight: 800; color: var(--text-dim); grid-row: span 2; }
+.cal-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-name { font-weight: 700; }
+.cal-meta { color: var(--text-dim); font-size: 0.82rem; }
+.cal-side { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 0.88rem; }
+.cal-side:empty { display: none; }
+.cal-line { display: inline-flex; align-items: center; gap: 8px; }
+.cal-label { color: var(--text-dim); font-size: 0.78rem; }
+.cal-mine { font-weight: 700; }
+.cal-future { opacity: 0.55; }
+.cal-next { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.cal-next .cal-round { color: var(--accent); }
+.badge-next {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* ---------- 레이스 주말(전략) ---------- */
+.header-text { min-width: 0; }
+.header-sub { margin: 8px 0 0; color: var(--text-dim); font-size: 0.85rem; }
+.weekend .screen-title { margin-top: 2px; }
+.facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.fact { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 8px; background: var(--bg); }
+.fact-label { color: var(--text-dim); font-size: 0.78rem; }
+.fact-value { font-weight: 700; }
+.quali-summary { font-weight: 700; margin: 0 0 10px; }
+.data-table .num { font-family: var(--mono); text-align: right; }
+.data-table .dim { color: var(--text-dim); }
+.data-table tr.row-mine td { background: rgba(255, 255, 255, 0.06); font-weight: 700; }
+.data-table tr.row-mine td:first-child { box-shadow: inset 4px 0 0 var(--team); }
+.strategy-grid { display: grid; gap: 0 14px; }
+.strategy-card { border-top: 4px solid var(--team); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 1.05rem; font-weight: 800; }
+.card-sub { color: var(--text-dim); font-size: 0.85rem; font-weight: 600; }
+.field-label { margin: 14px 0 6px; color: var(--text-dim); font-size: 0.8rem; font-weight: 600; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap-min);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.seg-on { border-color: var(--tyre); color: var(--text); font-weight: 700; box-shadow: 0 0 0 1px var(--tyre) inset; }
+.stop-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.stop-no { font-weight: 800; min-width: 28px; }
+.stepper { display: inline-flex; align-items: center; gap: 4px; }
+.stepper .btn { padding: 0; font-size: 1.2rem; }
+.lap-input {
+  width: 60px;
+  min-height: var(--tap-min);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 16px; /* 16px 미만이면 아이패드가 확대해 버린다 */
+  text-align: center;
+}
+.lap-unit { color: var(--text-dim); font-size: 0.85rem; margin-right: 2px; }
+.btn-small-text { font-size: 0.85rem; padding: 0 12px; margin-left: auto; }
+.stints { display: grid; gap: 4px; }
+.stint { display: flex; align-items: center; gap: 10px; font-size: 0.88rem; }
+.stint-laps { min-width: 120px; font-variant-numeric: tabular-nums; }
+.stint-wear { color: var(--text-dim); }
+.stint-worn .stint-wear { color: var(--warn); }
+.stint-over .stint-wear { color: var(--danger); font-weight: 700; }
+.warning-box { margin-top: 10px; padding: 8px 12px; border: 1px solid rgba(255, 204, 0, 0.45); border-radius: 8px; }
+.warning-box .warning-text { margin: 4px 0; font-size: 0.9rem; }
+.ok-text { margin: 12px 0 0; color: var(--ok); font-size: 0.9rem; font-weight: 600; }
+.start-panel .btn-big { margin-top: 6px; }
+
+/* ---------- 레이스 결과 ---------- */
+.result-mine { border-left: 6px solid var(--team); }
+
+@media (min-width: 700px) {
+  .home-grid { grid-template-columns: 1fr 1fr; align-items: start; }
+  .facts { grid-template-columns: repeat(4, 1fr); }
+  .cal-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .cal-round { grid-row: auto; }
+  .cal-side { grid-column: auto; justify-content: flex-end; }
+}
+
 /* ---------- 확인 창, 알림 ---------- */
 .overlay {
   position: fixed;
@@ -492,4 +632,5 @@ body.has-tabbar {
 
 @media (min-width: 900px) {
   .team-grid { grid-template-columns: repeat(3, 1fr); }
+  .strategy-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 }

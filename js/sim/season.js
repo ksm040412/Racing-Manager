@@ -68,3 +68,97 @@ function rank(list) {
   });
   return list.map((entry, i) => ({ ...entry, position: i + 1 }));
 }
+
+// ---------- 시즌 진행 ----------
+
+/** 라운드마다 쓰는 레이스 주말 시드. 같은 세이브·라운드면 예선과 결승 결과가 같다. */
+export function weekendSeed(seed, round) {
+  return `${seed}:r${round}`;
+}
+
+// 결과 저장용 번호는 한 글자(0-9, a-z)로 적는다. 그래서 드라이버·팀은 각각 36명/36팀까지.
+const CODE_CHARS = 36;
+export const MAX_RESULT_ENTRIES = CODE_CHARS;
+
+function encodeIndexes(list) {
+  return list.map((i) => {
+    if (!Number.isInteger(i) || i < 0 || i >= CODE_CHARS) throw new Error('결과를 저장할 수 없는 번호예요');
+    return i.toString(36);
+  }).join('');
+}
+
+function decodeIndexes(text) {
+  return String(text).split('').map((ch) => parseInt(ch, 36));
+}
+
+/**
+ * 레이스 결과를 세이브에 넣을 짧은 형태로 바꾼다 (세이브 코드가 너무 길어지지 않게).
+ * { r: 라운드(1부터), c: 서킷 id, d: 완주 순서대로 드라이버 번호 글자, t: 같은 순서의 팀 번호 글자,
+ *   q: 맨 뒤에서부터 실격 수, f: 가장 빠른 랩 드라이버 번호 글자 }
+ * 번호는 world.json의 drivers / teams 목록 순서다. (그래서 그 목록 순서는 바꾸지 않고 뒤에 추가만 한다)
+ */
+export function compactResult(world, result, round) {
+  const driverIndex = new Map(world.drivers.map((d, i) => [d.id, i]));
+  const teamIndex = new Map(world.teams.map((t, i) => [t.id, i]));
+  const rows = [...result.rows].sort((a, b) => a.position - b.position);
+  const compact = {
+    r: round,
+    c: result.circuitId,
+    d: encodeIndexes(rows.map((row) => driverIndex.get(row.driverId))),
+    t: encodeIndexes(rows.map((row) => teamIndex.get(row.teamId))),
+  };
+  const dsq = rows.filter((row) => row.status !== 'finished').length;
+  if (dsq) compact.q = dsq;
+  if (result.fastestLap) compact.f = encodeIndexes([driverIndex.get(result.fastestLap.driverId)]);
+  return compact;
+}
+
+/** 짧은 결과가 올바른 모양인지 (세이브 검사용) */
+export function isValidCompactResult(world, compact) {
+  if (!compact || typeof compact.c !== 'string' || typeof compact.d !== 'string' || typeof compact.t !== 'string') return false;
+  const d = decodeIndexes(compact.d);
+  const t = decodeIndexes(compact.t);
+  return d.length === t.length && d.length > 0 &&
+    d.every((i) => i >= 0 && i < world.drivers.length) &&
+    t.every((i) => i >= 0 && i < world.teams.length);
+}
+
+/** 짧은 결과를 다시 읽기 쉬운 형태로: { round, circuitId, fastestDriverId, rows: [{ position, driverId, teamId, status }] } */
+export function expandResult(world, compact) {
+  const d = decodeIndexes(compact.d);
+  const t = decodeIndexes(compact.t);
+  const dsq = compact.q || 0;
+  const rows = d.map((di, i) => {
+    const driver = world.drivers[di];
+    const team = world.teams[t[i]];
+    if (!driver || !team) throw new Error(`라운드 ${compact.r} 결과에 없는 드라이버나 팀이 있어요`);
+    return {
+      position: i + 1,
+      driverId: driver.id,
+      teamId: team.id,
+      status: i >= d.length - dsq ? 'dsq' : 'finished',
+    };
+  });
+  const fastest = compact.f !== undefined ? world.drivers[decodeIndexes(compact.f)[0]] : null;
+  return { round: compact.r, circuitId: compact.c, fastestDriverId: fastest ? fastest.id : null, rows };
+}
+
+/** 세이브의 결과들로 지금 순위표를 만든다 */
+export function seasonStandings(world, save) {
+  return computeStandings(world, save.results.map((c) => expandResult(world, c)));
+}
+
+/**
+ * 한 레이스를 한 팀 입장에서 요약: 모든 행의 포인트, 우승자, 그 팀 드라이버들의 순위와 포인트.
+ * result: expandResult 결과 또는 getRaceResult 결과
+ */
+export function raceSummary(world, result, teamId) {
+  const rows = result.rows.map((row) => ({ ...row, points: pointsFor(world, row.position, row.status) }));
+  const mine = rows.filter((row) => row.teamId === teamId);
+  return {
+    rows, // 모든 행 + points
+    winner: rows.find((row) => row.position === 1 && row.status === 'finished') || null,
+    mine,
+    teamPoints: mine.reduce((sum, row) => sum + row.points, 0),
+  };
+}

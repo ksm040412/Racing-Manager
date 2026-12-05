@@ -36,3 +36,26 @@ export function teamView(world, save, teamId) {
     car,
   };
 }
+
+/** 초를 "1:23.456" 형태로 */
+export function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = (sec - m * 60).toFixed(3).padStart(6, '0');
+  return `${m}:${s}`;
+}
+
+/** 추월 난이도(0~100)를 말로 */
+export function overtakingLabel(difficulty) {
+  if (difficulty <= 35) return '쉬움';
+  if (difficulty <= 55) return '보통';
+  if (difficulty <= 75) return '어려움';
+  return '매우 어려움';
+}
+
+/** 서킷 성격 설명 */
+export const CIRCUIT_TYPE_NOTE = {
+  고속: '직선이 길어 엔진 힘이 중요해요',
+  시가지: '도로가 좁아 추월이 어렵고 예선이 중요해요',
+  테크니컬: '코너가 많아 공력(다운포스)이 중요해요',
+  밸런스: '엔진과 공력이 고르게 중요해요',
+};

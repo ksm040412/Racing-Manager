@@ -2,6 +2,7 @@
 // 화면(DOM)을 건드리지 않는다.
 
 import { carScore } from './sim/race.js';
+import { MAX_RESULT_ENTRIES } from './sim/season.js';
 
 export { carScore };
 
@@ -164,6 +165,7 @@ export function validateWorld(world) {
   const reserves = world.drivers.filter((d) => !driverOwner.has(d.id));
   if (world.drivers.length - reserves.length !== EXPECTED_TEAMS * 2) err(`팀에 소속된 드라이버는 ${EXPECTED_TEAMS * 2}명이어야 해요`);
   if (reserves.length < 1) warn('예비 드라이버가 없어요');
+  if (world.drivers.length > MAX_RESULT_ENTRIES) err(`드라이버는 ${MAX_RESULT_ENTRIES}명까지만 넣을 수 있어요 (레이스 결과 저장 방식 때문)`);
 
   // 서킷
   const typeCount = Object.fromEntries(CIRCUIT_TYPES.map((t) => [t, 0]));
