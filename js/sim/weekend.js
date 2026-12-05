@@ -1,5 +1,5 @@
 // 레이스 주말 한 번을 처음부터 끝까지 자동으로 (테스트 모드용).
-// 플레이어 팀도 추천 예선 지시와 추천 전략을 쓴다. 화면(DOM)을 건드리지 않는다.
+// 플레이어 팀도 추천 예선 지시와 추천 전략을 쓰고, 날씨·세이프티카에는 AI처럼 대응한다. 화면(DOM)을 건드리지 않는다.
 
 import { createQualifying, runQualifyingToEnd, qualifyingGrid } from './qualifying.js';
 import { createRace, runToEnd, getRaceResult } from './race.js';
@@ -21,7 +21,7 @@ export function autoWeekend(world, save) {
   for (const id of playerIds) {
     strategies[id] = recommendStrategy(world, circuit, world.drivers.find((d) => d.id === id));
   }
-  const race = createRace(world, { circuitId: circuit.id, seed, grid: qualifyingGrid(q), strategies, playerDriverIds: playerIds });
+  const race = createRace(world, { circuitId: circuit.id, seed, grid: qualifyingGrid(q), strategies, playerDriverIds: playerIds, playerAuto: true });
   runToEnd(world, race);
   return getRaceResult(race);
 }

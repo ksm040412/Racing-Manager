@@ -81,10 +81,49 @@
         "normal": { "name": "보통", "pace": 0, "mistake": 0.04 },
         "attack": { "name": "한계까지", "pace": -0.15, "mistake": 0.12 }
       }
+    },
+    "weather": {
+      "_설명": "날씨. 예보 확률 = 서킷 rainChance × (forecastMin~forecastMax 사이 무작위), 5% 단위, maxChance까지. 예보 확률로 실제 비가 온다. wetStartShare: 비가 온다면 처음부터 젖은 출발일 확률. 비 지속 durationMin랩 ~ 랩 수 × durationMaxShare랩, heavyShare: 중간에 강한 비가 될 확률. 노면 젖음(0~100)은 비가 오는 랩마다 목표(약한 비 lightTarget, 강한 비 heavyTarget) 쪽으로 wetApproach 비율만큼 다가가고, 비가 그치면 랩마다 dryPerLap씩 마른다. wetNoiseFactor: 노면이 젖을수록 랩타임 오차가 커지는 정도. aiCallMin~Max: AI가 타이어를 바꾸러 들어오는 기준(지금 타이어가 랩당 몇 초 느릴 때). 팀마다 다르다.",
+      "forecastMin": 0.5,
+      "forecastMax": 1.6,
+      "maxChance": 0.9,
+      "wetStartShare": 0.2,
+      "durationMin": 6,
+      "durationMaxShare": 0.5,
+      "heavyShare": 0.35,
+      "lightTarget": 55,
+      "heavyTarget": 95,
+      "wetApproach": 0.35,
+      "wetStartFactor": 0.9,
+      "dryPerLap": 7,
+      "dryTyreWetPenalty": 0.12,
+      "wetNoiseFactor": 1.0,
+      "aiCallMin": 0.8,
+      "aiCallMax": 2.5
+    },
+    "incidents": {
+      "_설명": "고장·사고. 랩마다 차마다 판정. 고장 확률 = (100 - 신뢰성) × mechanicalPerPoint. 사고 확률 = crashBase × (0.5 + (100 - 일관성) ÷ 30) × 페이스 모드 배율(crashModeFactor) × (1 + 노면 젖음/100 × wetCrashFactor) × (마른 타이어로 젖은 노면이면 1 + (젖음 - 20) × slickOnWetPerPoint) × (첫 랩이면 firstLapFactor) × (세이프티카 중이면 underSafetyCarFactor). 고장·사고는 리타이어. 사고가 나면 safetyCarAfterCrash, 고장이면 safetyCarAfterFailure 확률로 세이프티카가 safetyCarLapsMin~Max랩 나온다. 세이프티카 중: 랩타임 = 서킷 기본 × scLapFactor, 앞차와 간격은 랩마다 scGapClose배로 줄어 scMinGap초까지, 추월 없음, 피트 손실 × scPitLossFactor, 타이어 마모 × scWearFactor. aiScPitWindow: AI는 세이프티카 때 계획 피트가 이 랩 수 안에 있으면 앞당겨 들어온다.",
+      "mechanicalPerPoint": 0.000038,
+      "crashBase": 0.00045,
+      "crashModeFactor": { "attack": 1.6, "normal": 1, "save": 0.6 },
+      "wetCrashFactor": 2,
+      "slickOnWetPerPoint": 0.04,
+      "firstLapFactor": 6,
+      "underSafetyCarFactor": 0.2,
+      "safetyCarAfterCrash": 0.6,
+      "safetyCarAfterFailure": 0.15,
+      "safetyCarLapsMin": 3,
+      "safetyCarLapsMax": 5,
+      "scLapFactor": 1.35,
+      "scGapClose": 0.35,
+      "scMinGap": 0.4,
+      "scPitLossFactor": 0.5,
+      "scWearFactor": 0.4,
+      "aiScPitWindow": 10
     }
   },
   "tyres": {
-    "_설명": "pace: 새 타이어 기준 랩타임 손해(초). wearPerLap: 한 랩에 닳는 양(%). wearPenaltyPer100: 마모 100%일 때 손해(초). cliffStart 이후로는 (마모-cliffStart)² × cliffFactor 초가 더해진다(절벽).",
+    "_설명": "pace: 새 타이어 기준 랩타임 손해(초). wearPerLap: 한 랩에 닳는 양(%). wearPenaltyPer100: 마모 100%일 때 손해(초). cliffStart 이후로는 (마모-cliffStart)² × cliffFactor 초가 더해진다(절벽). 젖은 노면(wetness 0~100): 마른 타이어는 wetness × balance.weather.dryTyreWetPenalty초 느려진다. 인터미디어트/웨트는 wetMin~wetMax 노면에서 pace초, 그 범위를 벗어난 1만큼 offPacePerPoint초 느려지고, wetMin보다 마른 노면에서는 1만큼 마모가 dryWearPerPoint배씩 빨라진다.",
     "model": {
       "wearPenaltyPer100": 1.6,
       "cliffStart": 70,
@@ -117,19 +156,28 @@
       },
       "intermediate": {
         "name": "인터미디어트",
+        "shortName": "인터",
         "short": "I",
         "color": "#3ddc84",
-        "pace": 3.5,
-        "wearPerLap": 6.0,
-        "dry": false
+        "pace": 1.5,
+        "wearPerLap": 2.5,
+        "dry": false,
+        "wetMin": 35,
+        "wetMax": 55,
+        "offPacePerPoint": 0.06,
+        "dryWearPerPoint": 0.08
       },
       "wet": {
         "name": "웨트",
         "short": "W",
         "color": "#3d8bff",
-        "pace": 6.0,
-        "wearPerLap": 7.0,
-        "dry": false
+        "pace": 2.6,
+        "wearPerLap": 2.0,
+        "dry": false,
+        "wetMin": 75,
+        "wetMax": 100,
+        "offPacePerPoint": 0.06,
+        "dryWearPerPoint": 0.06
       }
     }
   },

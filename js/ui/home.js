@@ -1,8 +1,9 @@
 // 홈(대시보드): 다음 레이스, 내 팀 순위, 내 드라이버 순위, 최근 레이스 결과
 import { el, box, button } from './dom.js';
-import { teamView, teamById, driverById } from './format.js';
+import { teamView, teamById, driverById, placeLabel, forecastText } from './format.js';
 import { teamTag } from './widgets.js';
-import { seasonStandings, expandResult, raceSummary } from '../sim/season.js';
+import { seasonStandings, expandResult, raceSummary, weekendSeed } from '../sim/season.js';
+import { weatherForecast } from '../sim/weather.js';
 
 export function renderHome(ctx) {
   const { world, save } = ctx;
@@ -44,6 +45,7 @@ function nextRacePanel(ctx, total) {
     el('p', 'next-race-label', `다음 레이스 · 라운드 ${save.round + 1}/${total}`),
     el('h2', 'next-race-name', circuit.name),
     el('p', 'next-race-meta', `${circuit.type} 서킷 · ${circuit.laps}랩`),
+    el('p', 'next-race-meta', `날씨 예보: ${forecastText(weatherForecast(world, circuit.id, weekendSeed(save.seed, save.round + 1)))}`),
   );
   const start = button('레이스 주말 시작', () => ctx.openWeekend(), 'primary');
   start.classList.add('btn-big');
@@ -104,7 +106,7 @@ function lastRacePanel(ctx) {
   }
   for (const row of summary.mine) {
     const d = driverById(world, row.driverId);
-    const place = row.status === 'dsq' ? '실격' : `${row.position}위`;
+    const place = placeLabel(row);
     list.appendChild(box(
       'mini-row mine',
       teamTag(teamById(world, row.teamId), d.name),
