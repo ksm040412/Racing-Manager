@@ -1,0 +1,45 @@
+/* 기본 색상: 어두운 "피트월 모니터" 느낌 */
+:root {
+  --bg: #0e1116;          /* 어두운 배경 */
+  --bg-panel: #171c24;    /* 카드·패널 배경 */
+  --text: #e6e9ef;        /* 기본 글자색 */
+  --text-dim: #8b94a3;    /* 흐린 글자색 */
+  --accent: #ff3b30;      /* 강조색 */
+  --line: #2a313c;        /* 구분선 */
+  --tap-min: 44px;        /* 터치 버튼 최소 크기 */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+.placeholder {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.placeholder h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 5vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.accent {
+  color: var(--accent);
+}
