@@ -117,7 +117,7 @@ body {
 
 .data-table tbody tr:last-child td { border-bottom: none; }
 
-.team-tag { display: inline-flex; align-items: center; gap: 6px; }
+.team-tag { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 
 .tyres { display: inline-flex; gap: 3px; }
@@ -460,6 +460,7 @@ body.has-tabbar {
 .mini-list { display: grid; gap: 2px; }
 .mini-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -688,6 +689,65 @@ body.has-tabbar {
   .cal-round { grid-row: auto; }
   .cal-side { grid-column: auto; justify-content: flex-end; }
   .order-grid { grid-template-columns: 1fr 1fr; }
+}
+
+/* ---------- 레이스 결과 (자세히) ---------- */
+.result-top { display: grid; gap: 0 14px; }
+.result-card { margin-bottom: 14px; }
+.result-big { margin: 6px 0 2px; font-size: 1.15rem; font-weight: 800; }
+.result-points { margin: 4px 0 6px; font-size: 1.8rem; font-weight: 800; }
+.move-up { color: var(--ok); font-size: 0.78rem; }
+.move-down { color: var(--danger); font-size: 0.78rem; }
+.data-table .fastest { color: #c77dff; font-weight: 700; }
+.data-table .status-bad { color: var(--danger); font-weight: 700; }
+.data-table .strong { font-weight: 800; }
+
+/* ---------- 순위 탭 ---------- */
+.sub-tabs { margin: 4px 0 12px; }
+.sub-tabs .seg-btn { min-width: 120px; justify-content: center; font-size: 0.95rem; }
+
+/* ---------- 시즌 종료 ---------- */
+.season-end .screen-title { font-size: clamp(1.6rem, 5vw, 2.4rem); }
+.champ-grid { display: grid; gap: 0 14px; }
+.champ-card { border-top: 4px solid var(--warn); }
+.champ-name { margin: 8px 0 4px; font-size: 1.3rem; font-weight: 800; }
+.season-mine { border-left: 6px solid var(--team); }
+.goal-text { margin: 6px 0; font-size: 1.1rem; font-weight: 700; }
+.goal-result { margin: 0; font-weight: 800; }
+.goal-ok { border-color: rgba(52, 199, 89, 0.5); }
+.goal-ok .goal-result { color: var(--ok); }
+.goal-fail { border-color: rgba(255, 69, 58, 0.5); }
+.goal-fail .goal-result { color: var(--danger); }
+
+/* ---------- 설정: 스위치, 테스트 버튼 ---------- */
+.switch {
+  position: relative;
+  width: 64px;
+  min-height: var(--tap-min);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.switch-knob {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: left 0.15s;
+}
+.switch-on { background: var(--ok); border-color: var(--ok); }
+.switch-on .switch-knob { left: 26px; background: #fff; }
+.switch-text { font-weight: 700; }
+.btn-test { border-style: dashed; color: var(--warn); border-color: rgba(255, 204, 0, 0.6); }
+
+@media (min-width: 700px) {
+  .result-top { grid-template-columns: 1fr 1fr 1.5fr; align-items: stretch; }
+  .champ-grid { grid-template-columns: 1fr 1fr; }
 }
 
 /* ---------- 확인 창, 알림 ---------- */

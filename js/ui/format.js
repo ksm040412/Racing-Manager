@@ -37,11 +37,12 @@ export function teamView(world, save, teamId) {
   };
 }
 
-/** 초를 "1:23.456" 형태로 */
+/** 초를 "1:23.456" 형태로 (1시간이 넘으면 "1:21:35.231") */
 export function formatTime(sec) {
-  const m = Math.floor(sec / 60);
-  const s = (sec - m * 60).toFixed(3).padStart(6, '0');
-  return `${m}:${s}`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec - h * 3600) / 60);
+  const s = (sec - h * 3600 - m * 60).toFixed(3).padStart(6, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
 /** 추월 난이도(0~100)를 말로 */

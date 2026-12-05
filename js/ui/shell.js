@@ -17,7 +17,9 @@ export function renderShell(ctx, activeTab, content) {
   const top = box(
     'topbar',
     box('topbar-team', el('span', 'topbar-dot'), el('span', 'topbar-name', team.name)),
-    el('span', 'topbar-info', `${ctx.save.seasonYear} · R${Math.min(ctx.save.round + 1, ctx.world.circuits.length)}/${ctx.world.circuits.length}`),
+    el('span', 'topbar-info', ctx.save.round >= ctx.world.circuits.length
+      ? `${ctx.save.seasonYear} · 시즌 종료`
+      : `${ctx.save.seasonYear} · R${ctx.save.round + 1}/${ctx.world.circuits.length}`),
     button('설정', () => ctx.go('settings'), 'ghost'),
   );
 
