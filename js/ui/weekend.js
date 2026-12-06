@@ -1,4 +1,4 @@
-// 레이스 주말(전략) 화면: 서킷 정보, 예선, 드라이버별 타이어 전략, 레이스 시작.
+// 레이스 주말(전략) 화면: 서킷 정보, 그리고 단계 ① 예선 → ② 전략·레이스 시작 (위쪽 단계 표시로 오간다).
 // 계산은 모두 js/sim/ 함수를 불러서 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
 import { teamById, teamView, overtakingLabel, circuitNote, forecastText } from './format.js';
@@ -28,19 +28,53 @@ export function renderWeekend(ctx) {
   root.appendChild(header);
   root.appendChild(circuitPanel(world, circuit, weatherForecast(world, circuit.id, wk.seed)));
 
-  // 예선
+  // 단계 표시: ① 예선 → ② 전략·출발 (예선을 마치면 ②로 넘어가는 버튼이 생긴다)
+  if (!wk.step) wk.step = wk.grid ? 'strategy' : 'quali';
+  const stepBtns = {};
+  const stepBar = box('step-bar');
+  stepBar.setAttribute('role', 'group');
+  stepBar.setAttribute('aria-label', '레이스 주말 단계');
+  for (const [id, no, label] of [['quali', '①', '예선'], ['strategy', '②', '전략 · 레이스 시작']]) {
+    const b = el('button', 'step-btn');
+    b.type = 'button';
+    b.appendChild(el('span', 'step-no', no));
+    b.appendChild(el('span', 'step-label', label));
+    b.appendChild(el('span', 'step-state'));
+    b.addEventListener('click', () => { wk.step = id; drawStep(); });
+    stepBtns[id] = b;
+    stepBar.appendChild(b);
+  }
+  root.appendChild(stepBar);
+
+  // ① 예선
   const quali = el('div');
-  root.appendChild(quali);
+  const nextBtn = button('다음: ② 레이스 전략 →', () => { wk.step = 'strategy'; drawStep(); window.scrollTo(0, 0); }, 'primary');
+  nextBtn.classList.add('btn-big', 'step-next');
+  const qualiStep = box('step-page', quali, nextBtn);
+  root.appendChild(qualiStep);
 
-  // 전략 카드 (드라이버 2명)
-  root.appendChild(el('h2', 'section-title', '레이스 전략'));
-  root.appendChild(el('p', 'hint', '출발 타이어와 몇 랩에 어떤 타이어로 바꿀지 정해요. 마른 노면에서는 서로 다른 타이어를 2종류 이상 써야 해요(안 지키면 실격).'));
+  // ② 전략 카드 (드라이버 2명) + 레이스 시작
   const cards = box('strategy-grid');
-  root.appendChild(cards);
-
-  // 레이스 시작
   const startArea = el('div', 'panel start-panel');
-  root.appendChild(startArea);
+  const strategyStep = box('step-page',
+    el('p', 'hint', '출발 타이어와 몇 랩에 어떤 타이어로 바꿀지 정해요. 마른 노면에서는 서로 다른 타이어를 2종류 이상 써야 해요(안 지키면 실격).'),
+    cards,
+    startArea);
+  root.appendChild(strategyStep);
+
+  const drawStep = () => {
+    const done = !!wk.grid;
+    for (const id of Object.keys(stepBtns)) {
+      const on = wk.step === id;
+      stepBtns[id].className = `step-btn${on ? ' step-on' : ''}`;
+      stepBtns[id].setAttribute('aria-current', on ? 'step' : 'false');
+    }
+    stepBtns.quali.lastChild.textContent = done ? '완료 ✓' : '지금 할 차례';
+    stepBtns.strategy.lastChild.textContent = done ? '출발 준비' : '미리 정해도 돼요';
+    qualiStep.style.display = wk.step === 'quali' ? '' : 'none';
+    strategyStep.style.display = wk.step === 'strategy' ? '' : 'none';
+    nextBtn.style.display = done ? '' : 'none';
+  };
 
   const drawCard = (driver, holder) => {
     setChildren(holder, ...strategyCard(ctx, circuit, team, driver, () => {
@@ -59,6 +93,7 @@ export function renderWeekend(ctx) {
     drawQuali();
     drawCards();
     drawStart();
+    drawStep();
   }));
 
   const drawStart = () => {
@@ -66,9 +101,13 @@ export function renderWeekend(ctx) {
     const startBtn = button('레이스 시작', () => startRace(ctx, circuit, team), 'primary');
     startBtn.classList.add('btn-big');
     startBtn.disabled = !wk.grid;
+    if (!wk.grid) {
+      const go = button('① 예선 하러 가기', () => { wk.step = 'quali'; drawStep(); window.scrollTo(0, 0); }, 'ghost');
+      setChildren(startArea, el('p', 'hint', '먼저 예선을 해야 레이스를 시작할 수 있어요.'), go);
+      return;
+    }
     let note;
-    if (!wk.grid) note = el('p', 'hint', '먼저 예선을 해야 레이스를 시작할 수 있어요.');
-    else if (problems) note = el('p', 'warning-text', '전략에 문제가 있어요. 그대로 시작하면 실격될 수 있어요.');
+    if (problems) note = el('p', 'warning-text', '전략에 문제가 있어요. 그대로 시작하면 실격될 수 있어요.');
     else note = el('p', 'hint', '레이스 진행 화면에서 한 랩씩 보며 피트인과 페이스를 지시할 수 있어요.');
     setChildren(startArea, note, startBtn);
   };
@@ -76,6 +115,7 @@ export function renderWeekend(ctx) {
   drawQuali();
   drawCards();
   drawStart();
+  drawStep();
   return root;
 }
 
