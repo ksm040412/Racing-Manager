@@ -1060,7 +1060,7 @@ export function tyreRuleStatus(race, driverId) {
   if (race.weather && race.weather.wetRace) return { met: true, planned: true, waived: true };
   const used = car.compoundsUsed;
   const asStrategy = (extra) => ({ startTyre: used[0], stops: [...used.slice(1), ...extra].map((t) => ({ tyre: t })) });
-  const upcoming = [...(car.pendingPit ? [car.pendingPit.tyre] : []), ...car.plan.slice(car.pendingPit ? 1 : 0).map((s) => s.tyre)];
+  const upcoming = [...(car.pendingPit && car.pendingPit.tyre ? [car.pendingPit.tyre] : []), ...car.plan.slice(car.pendingPit ? 1 : 0).map((s) => s.tyre)];
   return {
     met: usesTwoDryCompounds(asStrategy([])),
     planned: usesTwoDryCompounds(asStrategy(upcoming)),
@@ -1111,7 +1111,8 @@ export function raceAlerts(world, race, driverIds) {
   for (const id of driverIds) {
     const car = findCar(race, id);
     if (!car || car.status !== 'running') continue;
-    const tyre = car.pendingPit ? car.pendingPit.tyre : car.tyre;
+    // 드라이버 모드 피트 요청은 타이어를 팀이 정해서 tyre가 null일 수 있다 → 지금 타이어로 본다
+    const tyre = (car.pendingPit && car.pendingPit.tyre) || car.tyre;
     if (tyreKind(world, tyre) === want) continue;
     const loss = tyrePace(world, tyre, wetness) - tyrePace(world, want === 'dry' ? 'soft' : want, wetness);
     if (loss >= 1) alerts.push({ type: 'wrongTyre', driverId: id, want, loss: Math.round(loss * 10) / 10 });
@@ -1241,6 +1242,19 @@ export function tyreAdvice(world, race, driverIds) {
  *        / 'worn' 닳았지만 계획대로 / 'ok' 그대로 가도 됨 / 'late' 남은 랩이 적음
  *   gain: 타이어를 바꾸면 아끼는 시간(초, 예보 기준, 노면에 안 맞을 때만)
  */
+/**
+ * 드라이버 모드 자동 멈춤 (5단계-8): sinceLap 뒤에 세이프티카가 나왔고, 내 차가 달리는 중이며, 아직 피트 요청을 할 수 있으면
+ * { lap, reasons: [세이프티카 사건], driverMode: true }, 아니면 null. (피트는 팀이 정하므로 추천 없이 멈추기만 한다)
+ */
+export function driverPauseReason(race, sinceLap) {
+  if (race.finished) return null;
+  const car = controlledCar(race);
+  if (!car || car.status !== 'running') return null;
+  if (race.lap + 1 >= race.totalLaps) return null;
+  const reasons = race.events.filter((e) => e.lap > sinceLap && e.lap <= race.lap && DECISION_EVENTS.includes(e.type));
+  return reasons.length ? { lap: race.lap, reasons, driverMode: true } : null;
+}
+
 export function raceDecision(world, race, driverIds, sinceLap, prevAdvice = null) {
   if (race.finished) return null;
   const reasons = race.events.filter((e) => e.lap > sinceLap && e.lap <= race.lap && DECISION_EVENTS.includes(e.type));

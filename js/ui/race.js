@@ -2,6 +2,7 @@
 // 내 드라이버 조작: 페이스, 앞차 따라가기(붙어서 공격/거리 두기, DRS 상태 표시), 피트.
 // 기상 레이더 칸: 앞으로 10랩 비·노면 예보 (멀수록 조금 틀릴 수 있음).
 // 세이프티카·비·노면 변화 때는 자동으로 멈추고 아래쪽 판단 칸에서 피트인 여부를 고르게 한다 (설정으로 끌 수 있음).
+// 드라이버 모드는 세이프티카 때만 멈추고, 판단 칸에서 "📻 피트 요청"을 할 수 있다 (5단계-8).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
 import { teamById, teamView, formatTime, weatherNowLabel, RETIRE_REASON, TYRE_KIND_NAME } from './format.js';
@@ -31,6 +32,7 @@ import {
   setPitGame,
   requestPit,
   controlledCar,
+  driverPauseReason,
 } from '../sim/race.js';
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
@@ -230,8 +232,7 @@ export function renderRace(ctx) {
       speedBtns[id].className = `seg-btn${live.speed === id ? ' seg-on' : ''}`;
       speedBtns[id].setAttribute('aria-pressed', live.speed === id ? 'true' : 'false');
     }
-    // 드라이버 모드는 판단 칸(자동 멈춤)이 없다: 날씨·세이프티카 피트는 팀이 정한다
-    if (controls.firstChild !== pauseBtn) setChildren(controls, pauseBtn, speedSeg, driverMode ? null : autoBtn, skipBtn);
+    if (controls.firstChild !== pauseBtn) setChildren(controls, pauseBtn, speedSeg, autoBtn, skipBtn);
   }
 
   function refreshTable() {
@@ -318,6 +319,10 @@ export function renderRace(ctx) {
       setChildren(decisionBox);
       return;
     }
+    if (dp.driverMode) {
+      setChildren(decisionBox, ...driverDecision(dp));
+      return;
+    }
     const parts = [];
     parts.push(box('decision-head',
       el('strong', 'decision-title', decisionTitle(world, dp)),
@@ -364,6 +369,53 @@ export function renderRace(ctx) {
     parts.push(box('decision-foot', go,
       el('span', 'hint', autoPauseOn() ? '이런 순간마다 자동으로 멈춰요. 위쪽 "자동 멈춤" 버튼으로 끌 수 있어요.' : '자동 멈춤이 꺼져 있어요.')));
     setChildren(decisionBox, ...parts);
+  }
+
+  /** 드라이버 모드 판단 칸: 세이프티카가 나왔다는 것, 내 타이어·팀 계획, 📻 피트 요청, 계속 */
+  function driverDecision(dp) {
+    const car = controlledCar(race);
+    const lapNo = race.lap + 1;
+    const asked = (race.pitRequests || []).some((r) => r.lap === lapNo);
+    const nameOf = (id) => world.tyres.compounds[id].name;
+    const parts = [box('decision-head',
+      el('strong', 'decision-title', decisionTitle(world, dp)),
+      el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 세이프티카 때 들어가면 시간을 덜 잃어요. 피트인하고 싶으면 팀에 요청한 뒤 ▶ 계속을 누르세요.`))];
+    const plan = car.pendingPit
+      ? `팀 계획: ${lapNo}랩 끝에 피트인`
+      : car.plan.length ? `팀 계획: ${car.plan.map((x) => `${x.lap}랩 ${nameOf(x.tyre)}`).join(' → ')}` : '팀 계획: 남은 피트 없음';
+    const info = box('decision-info',
+      teamTag(teamById(world, car.teamId), names.get(car.driverId)),
+      box('decision-now', el('span', null, '지금 '), tyreTag(world, car.tyre), el('span', null, ` ${car.tyreLaps}랩째 · 마모 ${Math.round(car.wear)}%`)),
+      el('span', 'decision-advice', plan));
+    const req = button('📻 피트 요청', () => {
+      const r = requestPit(race, car.driverId);
+      live.pitAnswer = { lap: lapNo, ...r };
+      onCommand();
+    }, 'primary');
+    req.classList.add('decision-btn');
+    req.disabled = !!car.pendingPit || asked;
+    const a = live.pitAnswer;
+    let answer = `팀이 받아줄 확률 약 ${race.teamTrust}%. 받아들이면 ${lapNo}랩 끝에 들어가요.`;
+    let cls = 'decision-chosen';
+    if (car.pendingPit) {
+      answer = `✅ ${car.pendingPit.request ? '팀이 받아들였어요' : '팀도 들어오라고 해요'}. ${lapNo}랩 끝에 들어와요.`;
+      cls += ' ok-text';
+    } else if (a && a.lap === lapNo && !a.accepted) {
+      answer = '❌ 팀이 계획대로 간다고 합니다.';
+      cls += ' warning-text';
+    }
+    const row = box('decision-row', info, box('decision-actions', req), el('p', cls, answer));
+    parts.push(row);
+    const go = button('▶ 계속', () => {
+      live.paused = false;
+      live.decision = null;
+      refreshControls();
+      refreshDecision();
+      schedule(0);
+    }, 'primary');
+    go.classList.add('decision-go');
+    parts.push(box('decision-foot', go, el('span', 'hint', '세이프티카가 나올 때마다 자동으로 멈춰요. 위쪽 "자동 멈춤" 스위치로 끌 수 있어요.')));
+    return parts;
   }
 
   function refreshAll() {
@@ -437,7 +489,7 @@ export function renderRace(ctx) {
     if (!stillHere() || live.paused || race.finished) return;
     if (pitGamesFirst()) return;
     stepLap(world, race);
-    const dp = autoPauseOn() && !driverMode ? raceDecision(world, race, myIds, checkedLap, lastAdvice) : null;
+    const dp = !autoPauseOn() ? null : driverMode ? driverPauseReason(race, checkedLap) : raceDecision(world, race, myIds, checkedLap, lastAdvice);
     checkedLap = race.lap;
     lastAdvice = tyreAdvice(world, race, myIds);
     if (dp) {
