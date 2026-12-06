@@ -14,6 +14,7 @@ import {
   cancelPit,
   setPaceMode,
   setFollowMode,
+  setStartReaction,
   racecraftStatus,
   setPlan,
   tyreRuleStatus,
@@ -30,6 +31,7 @@ import {
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
 import { trackMap } from './track-map.js';
+import { startLightsGame } from './start-lights.js';
 
 // 한 랩을 보여주는 시간 (밀리초)
 const SPEEDS = { normal: 1400, fast: 250 };
@@ -66,6 +68,20 @@ export function renderRace(ctx) {
   root.appendChild(alertBox);
 
   const pauseBtn = button('', () => {
+    // 첫 출발: 스타트 신호 미니게임 (설정에서 켜져 있으면 한 번)
+    if (live.paused && race.lap === 0 && !live.lightsDone && startGameOn()) {
+      startLightsGame(world, race, live.lightsTries || 0, (res) => {
+        live.lightsTries = (live.lightsTries || 0) + 1;
+        live.lightsDone = true;
+        if (res) setStartReaction(world, race, res.reaction, res.jump);
+        live.paused = false;
+        live.decision = null;
+        refreshControls();
+        refreshDecision();
+        schedule(0);
+      });
+      return;
+    }
     live.paused = !live.paused;
     if (!live.paused) live.decision = null;
     refreshControls();
@@ -86,6 +102,7 @@ export function renderRace(ctx) {
     refreshDecision();
   });
   const autoPauseOn = () => !ctx.settings || ctx.settings.autoPause !== false;
+  const startGameOn = () => !ctx.settings || ctx.settings.startGame !== false;
   const speedBtns = {};
   const speedSeg = box('seg');
   [['normal', '보통'], ['fast', '빠르게']].forEach(([id, label]) => {
@@ -432,7 +449,7 @@ const LOG_FILTERS = [['key', '중요'], ['mine', '내 팀'], ['all', '전체']];
 const KEY_EVENTS = ['safetyCar', 'safetyCarIn', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
 function logShows(e, filter, myIds) {
   if (filter === 'all') return true;
-  const mine = myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
+  const mine = e.type === 'reaction' || myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
   if (filter === 'mine') return mine;
   return mine || KEY_EVENTS.includes(e.type);
 }
@@ -512,7 +529,7 @@ function trackBar(world, myIds) {
 
 /** 사건 한 줄 */
 function eventItem(world, names, myIds, e) {
-  const mine = myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
+  const mine = e.type === 'reaction' || myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
   const alert = ALERT_EVENTS.includes(e.type);
   const sc = e.type === 'safetyCar' || e.type === 'safetyCarIn';
   const li = el('li', `event${mine ? ' event-mine' : ''}${alert ? (sc ? ' event-alert-sc' : ' event-alert') : ''}`);
@@ -528,6 +545,11 @@ function eventItem(world, names, myIds, e) {
     if (!e.on) text = '노면이 젖어서 DRS를 쓸 수 없어요';
     else if (e.reason === null && e.lap === 3) text = 'DRS를 쓸 수 있어요 (앞차와 1초 안이면 자동으로 열려요)';
     else text = 'DRS를 다시 쓸 수 있어요';
+  } else if (e.type === 'reaction') {
+    kind = '스타트';
+    text = e.jump
+      ? `부정 출발! 신호가 꺼지기 전에 출발해서 내 두 드라이버 ${e.delta}초 손해`
+      : `스타트 신호 반응 ${e.reaction.toFixed(3)}초 · 내 두 드라이버 ${e.delta < 0 ? `약 ${(-e.delta).toFixed(2)}초 이득` : e.delta > 0 ? `약 ${e.delta.toFixed(2)}초 손해` : '이득·손해 없음'}`;
   } else if (e.type === 'start') {
     kind = '스타트';
     const diff = e.from - e.to;

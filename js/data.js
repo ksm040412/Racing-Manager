@@ -93,7 +93,7 @@ export function validateWorld(world) {
   const rc = world.balance?.racecraft;
   if (!rc) err('balance.racecraft: 더티에어·DRS·스타트·실수 수치가 필요해요');
   else {
-    for (const key of ['window', 'dirtyAirLoss', 'dirtyAirWear', 'slipGain', 'slipPassBonus', 'drsFromLap', 'drsGain', 'drsPassBonus', 'drsWetLimit', 'backOffGap', 'startBase', 'startSd', 'startPerPoint', 'badStartChance', 'badStartWetFactor', 'badStartLossMin', 'badStartLossMax', 'firstLapPassFactor', 'mistakeBase', 'mistakeWetFactor', 'mistakePressureFactor', 'mistakeLossMin', 'mistakeLossMax', 'lateBrakeLossMin', 'lateBrakeLossMax']) {
+    for (const key of ['window', 'dirtyAirLoss', 'dirtyAirWear', 'slipGain', 'slipPassBonus', 'drsFromLap', 'drsGain', 'drsPassBonus', 'drsWetLimit', 'backOffGap', 'startBase', 'startSd', 'startPerPoint', 'badStartChance', 'badStartWetFactor', 'badStartLossMin', 'badStartLossMax', 'firstLapPassFactor', 'lightsStep', 'lightsHoldMin', 'lightsHoldMax', 'reactionMin', 'reactionRef', 'reactionPerSecond', 'reactionMaxGain', 'reactionMaxLoss', 'jumpStartPenalty', 'mistakeBase', 'mistakeWetFactor', 'mistakePressureFactor', 'mistakeLossMin', 'mistakeLossMax', 'lateBrakeLossMin', 'lateBrakeLossMax']) {
       if (!isNum(rc[key]) || rc[key] < 0) err(`balance.racecraft.${key}: 0 이상의 숫자가 필요해요`);
     }
     for (const key of ['startModePace', 'badStartModeFactor', 'mistakeModeFactor', 'lateBrakeBonus', 'lateBrakeFail']) {
