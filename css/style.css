@@ -1,17 +1,22 @@
-/* 기본 색상: 어두운 "피트월 모니터" 느낌 */
+/* 기본 색상: "타이밍 모니터" — 피트월 타이밍 화면처럼.
+   노랑 = 데이터·주요 버튼, 보라 = 최고 기록, 초록 = 좋아짐, 빨강 = 위험·깃발에만 */
 :root {
   color-scheme: dark;     /* 입력칸·스크롤바·색 고르기 창도 어둡게 */
-  --bg: #0e1116;          /* 어두운 배경 */
-  --bg-panel: #171c24;    /* 카드·패널 배경 */
-  --text: #e6e9ef;        /* 기본 글자색 */
-  --text-dim: #8b94a3;    /* 흐린 글자색 */
-  --accent: #ff3b30;      /* 강조색 */
-  --line: #2a313c;        /* 구분선 */
+  --bg: #121417;          /* 아스팔트 배경 */
+  --bg-panel: #1a1d22;    /* 패널 배경 */
+  --bg-raise: #22262c;    /* 패널 안의 한 단계 밝은 면 */
+  --text: #ecebe6;        /* 기본 글자색 (따뜻한 흰색) */
+  --text-dim: #8e9198;    /* 흐린 글자색 */
+  --accent: #ffd400;      /* 타이밍 노랑: 주요 버튼·중요한 숫자 */
+  --on-accent: #121417;   /* 노랑 위의 글자색 */
+  --best: #b45cff;        /* 최고 기록 보라 */
+  --line: #2c3036;        /* 구분선 */
+  --radius: 4px;          /* 모서리: 타이밍 화면처럼 각지게 */
   --tap-min: 44px;        /* 터치 버튼 최소 크기 */
   --team: var(--accent);  /* 지금 화면의 팀 색상 (화면마다 바뀜) */
-  --ok: #34c759;
-  --warn: #ffcc00;
-  --danger: #ff453a;
+  --ok: #2fd17a;
+  --warn: #ffb020;        /* 주의 (주황빛 노랑, 데이터 노랑과 구분) */
+  --danger: #ff3b30;
   --rain: #3d8bff;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --tabbar-h: 64px;
@@ -939,7 +944,7 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .hero-money { display: flex; align-items: baseline; gap: 8px; }
 .hero-money-value { font-family: var(--mono); font-size: 1.4rem; font-weight: 800; }
 .hero-money-label { color: var(--text-dim); font-size: 0.85rem; }
-.team-grid { display: grid; gap: 0 14px; }
+.team-screen .team-grid { display: grid; gap: 0 14px; }
 .money-in { color: var(--ok); }
 .money-out { color: var(--danger); }
 .money-free { color: var(--ok); font-weight: 800; }
@@ -968,7 +973,7 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
   .dev-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 900px) {
-  .team-grid { grid-template-columns: 1fr 1fr; align-items: start; }
+  .team-screen .team-grid { grid-template-columns: 1fr 1fr; align-items: start; }
 }
 
 /* ---------- 4단계-1: 드라이버 시장, 시즌 기록, 오프시즌 소식 ---------- */
@@ -1124,3 +1129,55 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- 타이밍 모니터 디자인 (frontend-design 스킬, 2026-12) ----------
+   하나만 눈에 띄게: 노란 주요 버튼과 크고 기울어진 숫자. 나머지는 조용하게.
+   패널은 각진 모서리 + 얇은 선, 순위표는 타이밍 타워처럼 (팀 색 막대, 내 차 노란 줄) */
+
+/* 버튼: 주요 버튼은 노랑 바탕 + 어두운 글자 */
+.btn { border-radius: var(--radius); color: var(--on-accent); }
+.btn-primary { color: var(--on-accent); }
+.btn-ghost { color: var(--text); }
+.btn-danger { color: var(--danger); }
+.badge-next, .step-now { color: var(--on-accent); }
+
+/* 패널: 각지게, 그림자·그라데이션 없이 선으로 나눔 */
+.panel, .hero, .cal-row, .team-card, .dialog, .fact, .code-box, .table-wrap { border-radius: var(--radius); }
+.hero { background: var(--bg-panel); }
+.panel-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.dialog { box-shadow: 0 0 0 1px var(--line), 0 24px 60px rgba(0, 0, 0, 0.6); }
+
+/* 숫자: 타이밍 보드처럼 크고 굵고 기울어지게, 자릿수 폭은 같게 */
+.big-stat-value, .hero-money-value, .lap-count, .cal-round {
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.big-stat-value { font-size: 2.2rem; line-height: 1.1; }
+.big-stat-value:not([class*="board-"]) { color: var(--accent); }
+.lap-count { color: var(--accent); }
+.hero-money-value { font-family: inherit; font-size: 1.8rem; color: var(--accent); }
+.hero-title { font-weight: 800; letter-spacing: -0.01em; }
+
+/* 순위표: 타이밍 타워 */
+.data-table th { background: transparent; font-weight: 700; }
+.data-table td:first-child { font-style: italic; font-weight: 800; }
+.data-table tr.row-mine td { background: rgba(255, 212, 0, 0.09); }
+.data-table tr.row-mine td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+
+/* 리그 1위 표시는 최고 기록 보라 */
+.car-best { background: var(--best); }
+.data-table .fastest { color: var(--best); }
+
+/* 위쪽 막대·탭 바 */
+.topbar { background: rgba(18, 20, 23, 0.94); }
+.tabbar { background: var(--bg); }
+.tab-active { box-shadow: inset 0 3px 0 var(--accent); }

@@ -99,7 +99,7 @@ function carPanel(ctx, team) {
       el('span', 'car-area', areas[area].name),
       el('span', 'car-value', mine.value.toFixed(1)),
       el('span', `car-rank${mine.rank <= 3 ? ' rank-top' : mine.rank > total - 3 ? ' rank-low' : ''}`, `${mine.rank}위 / ${total}`)));
-    // 막대: 60~100을 0~100%로. 흰 선은 리그 1위 수치
+    // 막대: 60~100을 0~100%로. 보라 선은 리그 1위 수치
     const bar = el('span', 'bar car-bar');
     const fill = el('span', 'bar-fill');
     fill.style.width = `${scale(mine.value)}%`;
@@ -116,7 +116,7 @@ function carPanel(ctx, team) {
     }
     panel.appendChild(row);
   }
-  panel.appendChild(el('p', 'hint', '파워유닛·공력·섀시는 속도, 신뢰성은 고장 확률에 영향을 줘요. 흰 선은 리그 1위 수치예요.'));
+  panel.appendChild(el('p', 'hint', '파워유닛·공력·섀시는 속도, 신뢰성은 고장 확률에 영향을 줘요. 보라 선은 리그 1위 수치예요.'));
   return panel;
 }
 
