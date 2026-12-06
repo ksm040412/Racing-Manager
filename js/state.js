@@ -4,12 +4,14 @@
 import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
-import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor } from './sim/career.js';
+import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver } from './sim/career.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
 // 3: 4단계-1에서 시즌 넘기기와 드라이버 시장을 넣으며 올림 (drivers, seasonNo, history, signings, offers, news)
 // 4: 4단계-2에서 이사회·스태프·시설·이름 편집기를 넣으며 올림 (board, teams[].staff, finance.staff, teamNames)
-export const SAVE_VERSION = 6;
+// 6: 5단계-1에서 게임 모드(mode)를 넣으며 올림
+// 7: 5단계-2에서 드라이버 모드의 내 드라이버(playerDriver)를 넣으며 올림
+export const SAVE_VERSION = 7;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -62,6 +64,15 @@ export function createNewGame(world, playerTeamId, seed = randomSeed()) {
     board: { goal: boardGoalOf(world, playerTeamId), warnings: 0 },
     teamNames: {}, // 이름 편집기로 바꾼 팀 이름·색상
   };
+}
+
+/**
+ * 드라이버 모드 새 게임: 감독 모드와 같은 세계를 만들고, 내 드라이버(career.js createDriver)를 고른 제안(generateOffers)의 팀에 넣는다.
+ * seed는 드라이버를 만들 때 쓴 시드 (잠재력·제안과 같은 시드)
+ */
+export function createDriverGame(world, driver, offer, seed) {
+  const save = createNewGame(world, offer.teamId, seed);
+  return signFirstContract(world, save, driver, offer);
 }
 
 function boardGoalOf(world, teamId) {
@@ -141,6 +152,14 @@ export function migrateSave(world, save) {
     s.mode = 'manager';
     s.version = 6;
   }
+  if (s.version === 6) {
+    // 6 → 7: 드라이버 모드의 내 드라이버(playerDriver). 버전 6에는 드라이버 모드 게임이 없었으므로 감독 모드로
+    if (s.mode !== 'driver' || !s.playerDriver) {
+      s.mode = 'manager';
+      delete s.playerDriver;
+    }
+    s.version = 7;
+  }
   return s;
 }
 
@@ -181,6 +200,8 @@ export function checkSave(world, raw) {
   }
   if (!save.finance || typeof save.finance.prize !== 'number' || !Array.isArray(save.devLog)) throw new Error('세이브의 예산 기록이 빠져 있어요');
   checkBoardStaff(world, save);
+  if (save.mode === 'driver') checkPlayerDriver(world, save);
+  else delete save.playerDriver;
   return save;
 }
 

@@ -129,3 +129,17 @@ export function missionText(world, m) {
     default: return '';
   }
 }
+
+/** 드라이버 능력치 이름 (화면용) */
+export const DRIVER_STAT_LABELS = [
+  ['speed', '속도'],
+  ['consistency', '일관성'],
+  ['overtaking', '추월'],
+  ['defending', '방어'],
+  ['tyreManagement', '타이어 관리'],
+];
+
+/** 잠재력 별 (1~5) → "★★★☆☆" */
+export function starText(n) {
+  return '★'.repeat(n) + '☆'.repeat(5 - n);
+}

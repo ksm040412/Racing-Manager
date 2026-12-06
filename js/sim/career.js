@@ -14,7 +14,7 @@
 import { createRng } from './random.js';
 import { seasonStandings, seasonSeed } from './season.js';
 import { DEV_AREAS, round1, staffSeasonSalary, emptySponsorFinance } from './economy.js';
-import { boardVerdict, seasonGoal } from './board.js';
+import { boardVerdict, seasonGoal, expectedRanks } from './board.js';
 
 export const DRIVER_FIELDS = ['id', 'name', 'nationality', 'age', 'speed', 'consistency', 'overtaking', 'defending', 'tyreManagement', 'salary', 'contractEnd', 'trait'];
 export const DRIVER_STATS = ['speed', 'consistency', 'overtaking', 'defending', 'tyreManagement'];
@@ -577,4 +577,280 @@ export function startNextSeason(world, save, options = {}) {
   news.unshift(`${next} 시즌 이사회 목표: ${goal.text}`);
   save.news = news;
   return { news, year: next, fired: verdict.fired, teamId: myId };
+}
+
+// ---------- 드라이버 모드 (선수 키우기, 5단계) ----------
+// 규칙 숫자는 world.json의 driverMode에 있다.
+// 세이브 (버전 7, mode가 'driver'일 때만)
+//   save.playerDriver = { id, name, nationality, age, stats: { 능력치 5개 }, potential: { 같은 5개, 숨김 },
+//     xp, trainingPoints, trust, reputation, contract: { teamId, salary, years, startYear, untilYear, goal: { type, target, text } }, records: [] }
+//   내 드라이버는 save.drivers에도 다른 드라이버와 같은 모양으로 들어가서 레이스·순위 계산을 그대로 쓴다 (id는 PLAYER_DRIVER_ID).
+//   이름·국적·나이·능력치는 두 곳이 늘 같아야 한다 (바꿀 때는 syncPlayerDriver).
+
+export const PLAYER_DRIVER_ID = 'player';
+/** 이 나이부터 은퇴한다 (PRD: 38세 이후 은퇴) */
+export const RETIRE_AGE = 38;
+export const GOAL_TYPES = ['podiums', 'pointsFinishes', 'beatTeammate'];
+
+/** 드라이버 만들기 규칙 { age, total, min, max } */
+export function creationRules(world) {
+  return world.driverMode.create;
+}
+
+/** 처음 능력치 (모두 최솟값) */
+export function startingStats(world) {
+  const r = creationRules(world);
+  return Object.fromEntries(DRIVER_STATS.map((k) => [k, r.min]));
+}
+
+/** 능력치 합계와 남은 포인트 */
+export function statPoints(world, stats) {
+  const r = creationRules(world);
+  const sum = DRIVER_STATS.reduce((s, k) => s + (stats[k] || 0), 0);
+  return { sum, left: r.total - sum };
+}
+
+/**
+ * 능력치 하나를 바꾼다 (최소·최대와 남은 포인트 안에서). 새 능력치 객체를 돌려준다
+ */
+export function setCreationStat(world, stats, stat, value) {
+  const r = creationRules(world);
+  if (!DRIVER_STATS.includes(stat)) return stats;
+  const others = statPoints(world, stats).sum - stats[stat];
+  const v = Math.max(r.min, Math.min(r.max, Math.round(Number(value) || 0), r.total - others));
+  return { ...stats, [stat]: v };
+}
+
+/** 남은 포인트를 고르게 나눈다 (최대를 넘지 않게) */
+export function spreadCreationStats(world, stats) {
+  const r = creationRules(world);
+  const out = { ...stats };
+  let left = statPoints(world, out).left;
+  while (left > 0) {
+    const open = DRIVER_STATS.filter((k) => out[k] < r.max).sort((a, b) => out[a] - out[b]);
+    if (!open.length) break;
+    out[open[0]] += 1;
+    left -= 1;
+  }
+  return out;
+}
+
+/** 만들 수 있는지: 이름, 국적, 포인트를 모두 나눴는지. 문제 글 목록(쉬운 말)을 돌려준다 (없으면 빈 목록) */
+export function creationProblems(world, input) {
+  const r = creationRules(world);
+  const out = [];
+  if (!cleanName(input.name)) out.push(`이름을 1~${NAME_MAX}글자로 적어 주세요`);
+  if (!world.driverMode.nationalities.includes(input.nationality)) out.push('국적을 골라 주세요');
+  const { left } = statPoints(world, input.stats);
+  if (!DRIVER_STATS.every((k) => Number.isInteger(input.stats[k]) && input.stats[k] >= r.min && input.stats[k] <= r.max)) out.push('능력치가 범위를 벗어났어요');
+  else if (left > 0) out.push(`포인트가 ${left}점 남았어요. 모두 나눠 주세요`);
+  else if (left < 0) out.push('포인트를 너무 많이 썼어요');
+  return out;
+}
+
+/** 숨은 재능 (시드로 정함): 능력치마다 더 오를 수 있는 여유 */
+export function rollTalent(world, seed) {
+  const p = world.driverMode.potential;
+  const rng = createRng(`talent:${seed}`);
+  const base = rng.range(p.headroomMin, p.headroomMax);
+  return Object.fromEntries(DRIVER_STATS.map((k) => [k, Math.max(1, Math.round(base + rng.range(-p.statSpread, p.statSpread)))]));
+}
+
+/** 잠재력(능력치마다 한도) = 지금 능력치 + 재능 여유 (100까지) */
+export function potentialOf(stats, talent) {
+  return Object.fromEntries(DRIVER_STATS.map((k) => [k, Math.min(100, stats[k] + talent[k])]));
+}
+
+/** 잠재력 별 1~5개 (평균 잠재력으로 대략) */
+export function potentialStars(world, potential) {
+  const avg = DRIVER_STATS.reduce((s, k) => s + potential[k], 0) / DRIVER_STATS.length;
+  return 1 + world.driverMode.potential.stars.filter((x) => avg >= x).length;
+}
+
+/** 만들기 화면 미리보기 별: 포인트를 모두 나눴을 때 기준 (나누는 중에 별이 바뀌지 않게) */
+export function previewStars(world, talent) {
+  const r = creationRules(world);
+  const avg = r.total / DRIVER_STATS.length;
+  return potentialStars(world, potentialOf(Object.fromEntries(DRIVER_STATS.map((k) => [k, avg])), talent));
+}
+
+/**
+ * 새 드라이버 (18세). input: { name, nationality, stats }, seed: 숨은 잠재력용 시드.
+ * 돌려주는 값: playerDriver (계약 전이라 contract는 null). 입력이 잘못되면 오류
+ */
+export function createDriver(world, input, seed) {
+  const problems = creationProblems(world, input);
+  if (problems.length) throw new Error(problems[0]);
+  const stats = Object.fromEntries(DRIVER_STATS.map((k) => [k, input.stats[k]]));
+  const start = world.driverMode.start;
+  return {
+    id: PLAYER_DRIVER_ID,
+    name: cleanName(input.name),
+    nationality: input.nationality,
+    age: creationRules(world).age,
+    stats,
+    potential: potentialOf(stats, rollTalent(world, seed)),
+    xp: 0,
+    trainingPoints: 0,
+    trust: start.trust,
+    reputation: start.reputation,
+    contract: null,
+    records: [],
+  };
+}
+
+/** 팀에서 나갈 자리: 두 드라이버 중 종합 능력치가 낮은 쪽. 남는 쪽이 팀메이트 */
+function seatOf(world, team, drivers) {
+  const ds = team.driverIds.map((id) => drivers.find((d) => d.id === id)).filter(Boolean);
+  const sorted = [...ds].sort((a, b) => driverRating(a) - driverRating(b) || a.id.localeCompare(b.id));
+  return { out: sorted[0], mate: sorted[sorted.length - 1] };
+}
+
+/** 팀 예상 순위에 맞는 드라이버 시즌 목표 */
+function goalFor(world, rank) {
+  const g = world.driverMode.offers.goals.find((x) => rank <= x.maxRank);
+  return { type: g.type, target: g.target, text: g.text };
+}
+
+/**
+ * 팀 제안 3곳. 평판이 낮으면 예상 순위가 낮은 팀(minRank 아래)일수록 잘 온다.
+ * world: 세이브에 맞춘 세계(새 게임이면 world.json 그대로), driver: playerDriver, seed: 시드, cars: 차량 수치(없으면 기본)
+ * 돌려주는 값: [{ teamId, rank, salary, years, goal, replaces, teammate: { id, name, rating, stats } }] (예상 순위 좋은 순)
+ */
+export function generateOffers(world, driver, seed, cars = null) {
+  const cfg = world.driverMode.offers;
+  const carMap = cars || Object.fromEntries(world.cars.map((c) => [c.id, c]));
+  const ranks = expectedRanks(world, carMap);
+  const rng = createRng(`offers:${seed}`);
+  // 평판 25점마다 한 계단 위 팀까지 제안이 온다
+  const minRank = Math.max(1, cfg.minRank - Math.floor((driver.reputation || 0) / 25));
+  let pool = world.teams.filter((t) => ranks.get(t.id) >= minRank);
+  const picked = [];
+  while (picked.length < cfg.count && pool.length) {
+    // 순위가 낮은 팀일수록 무게가 크다 (신인을 잘 뽑는다)
+    const weights = pool.map((t) => ranks.get(t.id) - minRank + 1);
+    let x = rng.range(0, weights.reduce((s, v) => s + v, 0));
+    let i = 0;
+    while (i < pool.length - 1 && x >= weights[i]) { x -= weights[i]; i += 1; }
+    picked.push(pool[i]);
+    pool = pool.filter((t) => t !== pool[i]);
+  }
+  const value = marketValue(world, driver.stats);
+  return picked
+    .map((t) => {
+      const rank = ranks.get(t.id);
+      const { out, mate } = seatOf(world, t, world.drivers);
+      return {
+        teamId: t.id,
+        rank,
+        salary: round1(Math.max(world.career.rookies.salary, value * rng.range(cfg.salaryNoiseMin, cfg.salaryNoiseMax))),
+        years: rng.int(1, world.career.maxContractYears),
+        goal: goalFor(world, rank),
+        replaces: out.id,
+        teammate: { id: mate.id, name: mate.name, rating: driverRating(mate), stats: Object.fromEntries(DRIVER_STATS.map((k) => [k, mate[k]])) },
+      };
+    })
+    .sort((a, b) => a.rank - b.rank);
+}
+
+/** 내 드라이버를 save.drivers 목록 모양으로 */
+function playerTuple(pd) {
+  return packDriver({
+    id: pd.id,
+    name: pd.name,
+    nationality: pd.nationality,
+    age: pd.age,
+    ...pd.stats,
+    salary: pd.contract ? pd.contract.salary : 0,
+    contractEnd: pd.contract ? pd.contract.untilYear : 0,
+    trait: 'balanced',
+  });
+}
+
+/** playerDriver의 이름·국적·나이·능력치·계약을 save.drivers에 옮긴다 */
+export function syncPlayerDriver(save) {
+  const pd = save.playerDriver;
+  const i = save.drivers.findIndex((d) => d[0] === pd.id);
+  const tuple = playerTuple(pd);
+  if (i >= 0) save.drivers[i] = tuple;
+  else save.drivers.push(tuple);
+}
+
+/**
+ * 첫 계약: 감독 모드와 같은 모양의 새 세이브(save)에 내 드라이버를 넣는다.
+ * 내 드라이버가 제안한 팀의 한 자리(offer.replaces)를 차지하고, 원래 그 드라이버는 예비(무소속)가 된다.
+ * save.mode를 'driver'로, save.playerTeamId를 그 팀으로 바꾼다. 돌려주는 값: save
+ */
+export function signFirstContract(world, save, driver, offer) {
+  const team = save.teams[offer.teamId];
+  if (!team) throw new Error('없는 팀이에요');
+  const seat = team.driverIds.indexOf(offer.replaces);
+  if (seat < 0) throw new Error('제안한 팀의 자리가 바뀌었어요');
+  if (save.drivers.length >= MAX_DRIVERS) throw new Error('드라이버가 너무 많아요');
+  const pd = JSON.parse(JSON.stringify(driver));
+  pd.contract = {
+    teamId: offer.teamId,
+    salary: offer.salary,
+    years: offer.years,
+    startYear: save.seasonYear,
+    untilYear: save.seasonYear + offer.years - 1,
+    goal: { ...offer.goal },
+  };
+  save.mode = 'driver';
+  save.playerDriver = pd;
+  save.playerTeamId = offer.teamId;
+  syncPlayerDriver(save);
+  team.driverIds[seat] = pd.id;
+  return save;
+}
+
+/** 세이브의 내 드라이버가 올바른지 (드라이버 모드). 문제가 있으면 쉬운 말 오류 */
+export function checkPlayerDriver(world, save) {
+  const BAD = '세이브의 내 드라이버 정보가 망가졌어요';
+  const pd = save.playerDriver;
+  const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
+  if (!pd || typeof pd !== 'object' || pd.id !== PLAYER_DRIVER_ID || cleanName(pd.name) !== pd.name || typeof pd.nationality !== 'string' || !pd.nationality) throw new Error(BAD);
+  if (!Number.isInteger(pd.age) || pd.age < 15 || pd.age > 60) throw new Error(BAD);
+  if (!pd.stats || !pd.potential || !DRIVER_STATS.every((k) => num(pd.stats[k], 0, 100) && num(pd.potential[k], 0, 100))) throw new Error(BAD);
+  if (!num(pd.xp, 0, Infinity) || !Number.isInteger(pd.trainingPoints) || pd.trainingPoints < 0 || !num(pd.trust, 0, 100) || !num(pd.reputation, 0, 100) || !Array.isArray(pd.records)) throw new Error(BAD);
+  const c = pd.contract;
+  if (!c || !world.teams.some((t) => t.id === c.teamId) || !num(c.salary, 0, 1000) || !Number.isInteger(c.years) || c.years < 1 ||
+    !Number.isInteger(c.startYear) || !Number.isInteger(c.untilYear) || !c.goal || !GOAL_TYPES.includes(c.goal.type) || typeof c.goal.text !== 'string') {
+    throw new Error('세이브의 내 드라이버 계약 정보가 망가졌어요');
+  }
+  if (save.playerTeamId !== c.teamId || !save.teams[c.teamId].driverIds.includes(pd.id)) throw new Error('세이브의 내 드라이버 팀 정보가 맞지 않아요');
+  const tuple = save.drivers.find((d) => d[0] === pd.id);
+  if (!tuple || JSON.stringify(tuple) !== JSON.stringify(playerTuple(pd))) throw new Error(BAD);
+}
+
+/** 내 드라이버 화면용: { driver, team 정보는 화면에서, teammate, stars } */
+export function playerDriverView(world, save) {
+  const pd = save.playerDriver;
+  const live = worldForSave(world, save);
+  const team = live.teams.find((t) => t.id === pd.contract.teamId);
+  const mateId = team.driverIds.find((id) => id !== pd.id);
+  const mate = live.drivers.find((d) => d.id === mateId) || null;
+  return { driver: pd, team, teammate: mate, stars: potentialStars(world, pd.potential), rating: driverRating(pd.stats) };
+}
+
+// ---- 아직 틀 (다음 단계에서 채운다) ----
+
+/** 레이스 결과를 내 드라이버에 반영 (포인트, 경험치, 팀 신뢰도, 평판). 돌려주는 값: 바뀐 양 { xp, trust, reputation }. 아직 틀 */
+export function applyRaceResult(world, save, result) {
+  return { xp: 0, trust: 0, reputation: 0 };
+}
+
+/** 훈련 포인트 1점을 능력치 하나에 쓴다 (올릴수록 비용 증가, 잠재력 한도까지). 아직 틀: 늘 false */
+export function spendTrainingPoint(world, driver, stat) {
+  return false;
+}
+
+/** 시즌 끝 평가 (시즌 목표, 나이 변화, 계약 만료 시 제안). 아직 틀 */
+export function endSeasonReview(world, save) {
+  return { goalMet: null, offers: [] };
+}
+
+/** 은퇴할 때인지 (38세부터). 다음 단계에서 성적·평판도 함께 본다 */
+export function shouldRetire(driver) {
+  return !!driver && driver.age >= RETIRE_AGE;
 }
