@@ -36,6 +36,11 @@ function textInput(value, label) {
   input.value = value;
   input.maxLength = NAME_MAX;
   input.setAttribute('aria-label', label);
+  // 아이패드 자동 수정·첫 글자 대문자·맞춤법 밑줄이 이름을 바꾸지 않게
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('autocorrect', 'off');
+  input.setAttribute('autocapitalize', 'off');
+  input.spellcheck = false;
   return input;
 }
 
