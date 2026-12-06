@@ -36,6 +36,7 @@ import {
   pickAiStrategy,
   usesTwoDryCompounds,
   planDryFinish,
+  planFromTyre,
 } from './strategy.js';
 
 /**
@@ -628,6 +629,7 @@ export function stepLap(world, race) {
  * - tyre: 타이어 상태 경고 { level: 'worn'(느려지기 시작) | 'over'(너무 닳음), wear }. 한 타이어에 단계마다 한 번
  * - gap: 앞차·뒤차 간격 { ahead: { driverId, gap } | null, behind: 같은 모양 | null, position }. 첫 랩과 3랩마다
  * - finish: 체커기 { position, status }
+ * - replan: 피트 요청으로 들어온 뒤 다시 세운 전략 { tyre 끼운 타이어, stops: [{ lap, tyre }] } (5단계-9)
  * 모든 메시지에 lap이 붙는다. 화면은 race.radio를 보여주기만 한다
  */
 function teamRadioLap(world, race) {
@@ -647,6 +649,11 @@ function teamRadioLap(world, race) {
     if (!race.radioSaid.out) say({ type: 'out', reason: car.retireReason });
     race.radioSaid.out = true;
     return;
+  }
+  // 피트 요청으로 전략을 다시 세웠으면 알린다 (5단계-9)
+  if (race.replan && race.replan.lap === lap) {
+    say({ type: 'replan', tyre: race.replan.tyre, stops: race.replan.stops });
+    race.replan = null;
   }
   const next = car.pendingPit ? { lap: lap + 1, tyre: car.pendingPit.tyre || car.tyreWish || (car.plan[0] && car.plan[0].tyre) } : car.plan[0];
   if (next && next.lap === lap + 1 && lap + 1 < race.totalLaps) {
@@ -761,15 +768,30 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
 
   if (car.pendingPit && car.pendingPit.request) {
     // 드라이버 모드 피트 요청: 다음 계획 피트 하나를 대신하고, 타이어는 팀이 노면에 맞춰 고른다
-    const asked = car.pendingPit.tyre;
+    const asked = car.pendingPit.tyre || car.tyreWish;
     car.pendingPit = null;
     car.tyreWish = null;
     const next = car.plan.shift();
-    const wish = legalWish(race, car, asked);
     const want = conditionTyre(world, cond.wetness);
-    if (wish) return fitTyre(world, race, circuit, car, lapNo, want, wish);
-    if (next) return fitTyre(world, race, circuit, car, lapNo, want, next.tyre);
-    return emergencyTyre(world, race, circuit, car, lapNo, want);
+    const wasDry = tyreKind(world, car.tyre) === 'dry';
+    const used = race.weather.wetRace ? null : car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
+    const tm = tyreManagementFactor(world, driverTm(world, car));
+    // 희망 타이어: 남은 전략을 다시 세워 규정(2종류)을 채울 수 있으면 그대로 받아 준다
+    const wish = legalWish(race, car, asked) || (asked && want === 'dry' && planFromTyre(world, circuit, lapNo, asked, used, tm) ? asked : null);
+    let tyre;
+    if (wish) tyre = fitTyre(world, race, circuit, car, lapNo, want, wish);
+    else if (next) tyre = fitTyre(world, race, circuit, car, lapNo, want, next.tyre);
+    else tyre = emergencyTyre(world, race, circuit, car, lapNo, want);
+    // 마른 노면에서 마른 타이어로 바꿨으면 남은 전략을 새 타이어에 맞게 다시 세운다 (5단계-9)
+    // (젖은 노면이거나 마른 타이어로 돌아가는 경우는 switchForConditions가 이미 계획을 정했다)
+    if (tyre && wasDry && want === 'dry' && tyreKind(world, tyre) === 'dry') {
+      const plan = planFromTyre(world, circuit, lapNo, tyre, used, tm);
+      if (plan) {
+        car.plan = plan;
+        race.replan = { lap: lapNo, tyre, stops: plan.map((s) => ({ ...s })) };
+      }
+    }
+    return tyre;
   }
 
   if (car.pendingPit) {
@@ -1060,7 +1082,7 @@ export function tyreRuleStatus(race, driverId) {
   if (race.weather && race.weather.wetRace) return { met: true, planned: true, waived: true };
   const used = car.compoundsUsed;
   const asStrategy = (extra) => ({ startTyre: used[0], stops: [...used.slice(1), ...extra].map((t) => ({ tyre: t })) });
-  const upcoming = [...(car.pendingPit ? [car.pendingPit.tyre] : []), ...car.plan.slice(car.pendingPit ? 1 : 0).map((s) => s.tyre)];
+  const upcoming = [...(car.pendingPit && car.pendingPit.tyre ? [car.pendingPit.tyre] : []), ...car.plan.slice(car.pendingPit ? 1 : 0).map((s) => s.tyre)];
   return {
     met: usesTwoDryCompounds(asStrategy([])),
     planned: usesTwoDryCompounds(asStrategy(upcoming)),
@@ -1111,7 +1133,8 @@ export function raceAlerts(world, race, driverIds) {
   for (const id of driverIds) {
     const car = findCar(race, id);
     if (!car || car.status !== 'running') continue;
-    const tyre = car.pendingPit ? car.pendingPit.tyre : car.tyre;
+    // 드라이버 모드 피트 요청은 타이어를 팀이 정해서 tyre가 null일 수 있다 → 지금 타이어로 본다
+    const tyre = (car.pendingPit && car.pendingPit.tyre) || car.tyre;
     if (tyreKind(world, tyre) === want) continue;
     const loss = tyrePace(world, tyre, wetness) - tyrePace(world, want === 'dry' ? 'soft' : want, wetness);
     if (loss >= 1) alerts.push({ type: 'wrongTyre', driverId: id, want, loss: Math.round(loss * 10) / 10 });
@@ -1241,6 +1264,19 @@ export function tyreAdvice(world, race, driverIds) {
  *        / 'worn' 닳았지만 계획대로 / 'ok' 그대로 가도 됨 / 'late' 남은 랩이 적음
  *   gain: 타이어를 바꾸면 아끼는 시간(초, 예보 기준, 노면에 안 맞을 때만)
  */
+/**
+ * 드라이버 모드 자동 멈춤 (5단계-8): sinceLap 뒤에 세이프티카가 나왔고, 내 차가 달리는 중이며, 아직 피트 요청을 할 수 있으면
+ * { lap, reasons: [세이프티카 사건], driverMode: true }, 아니면 null. (피트는 팀이 정하므로 추천 없이 멈추기만 한다)
+ */
+export function driverPauseReason(race, sinceLap) {
+  if (race.finished) return null;
+  const car = controlledCar(race);
+  if (!car || car.status !== 'running') return null;
+  if (race.lap + 1 >= race.totalLaps) return null;
+  const reasons = race.events.filter((e) => e.lap > sinceLap && e.lap <= race.lap && DECISION_EVENTS.includes(e.type));
+  return reasons.length ? { lap: race.lap, reasons, driverMode: true } : null;
+}
+
 export function raceDecision(world, race, driverIds, sinceLap, prevAdvice = null) {
   if (race.finished) return null;
   const reasons = race.events.filter((e) => e.lap > sinceLap && e.lap <= race.lap && DECISION_EVENTS.includes(e.type));

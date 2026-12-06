@@ -212,3 +212,54 @@ export function planDryFinish(world, circuit, fromLap, wearFactor = 1) {
   }
   return { startTyre: best.startTyre, stops: best.stops };
 }
+
+/** planFromTyre가 피하는 한 구간 예상 마모 (%). AI 비상 피트(88%)보다 낮게 */
+const REPLAN_WEAR_LIMIT = 80;
+
+/**
+ * 레이스 도중 피트인하면서 끼운 타이어로 남은 랩을 달릴 계획 (드라이버 모드 피트 요청이 받아들여졌을 때, 5단계-9).
+ * 노 스톱, 1스톱, 2스톱 중 예상 손해가 가장 적은 것. usedDry: 이번 피트까지 쓴 마른 타이어 목록
+ * (서로 다른 마른 타이어 2종류 규정을 아직 못 채웠으면 남은 계획에서 채운다. null이면 규정 없음 = 비 온 레이스).
+ * fromLap: 피트인한 랩. 돌려주는 값: [{ lap, tyre }] (lap은 레이스 랩 번호). 남은 랩이 모자라 규정을 채울 수 없으면 null
+ */
+export function planFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1) {
+  const n = circuit.laps - fromLap;
+  if (n <= 0) return usedDry && new Set([...usedDry, tyre].filter((c) => DRY_COMPOUNDS.includes(c))).size < 2 ? null : [];
+  const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
+  const tables = {};
+  for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, n, wearFactor);
+  const legal = (...more) => !usedDry || new Set([...usedDry, tyre, ...more].filter((c) => DRY_COMPOUNDS.includes(c))).size >= 2;
+  // 레이스에서는 공격 페이스·더티에어로 계획보다 빨리 닳는다. 한 구간 예상 마모가 이 값을 넘지 않는 계획을 먼저 찾는다
+  // (넘으면 팀이 비상 피트를 한 번 더 하게 된다). 그런 계획이 없으면 넘더라도 가장 나은 계획
+  const fits = (c, laps) => world.tyres.compounds[c].wearPerLap * wearFactor * laps <= REPLAN_WEAR_LIMIT;
+  const minStint = 3;
+  const search = (strict) => {
+    const ok = (c, laps) => !strict || fits(c, laps);
+    let best = legal() && ok(tyre, n) ? { cost: tables[tyre][n], stops: [] } : null;
+    const better = (cost) => !best || cost < best.cost;
+    for (const b of DRY_COMPOUNDS) {
+      if (!legal(b)) continue;
+      for (let p = minStint; p <= n - minStint; p++) {
+        if (!ok(tyre, p) || !ok(b, n - p)) continue;
+        const cost = tables[tyre][p] + tables[b][n - p] + pitCost;
+        if (better(cost)) best = { cost, stops: [{ lap: fromLap + p, tyre: b }] };
+      }
+    }
+    for (const b of DRY_COMPOUNDS) {
+      for (const c of DRY_COMPOUNDS) {
+        if (!legal(b, c)) continue;
+        for (let p1 = minStint; p1 <= n - 2 * minStint; p1++) {
+          if (!ok(tyre, p1)) continue;
+          for (let p2 = p1 + minStint; p2 <= n - minStint; p2++) {
+            if (!ok(b, p2 - p1) || !ok(c, n - p2)) continue;
+            const cost = tables[tyre][p1] + tables[b][p2 - p1] + tables[c][n - p2] + 2 * pitCost;
+            if (better(cost)) best = { cost, stops: [{ lap: fromLap + p1, tyre: b }, { lap: fromLap + p2, tyre: c }] };
+          }
+        }
+      }
+    }
+    return best;
+  };
+  const best = search(true) || search(false);
+  return best ? best.stops : null;
+}
