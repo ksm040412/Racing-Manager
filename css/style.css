@@ -1078,3 +1078,22 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
   font-size: 16px;
 }
 .color-input { width: 52px; height: 44px; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+
+/* 기상 레이더 (레이스 화면) */
+.radar-panel { margin-bottom: 12px; }
+.radar-strip { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+.radar-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 0; border-radius: 6px; border: 1px solid var(--line);
+  border-bottom: 4px solid var(--kind); background: rgba(255,255,255,0.03); min-width: 0;
+}
+.radar-cell.radar-rain { background: rgba(61, 139, 255, 0.14); }
+.radar-cell.radar-fuzzy { border-style: dashed; border-bottom-style: solid; opacity: 0.8; }
+.radar-lap { font-size: 0.7rem; color: var(--text-dim); }
+.radar-icon { font-size: 1rem; line-height: 1.2; }
+.radar-kind { font-size: 0.68rem; font-weight: 700; color: var(--kind); white-space: nowrap; }
+.radar-notes { margin: 8px 0 0; padding-left: 0; list-style: none; font-size: 0.9rem; display: grid; gap: 4px; }
+.radar-hint { margin-top: 6px; font-size: 0.78rem; }
+.radar-mini { margin: 8px 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.radar-mini .radar-strip { max-width: 560px; }
+.radar-mini .radar-notes { font-size: 0.82rem; margin-top: 6px; }

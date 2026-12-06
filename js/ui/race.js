@@ -1,4 +1,5 @@
 // 레이스 진행 화면: 한 랩씩 진행, 일시정지·배속·건너뛰기, 날씨·세이프티카 표시, 알림, 2D 진행 막대, 순위표, 사건 기록, 내 드라이버 조작.
+// 기상 레이더 칸: 앞으로 10랩 비·노면 예보 (멀수록 조금 틀릴 수 있음).
 // 세이프티카·비·노면 변화 때는 자동으로 멈추고 아래쪽 판단 칸에서 피트인 여부를 고르게 한다 (설정으로 끌 수 있음).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
@@ -20,6 +21,8 @@ import {
   raceAlerts,
   raceDecision,
   callDecisionPit,
+  tyreAdvice,
+  weatherRadar,
 } from '../sim/race.js';
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
@@ -116,6 +119,8 @@ export function renderRace(ctx) {
 
   const cards = team.drivers.map((driver) => driverControl(ctx, live, driver, onCommand));
   const controlPanel = box('race-side');
+  const radar = radarPanel(world);
+  controlPanel.appendChild(radar.node);
   cards.forEach((c) => controlPanel.appendChild(c.node));
 
   const logList = el('ol', 'event-log');
@@ -219,6 +224,12 @@ export function renderRace(ctx) {
     parts.push(box('decision-head',
       el('strong', 'decision-title', decisionTitle(world, dp)),
       el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 피트인할지 고른 뒤 ▶ 계속을 누르세요. (지금 고르면 다음 랩 끝(랩 ${dp.lap + 1})에 들어가요)`)));
+    // 판단할 때 볼 수 있게 작은 기상 레이더 (비가 올 때만)
+    if (race.weather.wetRace || race.weather.rainByLap.some((r) => r > 0)) {
+      const mini = radarPanel(world, true);
+      mini.refresh(race);
+      parts.push(mini.node);
+    }
     for (const d of dp.drivers) {
       const car = race.cars.find((c) => c.driverId === d.driverId);
       if (!car || car.status !== 'running') continue;
@@ -262,6 +273,7 @@ export function renderRace(ctx) {
     refreshControls();
     refreshAlerts();
     track.refresh(race);
+    radar.refresh(race);
     refreshTable();
     refreshLog();
     cards.forEach((c) => c.refresh());
@@ -289,12 +301,14 @@ export function renderRace(ctx) {
     timer = setTimeout(tick, delay === undefined ? SPEEDS[live.speed] : delay);
   }
   let checkedLap = race.lap; // 판단이 필요한 사건을 이 랩 뒤부터 찾는다
+  let lastAdvice = null; // 지난 랩 타이어 추천 (예보가 바뀌어 추천이 바뀌면 알린다)
   function tick() {
     timer = null;
     if (!stillHere() || live.paused || race.finished) return;
     stepLap(world, race);
-    const dp = autoPauseOn() ? raceDecision(world, race, myIds, checkedLap) : null;
+    const dp = autoPauseOn() ? raceDecision(world, race, myIds, checkedLap, lastAdvice) : null;
     checkedLap = race.lap;
+    lastAdvice = tyreAdvice(world, race, myIds);
     if (dp) {
       live.paused = true;
       live.decision = dp;
@@ -320,6 +334,8 @@ function decisionTitle(world, dp) {
       else if (e.rainNext === e.rainNow) sky = '🌧 비가 계속 와서 노면이 젖고 있어요';
       else sky = '🌦 비가 약해지고 있어요';
       texts.push(`📻 팀 무전: ${sky}. 다음 랩부터 ${TYRE_KIND_NAME[e.kind]}가 맞을 거예요`);
+    } else if (e.type === 'radarChange') {
+      texts.push(`📡 기상 레이더: 예보가 바뀌었어요. 지금 타이어로 버티면 손해가 커요`);
     }
   }
   return [...new Set(texts)].join(' · ');
@@ -328,7 +344,15 @@ function decisionTitle(world, dp) {
 /** 판단 칸 추천 문구 */
 function adviceText(world, d) {
   const name = world.tyres.compounds[d.suggest].name;
-  if (d.why === 'wrongTyre') return `추천: 피트인 → ${name} (지금 타이어는 곧 노면에 안 맞아요)`;
+  if (d.why === 'wrongTyre') {
+    if (d.gain < 5 && world.tyres.compounds[d.tyre].dry) return `추천: 피트인 → ${name} (시간은 비슷하지만, 젖은 노면에서 마른 타이어로 버티면 사고 위험이 커요)`;
+    return `추천: 피트인 → ${name} (지금 타이어는 곧 노면에 안 맞아요. 바꾸면 약 ${d.gain}초 이득 예상)`;
+  }
+  if (d.why === 'shortChange') {
+    const when = d.within ? `랩 ${d.back - d.within}~${d.back + d.within}쯤` : `랩 ${d.back}`;
+    return `추천: 그대로 (레이더 예보: ${when} 다시 지금 타이어가 맞는 노면이 돼요. 두 번 들어가는 것보다 버티는 게 나아요)`;
+  }
+  if (d.why === 'notWorth') return '추천: 그대로 (바꿔도 아낄 시간이 피트에서 잃는 시간보다 적어요)';
   if (d.why === 'scPlanned') return `추천: 피트인 → ${name} (곧 들어올 계획이었어요. 지금 들어가면 싸요)`;
   if (d.why === 'scWorn') return `추천: 피트인 → ${name} (타이어가 많이 닳았어요)`;
   if (d.why === 'late') return '추천: 그대로 (남은 랩이 적어요)';
@@ -655,5 +679,71 @@ function driverControl(ctx, live, driver, onCommand) {
     else ruleText.textContent = !done && !rule.met && !rule.planned ? '⚠ 아직 두 번째 종류의 타이어를 안 썼어요. 이대로 끝나면 실격이에요.' : '';
   }
 
+  return { node, refresh };
+}
+
+const RAIN_ICON = ['☀', '🌦', '🌧'];
+const KIND_SHORT = { dry: '마름', intermediate: '인터', wet: '웨트' };
+const KIND_COLOR = { dry: '#f2f2f2', intermediate: '#3ddc84', wet: '#3d8bff' };
+const STRIP_LAPS = 10;
+
+/** 기상 레이더 칸: 앞으로 10랩 칸 + 예보 글 몇 줄 */
+function radarPanel(world, mini = false) {
+  const strip = box('radar-strip');
+  const notes = el('ul', 'radar-notes');
+  const node = mini
+    ? box('radar-mini', strip, notes)
+    : box('panel radar-panel',
+      el('h2', 'panel-title', '📡 기상 레이더'),
+      strip,
+      notes,
+      el('p', 'hint radar-hint', '점선 칸은 아직 멀어서 예보가 1~2랩 틀릴 수 있어요. 가까워질수록 정확해져요.'));
+
+  function when(race, lap, within) {
+    const d = lap - race.lap;
+    if (within > 0) return `약 ${Math.max(1, d - within)}~${d + within}랩 뒤 (랩 ${Math.max(race.lap + 1, lap - within)}~${lap + within})`;
+    return d <= 1 ? `다음 랩 (랩 ${lap})` : `${d}랩 뒤 (랩 ${lap})`;
+  }
+
+  function refresh(race) {
+    if (race.finished) {
+      node.style.display = 'none';
+      return;
+    }
+    node.style.display = '';
+    const fc = weatherRadar(world, race);
+    setChildren(strip, ...fc.laps.slice(0, STRIP_LAPS).map((l) => {
+      const cell = box(`radar-cell${l.within > 0 ? ' radar-fuzzy' : ''}${l.rain > 0 ? ' radar-rain' : ''}`,
+        el('span', 'radar-lap', String(l.lap)),
+        el('span', 'radar-icon', RAIN_ICON[l.rain] || '☀'),
+        el('span', 'radar-kind', KIND_SHORT[l.kind]));
+      cell.style.setProperty('--kind', KIND_COLOR[l.kind]);
+      return cell;
+    }));
+    const lines = [];
+    if (race.lap === 0 && race.weather.wetness > 0) {
+      lines.push(`🏁 젖은 출발: 출발 타이어는 ${TYRE_KIND_NAME[fc.laps.length ? fc.laps[0].kind : 'intermediate']}를 추천해요`);
+    }
+    for (const c of fc.rainChanges.slice(0, 3)) {
+      let text;
+      if (c.from === 0) text = c.to === 2 ? '🌧 강한 비 시작' : '🌦 비 시작';
+      else if (c.to === 0) text = '☀ 비 그침';
+      else if (c.to > c.from) text = '🌧 비가 강해짐';
+      else text = '🌦 비가 약해짐';
+      lines.push(`${text}: ${when(race, c.lap, c.within)}`);
+    }
+    const trackLines = fc.trackChanges.slice(0, 3).map((t) => `🛞 ${TYRE_KIND_NAME[t.kind]}가 맞는 노면: ${when(race, t.lap, t.within)}`);
+    // 작은 레이더(판단 칸)에서는 타이어 소식을 먼저
+    if (mini) lines.unshift(...trackLines);
+    else lines.push(...trackLines);
+    if (!fc.rainChanges.length && !fc.trackChanges.length) {
+      const n = fc.laps.length;
+      const kind = n ? fc.laps[0].kind : 'dry';
+      lines.push(race.weather.rain === 0 && kind === 'dry'
+        ? `앞으로 ${n}랩 동안 비 소식 없음`
+        : `앞으로 ${n}랩 동안 ${TYRE_KIND_NAME[kind]}가 맞는 노면이 이어질 것 같아요`);
+    }
+    setChildren(notes, ...(mini ? lines.slice(0, 3) : lines).map((t) => el('li', null, t)));
+  }
   return { node, refresh };
 }
