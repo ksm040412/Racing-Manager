@@ -55,11 +55,38 @@ export function confirmDialog({ title, message, confirmLabel = '확인', cancelL
     const dialog = el('div', 'dialog');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
+    const before = document.activeElement; // 닫은 뒤 원래 누르던 버튼으로 돌아간다
     const close = (answer) => {
+      document.removeEventListener('keydown', onKey, true);
       overlay.remove();
+      if (before && typeof before.focus === 'function' && document.body.contains(before)) before.focus();
       resolve(answer);
     };
-    if (title) dialog.appendChild(el('h2', 'dialog-title', title));
+    // 키보드: Esc는 취소, 탭 키는 창 안의 버튼만 돈다
+    const onKey = (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault();
+        close(false);
+      } else if (e.key === 'Tab') {
+        const items = dialog.querySelectorAll('button');
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    if (title) {
+      const h = el('h2', 'dialog-title', title);
+      h.id = `dialog-title-${Date.now()}`;
+      dialog.setAttribute('aria-labelledby', h.id);
+      dialog.appendChild(h);
+    }
     if (message) dialog.appendChild(el('p', 'dialog-message', message));
     const actions = box(
       'dialog-actions',

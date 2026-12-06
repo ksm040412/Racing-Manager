@@ -57,6 +57,7 @@ export function renderRace(ctx) {
 
   // 알림 (세이프티카, 비, 타이어가 노면에 안 맞음)
   const alertBox = box('race-alerts');
+  alertBox.setAttribute('aria-live', 'polite');
   root.appendChild(alertBox);
 
   const pauseBtn = button('', () => {
@@ -135,6 +136,7 @@ export function renderRace(ctx) {
 
   // ---------- 화면 갱신 ----------
   let shownEvents = -1;
+  let shownAlerts = null;
 
   function refreshControls() {
     const done = race.finished;
@@ -208,7 +210,12 @@ export function renderRace(ctx) {
 
   function refreshAlerts() {
     const list = raceAlerts(world, race, myIds);
-    setChildren(alertBox, ...list.map((a) => alertItem(world, names, a)));
+    const items = list.map((a) => alertItem(world, names, a));
+    // 같은 알림을 랩마다 다시 읽지 않게, 글이 바뀔 때만 바꾼다
+    const text = items.map((n) => n.textContent).join('|');
+    if (text === shownAlerts) return;
+    shownAlerts = text;
+    setChildren(alertBox, ...items);
   }
 
   /** 판단 칸: 왜 멈췄는지, 내 드라이버마다 추천과 피트인/그대로 버튼, 계속 버튼 */

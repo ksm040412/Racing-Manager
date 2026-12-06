@@ -25,7 +25,7 @@ async function copyText(text, textarea) {
 /** 세이브 코드 보여주기 + 복사 버튼 */
 export function saveCodeExport(save) {
   const code = exportSaveCode(save);
-  const area = el('textarea', 'code-box');
+  const area = codeBox();
   area.readOnly = true;
   area.value = code;
   area.rows = 4;
@@ -51,7 +51,7 @@ export function saveCodeExport(save) {
  * onLoaded(save)는 코드가 올바를 때 불린다 (덮어쓰기 확인은 부르는 쪽에서).
  */
 export function saveCodeImport(world, onLoaded) {
-  const area = el('textarea', 'code-box');
+  const area = codeBox();
   area.rows = 4;
   area.placeholder = 'RM으로 시작하는 세이브 코드를 여기에 붙여넣으세요';
   area.setAttribute('aria-label', '세이브 코드 붙여넣기');
@@ -80,4 +80,14 @@ export function saveCodeImport(world, onLoaded) {
     message,
     box('row', loadBtn),
   );
+}
+
+/** 세이브 코드 칸: 자동 수정·첫 글자 대문자·맞춤법 밑줄이 코드를 바꾸지 않게 */
+function codeBox() {
+  const area = el('textarea', 'code-box');
+  area.setAttribute('autocomplete', 'off');
+  area.setAttribute('autocorrect', 'off');
+  area.setAttribute('autocapitalize', 'off');
+  area.spellcheck = false;
+  return area;
 }

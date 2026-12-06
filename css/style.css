@@ -1,5 +1,6 @@
 /* 기본 색상: 어두운 "피트월 모니터" 느낌 */
 :root {
+  color-scheme: dark;     /* 입력칸·스크롤바·색 고르기 창도 어둡게 */
   --bg: #0e1116;          /* 어두운 배경 */
   --bg-panel: #171c24;    /* 카드·패널 배경 */
   --text: #e6e9ef;        /* 기본 글자색 */
@@ -1097,3 +1098,29 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .radar-mini { margin: 8px 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .radar-mini .radar-strip { max-width: 560px; }
 .radar-mini .radar-notes { font-size: 0.82rem; margin-top: 6px; }
+
+/* ---------- 웹 화면 지침 점검 (2026-12) ---------- */
+/* 판단 칸·확인 창을 끝까지 쓸어도 뒤 화면이 같이 움직이지 않게 */
+.decision-sheet, .overlay { overscroll-behavior: contain; }
+
+/* 키보드로 움직일 때 지금 위치를 잘 보이게 (마우스·터치로 누를 때는 안 보임) */
+:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+
+/* 마우스가 있는 기기(PC)에서만: 버튼 위에 올리면 밝아짐 */
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(:disabled):hover { filter: brightness(1.15); }
+  .btn-ghost:not(:disabled):hover { background: rgba(255, 255, 255, 0.06); }
+  .seg-btn:not(.seg-on):hover, .tab:hover { background-color: rgba(255, 255, 255, 0.06); }
+  .tab:hover { color: var(--text); }
+  .team-card:hover { border-color: var(--team); }
+}
+
+/* 기기에서 "동작 줄이기"를 켜면 깜빡임·미끄러짐을 멈춤 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
