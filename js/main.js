@@ -228,9 +228,9 @@ const ctx = {
     saveSettings(ctx.settings);
   },
 
-  /** 레이스 출발 때 스타트 신호 미니게임을 할지 */
-  setStartGame(on) {
-    ctx.settings.startGame = !!on;
+  /** 미니게임 켜기·끄기 (key: state.js MINI_GAMES 중 하나) */
+  setMiniGame(key, on) {
+    ctx.settings[key] = !!on;
     saveSettings(ctx.settings);
   },
 
