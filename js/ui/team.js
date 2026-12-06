@@ -1,6 +1,6 @@
 // 팀 탭: 예산(돈 흐름), 차량 4개 부문 수치와 리그 순위, 개발 투자, 스태프와 시설, 드라이버 연봉.
 // 계산은 js/sim/economy.js 함수를 불러서 한다.
-import { el, box, button, confirmDialog } from './dom.js';
+import { el, box, button, confirmDialog, setChildren } from './dom.js';
 import { teamView, teamById, formatMoney } from './format.js';
 import { teamTag } from './widgets.js';
 import {
@@ -31,16 +31,46 @@ export function renderTeam(ctx) {
   const root = box('screen team-screen');
   root.style.setProperty('--team', team.color);
 
+  // 돈은 어느 탭에서나 보이게 위쪽에 (개발·스태프 모두 돈이 든다)
   const hero = box('hero',
     el('p', 'hero-label', '내 팀'),
     el('h1', 'hero-title', team.name),
-    el('p', 'hero-sub', `${save.seasonYear} 시즌 · ${save.round}/${world.circuits.length}라운드 끝`));
+    el('p', 'hero-sub', `${save.seasonYear} 시즌 · ${save.round}/${world.circuits.length}라운드 끝`),
+    box('hero-money',
+      el('span', 'hero-money-value', formatMoney(team.budget)),
+      el('span', 'hero-money-label', `지금 가진 돈 · 개발·스태프에 쓸 수 있는 돈 ${formatMoney(spendable(world, save, team.id))}`)));
   root.appendChild(hero);
 
-  root.appendChild(box('team-grid', moneyPanel(ctx, team), carPanel(ctx, team)));
-  root.appendChild(devSection(ctx, team));
-  root.appendChild(staffSection(ctx, team));
-  root.appendChild(driversPanel(ctx, team));
+  // 작은 탭: 한 번에 한 가지만 (화면이 너무 길지 않게)
+  const options = [
+    ['car', '차량 개발', () => [carPanel(ctx, team), devSection(ctx, team)]],
+    ['staff', '스태프·시설', () => [staffSection(ctx, team)]],
+    ['drivers', '드라이버', () => [driversPanel(ctx, team)]],
+    ['money', '예산', () => [moneyPanel(ctx, team)]],
+  ];
+  const tabs = box('seg sub-tabs team-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const body = el('div');
+  const btns = {};
+  const show = (id) => {
+    ctx.teamTab = id;
+    for (const [key] of options) {
+      btns[key].className = `seg-btn${key === id ? ' seg-on' : ''}`;
+      btns[key].setAttribute('aria-selected', key === id ? 'true' : 'false');
+    }
+    setChildren(body, ...options.find(([key]) => key === id)[2]());
+  };
+  for (const [id, label] of options) {
+    const b = el('button', 'seg-btn', label);
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => show(id));
+    btns[id] = b;
+    tabs.appendChild(b);
+  }
+  root.appendChild(tabs);
+  root.appendChild(body);
+  show(options.some(([id]) => id === ctx.teamTab) ? ctx.teamTab : 'car');
   return root;
 }
 

@@ -72,13 +72,19 @@ export function renderRace(ctx) {
     refreshDecision();
     if (!live.paused) schedule(0);
   }, 'primary');
-  // 이슈 때 자동 멈춤 켜기/끄기 (설정에 저장)
-  const autoBtn = button('', () => {
+  // 이슈 때 자동 멈춤 켜기/끄기 (설정에 저장). 켜짐/꺼짐이 한눈에 보이게 스위치 모양
+  const autoBtn = el('button', 'btn btn-ghost auto-pause-btn switch-btn');
+  autoBtn.type = 'button';
+  autoBtn.setAttribute('role', 'switch');
+  const autoState = el('span', 'switch-state');
+  autoBtn.appendChild(box('switch-track', el('span', 'switch-knob')));
+  autoBtn.appendChild(el('span', null, '자동 멈춤'));
+  autoBtn.appendChild(autoState);
+  autoBtn.addEventListener('click', () => {
     ctx.setAutoPause(!autoPauseOn());
     refreshControls();
     refreshDecision();
-  }, 'ghost');
-  autoBtn.classList.add('auto-pause-btn');
+  });
   const autoPauseOn = () => !ctx.settings || ctx.settings.autoPause !== false;
   const speedBtns = {};
   const speedSeg = box('seg');
@@ -122,19 +128,45 @@ export function renderRace(ctx) {
   table.appendChild(tableBody);
   // 서킷 맵 (맵 데이터가 없는 서킷이면 예전 막대)
   const track = circuit.map ? trackMap(world, circuit, myIds, race) : trackBar(world, myIds);
-  const standingsPanel = box('panel race-standings', el('h2', 'panel-title', '순위'), track.node, box('table-wrap', table));
+  const mapPanel = box('panel race-map', track.node);
+  const standingsPanel = box('panel race-standings', el('h2', 'panel-title', '순위'), box('table-wrap', table));
 
+  // 내 드라이버 조작: 한 번에 한 명씩 (탭으로 바꿈). 탭에도 순위·타이어를 짧게 보여 준다
   const cards = team.drivers.map((driver) => driverControl(ctx, live, driver, onCommand));
-  const controlPanel = box('race-side');
+  if (!live.driverTab || !myIds.includes(live.driverTab)) live.driverTab = myIds[0];
+  const tabBtns = team.drivers.map((driver) => {
+    const b = el('button', 'seg-btn driver-tab');
+    b.type = 'button';
+    b.appendChild(el('span', 'driver-tab-name', driver.name));
+    b.appendChild(el('span', 'driver-tab-sub'));
+    b.addEventListener('click', () => { live.driverTab = driver.id; refreshTabs(); });
+    return b;
+  });
+  const tabSeg = box('seg driver-tabs', ...tabBtns);
+  tabSeg.setAttribute('role', 'group');
+  tabSeg.setAttribute('aria-label', '조작할 드라이버');
+  const controlPanel = box('race-drivers', cards.length > 1 ? tabSeg : null, ...cards.map((c) => c.node));
   const radar = radarPanel(world);
-  controlPanel.appendChild(radar.node);
-  cards.forEach((c) => controlPanel.appendChild(c.node));
 
+  // 사건 기록: 기본은 중요한 것만 (다른 팀끼리 추월은 숨김)
+  if (!live.logFilter) live.logFilter = 'key';
   const logList = el('ol', 'event-log');
-  const logPanel = box('panel', el('h2', 'panel-title', '사건 기록'), logList);
-  controlPanel.appendChild(logPanel);
+  const filterBtns = {};
+  const filterSeg = box('seg log-filter');
+  for (const [id, label] of LOG_FILTERS) {
+    const b = el('button', 'seg-btn', label);
+    b.type = 'button';
+    b.addEventListener('click', () => { live.logFilter = id; shownEvents = -1; refreshLog(); });
+    filterBtns[id] = b;
+    filterSeg.appendChild(b);
+  }
+  const logPanel = box('panel race-log', box('log-head', el('h2', 'panel-title', '사건 기록'), filterSeg), logList);
 
-  root.appendChild(box('race-layout', standingsPanel, controlPanel));
+  // 세로 화면: 맵 → 조작 → 순위 → 레이더 → 사건 기록 (한 줄로, CSS order)
+  // 가로 화면: 왼쪽(맵·순위) / 오른쪽(조작·레이더·사건 기록)
+  root.appendChild(box('race-layout',
+    box('race-col race-col-main', mapPanel, standingsPanel),
+    box('race-col race-col-side', controlPanel, radar.node, logPanel)));
 
   // 판단 칸 (자동 멈춤 때 화면 아래쪽에 고정)
   const decisionBox = box('decision-sheet');
@@ -161,8 +193,8 @@ export function renderRace(ctx) {
       return;
     }
     pauseBtn.textContent = live.paused ? (race.lap === 0 ? '▶ 출발' : '▶ 계속') : '❚❚ 일시정지';
-    autoBtn.textContent = autoPauseOn() ? '자동 멈춤 켬' : '자동 멈춤 끔';
-    autoBtn.setAttribute('aria-pressed', autoPauseOn() ? 'true' : 'false');
+    autoState.textContent = autoPauseOn() ? '켜짐' : '꺼짐';
+    autoBtn.setAttribute('aria-checked', autoPauseOn() ? 'true' : 'false');
     autoBtn.classList.toggle('auto-on', autoPauseOn());
     for (const id of Object.keys(speedBtns)) {
       speedBtns[id].className = `seg-btn${live.speed === id ? ' seg-on' : ''}`;
@@ -201,12 +233,31 @@ export function renderRace(ctx) {
     setChildren(tableBody, frag);
   }
 
+  function refreshTabs() {
+    cards.forEach((c, i) => {
+      const on = team.drivers[i].id === live.driverTab;
+      c.node.style.display = on || cards.length === 1 ? '' : 'none';
+      if (!tabBtns[i]) return;
+      tabBtns[i].className = `seg-btn driver-tab${on ? ' seg-on' : ''}`;
+      tabBtns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      const car = race.cars.find((x) => x.driverId === team.drivers[i].id);
+      const sub = tabBtns[i].lastChild;
+      if (car.status === 'dnf') sub.textContent = '리타이어';
+      else if (car.status === 'dsq') sub.textContent = '실격';
+      else sub.textContent = `${car.position}위 · ${world.tyres.compounds[car.tyre].shortName || world.tyres.compounds[car.tyre].name} ${Math.round(car.wear)}%${car.pendingPit ? ' · IN' : ''}`;
+    });
+  }
+
   function refreshLog() {
+    for (const [id] of LOG_FILTERS) {
+      filterBtns[id].className = `seg-btn${live.logFilter === id ? ' seg-on' : ''}`;
+      filterBtns[id].setAttribute('aria-pressed', live.logFilter === id ? 'true' : 'false');
+    }
     if (race.events.length === shownEvents) return;
     shownEvents = race.events.length;
-    const list = race.events.slice(-LOG_LIMIT).reverse();
+    const list = race.events.filter((e) => logShows(e, live.logFilter, myIds)).slice(-LOG_LIMIT).reverse();
     if (!list.length) {
-      setChildren(logList, el('li', 'event-empty', '아직 사건이 없어요.'));
+      setChildren(logList, el('li', 'event-empty', race.events.length ? '고른 종류의 사건이 아직 없어요.' : '아직 사건이 없어요.'));
       return;
     }
     const frag = document.createDocumentFragment();
@@ -290,6 +341,7 @@ export function renderRace(ctx) {
     refreshTable();
     refreshLog();
     cards.forEach((c) => c.refresh());
+    refreshTabs();
   }
 
   function afterLap() {
@@ -302,6 +354,7 @@ export function renderRace(ctx) {
     refreshAlerts();
     refreshTable();
     cards.forEach((c) => c.refresh());
+    refreshTabs();
   }
 
   // ---------- 진행 타이머 ----------
@@ -374,6 +427,16 @@ function adviceText(world, d) {
 }
 
 // 모두에게 중요한 사건 (사건 기록에서 눈에 띄게)
+// 사건 기록 거르기: 중요한 것(날씨·세이프티카·DRS·리타이어·실격 + 내 팀 사건) / 내 팀 / 전체
+const LOG_FILTERS = [['key', '중요'], ['mine', '내 팀'], ['all', '전체']];
+const KEY_EVENTS = ['safetyCar', 'safetyCarIn', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
+function logShows(e, filter, myIds) {
+  if (filter === 'all') return true;
+  const mine = myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
+  if (filter === 'mine') return mine;
+  return mine || KEY_EVENTS.includes(e.type);
+}
+
 const ALERT_EVENTS = ['safetyCar', 'safetyCarIn', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange'];
 
 /** 알림 한 줄 (raceAlerts 결과 하나) */
@@ -538,7 +601,7 @@ function driverControl(ctx, live, driver, onCommand) {
   // 출발 타이어 (출발 전에만)
   const startBox = box('start-tyre');
   startBox.appendChild(el('p', 'field-label', '출발 타이어 (출발 전에만 바꿀 수 있어요)'));
-  const startSeg = box('seg seg-wrap');
+  const startSeg = box('seg pit-seg');
   const startBtns = {};
   for (const id of compounds) {
     const b = el('button', 'seg-btn');
@@ -588,34 +651,52 @@ function driverControl(ctx, live, driver, onCommand) {
     followBtns[id] = b;
     followSeg.appendChild(b);
   }
-  node.appendChild(followSeg);
-  const followHint = el('p', 'hint');
+  // 짧은 상태 한 줄 + "?"를 누르면 자세한 설명
+  const followLine = el('span', 'rc-line');
+  const helpBtn = el('button', 'help-btn', '?');
+  helpBtn.type = 'button';
+  helpBtn.setAttribute('aria-label', '더티에어·DRS 자세한 설명');
+  helpBtn.setAttribute('aria-expanded', 'false');
+  const followHint = el('p', 'hint rc-detail');
+  followHint.style.display = 'none';
+  helpBtn.addEventListener('click', () => {
+    const open = followHint.style.display === 'none';
+    followHint.style.display = open ? '' : 'none';
+    helpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  node.appendChild(box('follow-row', followSeg, helpBtn));
+  node.appendChild(followLine);
   node.appendChild(followHint);
 
   // 이번 랩 피트인
   node.appendChild(el('p', 'field-label', '이번 랩 끝에 피트인'));
-  const pitSeg = box('seg seg-wrap');
+  const pitSeg = box('seg pit-seg');
   const pitBtns = {};
   for (const id of compounds) {
     const tyre = world.tyres.compounds[id];
     const b = el('button', 'seg-btn');
     b.type = 'button';
     b.style.setProperty('--tyre', tyre.color);
+    b.setAttribute('aria-label', `${tyre.name}로 피트인`);
     b.appendChild(tyreTag(world, id));
     b.appendChild(el('span', 'seg-text', tyreLabel(id)));
     b.addEventListener('click', () => { callPit(race, driver.id, id); onCommand(); });
     pitBtns[id] = b;
     pitSeg.appendChild(b);
   }
+  node.appendChild(pitSeg);
   const cancelBtn = button('취소', () => { cancelPit(race, driver.id); onCommand(); }, 'ghost');
-  node.appendChild(box('pit-row', pitSeg, cancelBtn));
+  cancelBtn.classList.add('pit-cancel');
   const pitText = el('p', 'hint');
-  node.appendChild(pitText);
+  node.appendChild(box('pit-note', pitText, cancelBtn));
 
-  // 남은 피트 계획
-  node.appendChild(el('p', 'field-label', '남은 피트 계획'));
+  // 남은 피트 계획: 평소에는 접어 두고 요약만 (누르면 펼쳐서 고친다)
+  const planDetails = el('details', 'plan-details');
+  const planSummary = el('summary', 'plan-summary');
+  planDetails.appendChild(planSummary);
   const planBox = el('div', 'plan-box');
-  node.appendChild(planBox);
+  planDetails.appendChild(planBox);
+  node.appendChild(planDetails);
   const ruleText = el('p', 'warning-text small');
   node.appendChild(ruleText);
   let planKey = '';
@@ -718,7 +799,17 @@ function driverControl(ctx, live, driver, onCommand) {
     const gapText = rcs.gapAhead === null ? '' : `앞차와 ${rcs.gapAhead.toFixed(1)}초 · `;
     const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
     const drsText = rcs.drs.on ? `DRS: 앞차 ${rcs.window}초 안이면 열려 랩당 ${rcs.drsGain.toFixed(1)}초 빨라지고 추월이 쉬워져요` : `DRS: ${drsWhy[rcs.drs.reason] || '닫혀 있어요'}`;
-    const drsNow = rcs.last && rcs.last.drs ? 'DRS 열림 🟢 · ' : '';
+    const drsNow = rcs.last && rcs.last.drs ? 'DRS 열림 · ' : '';
+    let line = '';
+    if (done) line = '';
+    else if (race.lap === 0) line = 'DRS는 3랩부터 · 2랩부터 앞차 1초 안이면 더티에어';
+    else if (rcs.gapAhead === null) line = `선두 · 깨끗한 공기`;
+    else if (rcs.followMode === 'back') line = `앞차 ${rcs.gapAhead.toFixed(1)}초 · 거리 두는 중 (추월·DRS 없음)`;
+    else if (rcs.near) line = `앞차 ${rcs.gapAhead.toFixed(1)}초 · ${rcs.last && rcs.last.drs ? 'DRS 열림' : rcs.drs.on ? 'DRS 가능' : 'DRS 닫힘'} · 더티에어 ${net >= 0.05 ? `랩당 −${net.toFixed(1)}초` : net <= -0.05 ? `슬립스트림 +${(-net).toFixed(1)}초` : '손익 비슷'}`;
+    else line = `앞차 ${rcs.gapAhead.toFixed(1)}초 · 깨끗한 공기${rcs.drs.on ? '' : ' · DRS 닫힘'}`;
+    followLine.textContent = line;
+    followLine.className = `rc-line${rcs.near && rcs.last && rcs.last.drs ? ' rc-drs' : ''}`;
+    helpBtn.style.display = done ? 'none' : '';
     if (done) followHint.textContent = '';
     else if (race.lap === 0) followHint.textContent = `2랩부터 앞차와 ${rcs.window}초 안이면 더티에어(손해)와 슬립스트림(이득)을 받아요. 이 서킷은 ${netText}. 첫 랩은 거리 두기도 없어요. DRS는 3랩부터 열려요.`;
     else if (rcs.gapAhead === null) followHint.textContent = `맨 앞이라 깨끗한 공기로 달려요. ${drsText}`;
@@ -732,13 +823,17 @@ function driverControl(ctx, live, driver, onCommand) {
       pitBtns[id].className = `seg-btn${on ? ' seg-on' : ''}`;
       pitBtns[id].disabled = done || lastLap;
     }
-    cancelBtn.disabled = !car.pendingPit || done;
+    cancelBtn.style.display = car.pendingPit && !done ? '' : 'none';
     if (out) pitText.textContent = '리타이어해서 더 이상 지시할 수 없어요.';
     else if (done) pitText.textContent = '레이스가 끝났어요.';
     else if (lastLap) pitText.textContent = '마지막 랩에는 피트인할 수 없어요.';
-    else if (car.pendingPit) pitText.textContent = `${race.lap + 1}랩 끝에 ${world.tyres.compounds[car.pendingPit.tyre].name}로 갈아 끼워요. (다음 계획 피트 하나를 대신해요)`;
-    else pitText.textContent = '누르면 이번 랩 끝에 들어와요. 다음 계획 피트 하나를 대신해요.';
+    else if (car.pendingPit) pitText.textContent = `${race.lap + 1}랩 끝에 ${world.tyres.compounds[car.pendingPit.tyre].name}로 갈아 끼워요.`;
+    else pitText.textContent = '누르면 이번 랩 끝에 들어와요 (다음 계획 피트 대신).';
 
+    const nameOf = (id) => world.tyres.compounds[id].name;
+    planSummary.textContent = car.plan.length
+      ? `남은 피트 계획 · ${car.plan.map((x) => `${x.lap}랩 ${nameOf(x.tyre)}`).join(', ')}`
+      : '남은 피트 계획 · 없음';
     drawPlan();
     const rule = tyreRuleStatus(race, driver.id);
     ruleText.className = rule.waived ? 'ok-text small' : 'warning-text small';
