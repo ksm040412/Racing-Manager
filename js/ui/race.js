@@ -1,4 +1,5 @@
 // 레이스 진행 화면: 한 랩씩 진행, 일시정지·배속·건너뛰기, 날씨·세이프티카 표시, 알림, 서킷 맵(없으면 2D 진행 막대), 순위표, 사건 기록, 내 드라이버 조작.
+// 내 드라이버 조작: 페이스, 앞차 따라가기(붙어서 공격/거리 두기), 추월 모드(배터리 자동/아끼기), 피트.
 // 기상 레이더 칸: 앞으로 10랩 비·노면 예보 (멀수록 조금 틀릴 수 있음).
 // 세이프티카·비·노면 변화 때는 자동으로 멈추고 아래쪽 판단 칸에서 피트인 여부를 고르게 한다 (설정으로 끌 수 있음).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
@@ -12,6 +13,9 @@ import {
   callPit,
   cancelPit,
   setPaceMode,
+  setFollowMode,
+  setBoostMode,
+  racecraftStatus,
   setPlan,
   tyreRuleStatus,
   suggestExtraStop,
@@ -32,6 +36,8 @@ import { trackMap } from './track-map.js';
 const SPEEDS = { normal: 900, fast: 250 };
 const LOG_LIMIT = 40;
 const PACE_ORDER = ['attack', 'normal', 'save'];
+const FOLLOW_ORDER = [['attack', '붙어서 공격'], ['back', '거리 두기']];
+const BOOST_ORDER = [['auto', '자동으로 쓰기'], ['save', '아껴 두기']];
 
 export function renderRace(ctx) {
   const { world, save } = ctx;
@@ -455,7 +461,19 @@ function eventItem(world, names, myIds, e) {
   let text = '';
   if (e.type === 'overtake') {
     kind = '추월';
-    text = `${names.get(e.driverId)} → ${names.get(e.otherId)} 앞으로`;
+    text = `${names.get(e.driverId)} → ${names.get(e.otherId)} 앞으로${e.boost ? ' (추월 모드)' : ''}`;
+  } else if (e.type === 'start') {
+    kind = '스타트';
+    const diff = e.from - e.to;
+    text = `${names.get(e.driverId)} ${e.from}위 → ${e.to}위${diff > 0 ? ` (${diff}계단 상승)` : diff < 0 ? ` (${-diff}계단 하락)` : ''}`;
+  } else if (e.type === 'badStart') {
+    kind = '스타트';
+    text = `${names.get(e.driverId)} 출발 때 바퀴가 헛돌았어요 (${e.loss.toFixed(1)}초 손해)`;
+  } else if (e.type === 'mistake') {
+    kind = '실수';
+    text = e.reason === 'lateBrake'
+      ? `${names.get(e.driverId)} ${names.get(e.otherId)}를 추월하려다 브레이크를 늦게 밟아 코너를 지나쳤어요 (${e.loss.toFixed(1)}초 손해)`
+      : `${names.get(e.driverId)} 브레이크가 잠겨 코너를 지나쳤어요 (${e.loss.toFixed(1)}초 손해)`;
   } else if (e.type === 'pit') {
     kind = '피트';
     text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.underSC ? ', 세이프티카 중' : ''})`;
@@ -555,6 +573,40 @@ function driverControl(ctx, live, driver, onCommand) {
   node.appendChild(paceSeg);
   const paceHint = el('p', 'hint');
   node.appendChild(paceHint);
+
+  // 앞차 따라가기 (더티에어)
+  node.appendChild(el('p', 'field-label', '앞차 따라가기'));
+  const followSeg = box('seg');
+  const followBtns = {};
+  for (const [id, label] of FOLLOW_ORDER) {
+    const b = el('button', 'seg-btn', label);
+    b.type = 'button';
+    b.addEventListener('click', () => { setFollowMode(race, driver.id, id); onCommand(); });
+    followBtns[id] = b;
+    followSeg.appendChild(b);
+  }
+  node.appendChild(followSeg);
+  const followHint = el('p', 'hint');
+  node.appendChild(followHint);
+
+  // 추월 모드 (배터리)
+  node.appendChild(el('p', 'field-label', '추월 모드 (배터리)'));
+  const boostSeg = box('seg');
+  const boostBtns = {};
+  for (const [id, label] of BOOST_ORDER) {
+    const b = el('button', 'seg-btn', label);
+    b.type = 'button';
+    b.addEventListener('click', () => { setBoostMode(race, driver.id, id); onCommand(); });
+    boostBtns[id] = b;
+    boostSeg.appendChild(b);
+  }
+  node.appendChild(boostSeg);
+  const energyBar = el('span', 'bar energy-bar');
+  const energyFill = el('span', 'bar-fill');
+  energyBar.appendChild(energyFill);
+  node.appendChild(energyBar);
+  const boostHint = el('p', 'hint');
+  node.appendChild(boostHint);
 
   // 이번 랩 피트인
   node.appendChild(el('p', 'field-label', '이번 랩 끝에 피트인'));
@@ -666,7 +718,38 @@ function driverControl(ctx, live, driver, onCommand) {
       paceBtns[id].disabled = done;
     }
     const pace = mode.pace < 0 ? `랩당 약 ${Math.abs(mode.pace)}초 빠름` : mode.pace > 0 ? `랩당 약 ${mode.pace}초 느림` : '기본 속도';
-    paceHint.textContent = `${mode.name}: ${pace} · 타이어 마모 ${mode.wear}배`;
+    const startNote = race.lap === 0 && !race.finished
+      ? (car.paceMode === 'attack' ? ' · 출발이 빠르지만 바퀴가 헛돌거나 사고 날 위험이 커요' : car.paceMode === 'save' ? ' · 출발이 조금 느리지만 안전해요' : '')
+      : '';
+    paceHint.textContent = `${mode.name}: ${pace} · 타이어 마모 ${mode.wear}배${startNote}`;
+
+    const rcs = racecraftStatus(world, race, driver.id);
+    for (const [id] of FOLLOW_ORDER) {
+      followBtns[id].className = `seg-btn${rcs.followMode === id ? ' seg-on' : ''}`;
+      followBtns[id].setAttribute('aria-pressed', rcs.followMode === id ? 'true' : 'false');
+      followBtns[id].disabled = done;
+    }
+    for (const [id] of BOOST_ORDER) {
+      boostBtns[id].className = `seg-btn${rcs.boostMode === id ? ' seg-on' : ''}`;
+      boostBtns[id].setAttribute('aria-pressed', rcs.boostMode === id ? 'true' : 'false');
+      boostBtns[id].disabled = done;
+    }
+    const net = rcs.dirty - rcs.slip;
+    const netText = net >= 0.05 ? `합쳐서 랩당 약 ${net.toFixed(1)}초 손해` : net <= -0.05 ? `합쳐서 랩당 약 ${(-net).toFixed(1)}초 이득` : '합쳐서 비슷해요';
+    const gapText = rcs.gapAhead === null ? '' : `앞차와 ${rcs.gapAhead.toFixed(1)}초 · `;
+    if (done) followHint.textContent = '';
+    else if (race.lap === 0) followHint.textContent = `2랩부터 앞차와 ${rcs.window}초 안이면 더티에어(손해)와 슬립스트림(이득)을 받아요. 이 서킷은 ${netText}. 첫 랩은 거리 두기도 없어요.`;
+    else if (rcs.gapAhead === null) followHint.textContent = '맨 앞이라 깨끗한 공기로 달려요.';
+    else if (rcs.followMode === 'back') followHint.textContent = `${gapText}앞차와 거리를 둬서 더티에어 손해·추가 마모가 없어요. 대신 추월하지 않아요.`;
+    else if (rcs.near) followHint.textContent = `${gapText}더티에어 랩당 ${rcs.dirty.toFixed(1)}초 손해·타이어 더 닳음, 슬립스트림 ${rcs.slip.toFixed(1)}초 이득 → ${netText}`;
+    else followHint.textContent = `${gapText}깨끗한 공기. ${rcs.window}초 안으로 붙으면 ${netText} (이 서킷 기준)`;
+
+    energyFill.style.width = `${Math.round((rcs.energy / rcs.energyMax) * 100)}%`;
+    energyFill.style.background = rcs.boostReady ? 'var(--accent)' : 'var(--text-dim)';
+    const used = rcs.last && rcs.last.boost ? '지난 랩에 썼어요. ' : '';
+    if (done) boostHint.textContent = '';
+    else if (rcs.boostMode === 'save') boostHint.textContent = `배터리 ${rcs.energy}% · 아껴 두는 중이에요. 중요한 순간에 "자동으로 쓰기"로 바꾸세요.`;
+    else boostHint.textContent = `배터리 ${rcs.energy}% · ${used}앞차 ${rcs.window}초 안이면 ${rcs.energyCost}%를 써서 랩당 ${rcs.boostPace}초 빨라지고 추월이 쉬워져요${rcs.boostReady ? '' : ' (지금은 부족해요)'}`;
 
     const lastLap = race.lap + 1 >= race.totalLaps;
     for (const id of compounds) {

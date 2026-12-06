@@ -90,6 +90,16 @@ export function validateWorld(world) {
   for (const key of ['driverSecondsPerPoint', 'setupSd', 'formSd', 'lapNoiseBase', 'lapNoisePerPoint', 'fuelStartPenalty', 'pitServiceMin', 'pitServiceMax']) {
     if (!isNum(world.balance?.[key]) || world.balance[key] < 0) err(`balance.${key}: 0 이상의 숫자가 필요해요`);
   }
+  const rc = world.balance?.racecraft;
+  if (!rc) err('balance.racecraft: 더티에어·추월 모드·스타트·실수 수치가 필요해요');
+  else {
+    for (const key of ['window', 'dirtyAirLoss', 'dirtyAirWear', 'slipGain', 'slipPassBonus', 'energyMax', 'energyStart', 'energyCost', 'energyRecharge', 'boostPace', 'boostPassBonus', 'backOffGap', 'startBase', 'startSd', 'startPerPoint', 'badStartChance', 'badStartWetFactor', 'badStartLossMin', 'badStartLossMax', 'firstLapPassFactor', 'mistakeBase', 'mistakeWetFactor', 'mistakePressureFactor', 'mistakeLossMin', 'mistakeLossMax', 'lateBrakeLossMin', 'lateBrakeLossMax']) {
+      if (!isNum(rc[key]) || rc[key] < 0) err(`balance.racecraft.${key}: 0 이상의 숫자가 필요해요`);
+    }
+    for (const key of ['startModePace', 'badStartModeFactor', 'mistakeModeFactor', 'lateBrakeBonus', 'lateBrakeFail']) {
+      if (!['attack', 'normal', 'save'].every((m) => isNum(rc[key]?.[m]))) err(`balance.racecraft.${key}: attack, normal, save 숫자가 필요해요`);
+    }
+  }
   for (const mode of ['attack', 'normal', 'save']) {
     const m = world.balance?.paceModes?.[mode];
     if (!m || !isNum(m.pace) || !isNum(m.wear) || m.wear <= 0) err(`balance.paceModes.${mode}: pace, wear 숫자가 필요해요`);
