@@ -78,7 +78,9 @@ export function runQualifyingSession(world, q, orders = {}) {
     const order = normalizeOrder(world, orders[driverId] || suggestQualiOrder(world, q, driverId));
     const push = cfg.pushModes[order.push];
     const base =
-      circuit.baseLapTime + basePenalty(world, circuit, carStatsOf(world, q.cars, entry.carId), driver) + (form[driverId] ?? 0) + soft.pace + push.pace;
+      circuit.baseLapTime + basePenalty(world, circuit, carStatsOf(world, q.cars, entry.carId), driver) + (form[driverId] ?? 0) + soft.pace + push.pace +
+      // 차량 세팅 미니게임 결과 (내 드라이버만, 있으면)
+      (q.setupDelta && q.playerDriverIds.includes(driverId) ? q.setupDelta : 0);
     const sd = lapNoiseSd(world, driver) * 1.2;
     const chance = mistakeChance(world, order.push, driver);
     const runs = [];

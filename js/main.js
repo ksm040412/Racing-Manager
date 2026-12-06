@@ -104,6 +104,7 @@ const ctx = {
       playerDriverIds: team.drivers.map((d) => d.id),
       cars: save.cars,
       pitCrew: pitCrewOf(world, save),
+      setupDelta: (wk.setup && wk.setup.delta) || 0,
     });
     ctx.race = { state, round: wk.round, speed: 'normal', paused: true, saved: false, mission: wk.mission || null };
     ctx.go('race');

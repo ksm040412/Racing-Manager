@@ -100,6 +100,13 @@ export function validateWorld(world) {
   for (const c of world.circuits || []) {
     if (!Array.isArray(c.map) || c.map.length < 6) err(`circuits.${c.id}.map: 점이 6개 이상 필요해요`);
   }
+  const su = world.balance?.setup;
+  if (!su) err('balance.setup: 차량 세팅 미니게임 수치가 필요해요');
+  else {
+    for (const k of ['min', 'max', 'practiceRuns', 'smallUpTo']) if (!Number.isInteger(su[k]) || su[k] < 1) err(`balance.setup.${k}: 1 이상 정수가 필요해요`);
+    if (su.max - su.min < 4) err('balance.setup: max − min이 4 이상이어야 해요');
+    if (!Array.isArray(su.lapDelta) || !su.lapDelta.length || !su.lapDelta.every(isNum)) err('balance.setup.lapDelta: 숫자 목록이 필요해요');
+  }
   const pg = world.balance?.pitGame;
   if (!pg) err('balance.pitGame: 피트스톱 미니게임 수치가 필요해요');
   else {

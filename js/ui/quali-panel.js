@@ -13,6 +13,7 @@ import {
   setLapGame,
 } from '../sim/qualifying.js';
 import { qualiLapGame } from './quali-game.js';
+import { lockSetup } from './setup-panel.js';
 
 /** 예선 패널. redraw: 예선이 바뀌었을 때 화면 전체를 다시 그리는 함수 */
 export function qualiPanel(ctx, circuit, team, redraw) {
@@ -62,6 +63,8 @@ export function qualiPanel(ctx, circuit, team, redraw) {
     panel.appendChild(el('p', 'field-label', `${sess.name} 지시`));
     panel.appendChild(orderGrid);
     const run = () => {
+      // 첫 단계를 시작할 때 차량 세팅을 잠그고 효과를 정한다 (세팅 미니게임이 꺼져 있으면 0)
+      if (q.sessionIndex === 0) q.setupDelta = !ctx.settings || ctx.settings.setupGame !== false ? lockSetup(world, wk) : 0;
       const orders = {};
       for (const d of team.drivers) if (sess.entrants.includes(d.id)) orders[d.id] = wk.qualiOrders[d.id];
       runQualifyingSession(world, q, orders);
