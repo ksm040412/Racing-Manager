@@ -33,7 +33,7 @@ import { weatherNow } from '../sim/weather.js';
 import { trackMap } from './track-map.js';
 
 // 한 랩을 보여주는 시간 (밀리초)
-const SPEEDS = { normal: 900, fast: 250 };
+const SPEEDS = { normal: 1400, fast: 250 };
 const LOG_LIMIT = 40;
 const PACE_ORDER = ['attack', 'normal', 'save'];
 const FOLLOW_ORDER = [['attack', '붙어서 공격'], ['back', '거리 두기']];
