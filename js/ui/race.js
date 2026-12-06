@@ -381,7 +381,7 @@ export function renderRace(ctx) {
       el('strong', 'decision-title', decisionTitle(world, dp)),
       el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 세이프티카 때 들어가면 시간을 덜 잃어요. 피트인하고 싶으면 팀에 요청한 뒤 ▶ 계속을 누르세요.`))];
     const plan = car.pendingPit
-      ? `팀 계획: ${lapNo}랩 끝에 피트인`
+      ? `팀 계획: ${lapNo}랩 끝에 피트인 · 남은 전략은 새 타이어에 맞게 다시 짜요`
       : car.plan.length ? `팀 계획: ${car.plan.map((x) => `${x.lap}랩 ${nameOf(x.tyre)}`).join(' → ')}` : '팀 계획: 남은 피트 없음';
     const info = box('decision-info',
       teamTag(teamById(world, car.teamId), names.get(car.driverId)),
@@ -1040,7 +1040,7 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
     fill.style.background = level === 'over' ? 'var(--danger)' : level === 'worn' ? 'var(--warn)' : 'var(--ok)';
     const nameOf = (id) => world.tyres.compounds[id].name;
     if (done) planText.textContent = '';
-    else if (car.pendingPit) planText.textContent = `팀 계획: ${race.lap + 1}랩 끝에 피트인 (요청 수락)`;
+    else if (car.pendingPit) planText.textContent = `팀 계획: ${race.lap + 1}랩 끝에 피트인 (요청 수락) · 들어온 뒤 남은 전략은 새 타이어에 맞게 다시 짜요`;
     else planText.textContent = car.plan.length ? `팀 계획: ${car.plan.map((x) => `${x.lap}랩 ${nameOf(x.tyre)}`).join(' → ')}` : '팀 계획: 남은 피트 없음 (날씨가 바뀌면 팀이 다시 정해요)';
 
     const mode = world.balance.paceModes[car.paceMode];
@@ -1085,6 +1085,10 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
 /** 팀 무전 한 줄 (race.js teamRadioLap 메시지) */
 function radioText(world, names, m) {
   const tyre = (id) => (id && world.tyres.compounds[id] ? world.tyres.compounds[id].name : '새 타이어');
+  if (m.type === 'replan') {
+    const rest = m.stops.length ? m.stops.map((s) => `${s.lap}랩 ${tyre(s.tyre)}`).join(' → ') : `끝까지 ${tyre(m.tyre)}로`;
+    return `"${tyre(m.tyre)}로 바꿨어요. 전략 수정: ${rest}."`;
+  }
   if (m.type === 'pitSoon') return `"다음 랩(${m.pitLap}랩) 끝에 피트인. 새 타이어: ${tyre(m.tyre)}. 박스, 박스!"`;
   if (m.type === 'tyre') return m.level === 'over' ? `"타이어가 너무 닳았어요 (${m.wear}%). 많이 느려져요, 조심해요!"` : `"타이어가 느려지기 시작했어요 (마모 ${m.wear}%)."`;
   if (m.type === 'gap') {
