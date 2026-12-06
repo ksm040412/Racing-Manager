@@ -23,7 +23,15 @@ export function renderDriverHome(ctx) {
       start,
     );
   } else {
-    season.append(el('h2', 'panel-title', '시즌 끝'), el('p', null, `${ctx.save.seasonYear} 시즌 레이스를 모두 마쳤어요. 시즌 종료 평가는 다음 업데이트에서 열려요.`));
+    const end = button('시즌 마무리 보기 →', () => ctx.go('driverSeasonEnd'), 'primary');
+    end.classList.add('drv-next');
+    season.append(el('h2', 'panel-title', '시즌 끝'), el('p', null, `${ctx.save.seasonYear} 시즌 레이스를 모두 마쳤어요. 최종 성적과 다음 시즌 계약을 확인하세요.`), end);
+  }
+  // 테스트 모드: 다음 레이스 자동 진행
+  if (sv.next && ctx.settings && ctx.settings.testMode) {
+    const auto = button('다음 레이스 자동 진행', () => ctx.autoDriverRace(), 'ghost');
+    auto.classList.add('drv-next');
+    season.appendChild(auto);
   }
 
   // 내 드라이버

@@ -141,18 +141,22 @@ export function renderDriverCreate(ctx) {
   return root;
 }
 
-function offerCard(world, offer, picked, onPick) {
-  const team = teamView(world, null, offer.teamId);
+/** 제안 카드 (첫 팀 제안과 시즌 끝 계약 제안에서 같이 쓴다). save: 세이브(시즌 끝이면 개발된 차량·지금 드라이버), 첫 제안이면 null */
+export function offerCard(world, save, offer, picked, onPick) {
+  const team = teamView(world, save, offer.teamId);
   const card = el('button', `team-card offer-card${picked ? ' offer-card-picked' : ''}`);
   card.type = 'button';
   card.style.setProperty('--team', team.color);
   card.setAttribute('aria-pressed', picked ? 'true' : 'false');
   card.append(
-    box('team-card-head', el('span', 'team-card-name', team.name), el('span', `tier-badge tier-${team.tier}`, TIER_LABEL[team.tier])),
+    box('team-card-head', el('span', 'team-card-name', team.name),
+      offer.renew && !offer.lastChance ? el('span', 'offer-tag', '재계약') : null,
+      offer.lastChance ? el('span', 'offer-tag offer-tag-last', '마지막 기회') : null,
+      el('span', `tier-badge tier-${team.tier}`, TIER_LABEL[team.tier])),
     box('team-card-meta',
       box('meta-item', el('span', 'meta-label', '연봉'), el('span', 'meta-value', `${formatMoney(offer.salary)} / 시즌`)),
       box('meta-item', el('span', 'meta-label', '계약'), el('span', 'meta-value', `${offer.years}시즌`)),
-      box('meta-item', el('span', 'meta-label', '팀메이트'), el('span', 'meta-value', `${offer.teammate.name} (${offer.teammate.rating})`)),
+      box('meta-item', el('span', 'meta-label', '팀메이트'), el('span', 'meta-value', offer.teammate ? `${offer.teammate.name} (${offer.teammate.rating})` : '-')),
       box('meta-item', el('span', 'meta-label', '팀 목표'), el('span', 'meta-value', offer.goal.text)),
     ),
     el('span', 'offer-card-more', picked ? '아래에서 자세히 보기 ↓' : '눌러서 자세히 보기'),
@@ -161,39 +165,48 @@ function offerCard(world, offer, picked, onPick) {
   return card;
 }
 
-function offerDetail(ctx, world, offer) {
-  const team = teamView(world, null, offer.teamId);
-  const out = world.drivers.find((d) => d.id === offer.replaces);
+/**
+ * 제안 자세히 + 계약 버튼. opts: { startYear 계약 첫 시즌, sign(offer) 계약, back() 다른 제안 보기, confirmMessage 계약 전에 물을 말(없으면 안 묻는다) }
+ */
+export function offerDetail(ctx, world, save, offer, opts) {
+  const team = teamView(world, save, offer.teamId);
+  const out = offer.replaces ? world.drivers.find((d) => d.id === offer.replaces) : null;
+  const seatText = offer.renew
+    ? '지금 팀에 그대로 남아요.'
+    : out
+      ? `계약하면 ${out.name} 선수 자리에 들어가요 (원래 드라이버는 팀을 떠나요).`
+      : '계약하면 팀의 빈자리에 들어가요.';
   const panel = box('panel offer-detail');
   panel.style.setProperty('--team', team.color);
   const title = el('h2', 'panel-title', `${team.name} 제안 자세히`);
-  panel.append(
+  const parts = [
     title,
     box('team-card-meta',
       box('meta-item', el('span', 'meta-label', '연봉'), el('span', 'meta-value', `${formatMoney(offer.salary)} / 시즌`)),
-      box('meta-item', el('span', 'meta-label', '계약 기간'), el('span', 'meta-value', `${offer.years}시즌 (${world.season.startYear}~${world.season.startYear + offer.years - 1})`)),
+      box('meta-item', el('span', 'meta-label', '계약 기간'), el('span', 'meta-value', `${offer.years}시즌 (${opts.startYear}~${opts.startYear + offer.years - 1})`)),
       box('meta-item', el('span', 'meta-label', '팀 목표'), el('span', 'meta-value', offer.goal.text)),
       box('meta-item', el('span', 'meta-label', '예상 팀 순위'), el('span', 'meta-value', `${offer.rank}위 / ${world.teams.length}팀`)),
     ),
     el('h3', 'mini-title', '차량'),
-    box('team-card-stats', ...CAR_STATS.map(([key, label]) => statBar(label, team.car[key], team.color))),
-    el('h3', 'mini-title', `팀메이트: ${offer.teammate.name} (종합 ${offer.teammate.rating})`),
-    box('team-card-stats', ...DRIVER_STAT_LABELS.map(([key, label]) => statBar(label, offer.teammate.stats[key], team.color))),
-    el('p', 'hint', `계약하면 ${out ? out.name : '드라이버 한 명'}의 자리를 대신하고, ${out ? out.name : '그 드라이버'}는 예비 드라이버가 돼요.`),
-  );
-  const sign = button('이 팀과 계약', async () => {
-    if (ctx.save) {
+    box('team-card-stats', ...CAR_STATS.map(([key, label]) => statBar(label, Math.round(team.car[key] * 10) / 10, team.color))),
+    offer.teammate ? el('h3', 'mini-title', `팀메이트: ${offer.teammate.name} (종합 ${offer.teammate.rating})`) : null,
+    offer.teammate ? box('team-card-stats', ...DRIVER_STAT_LABELS.map(([key, label]) => statBar(label, offer.teammate.stats[key], team.color))) : null,
+    el('p', 'hint', seatText),
+  ];
+  for (const part of parts) if (part) panel.appendChild(part);
+  const sign = button(offer.renew ? '재계약하기' : '이 팀과 계약', async () => {
+    if (opts.confirmMessage) {
       const ok = await confirmDialog({
         title: `${team.name}와 계약할까요?`,
-        message: '지금 저장된 게임은 지워지고 드라이버 모드 새 게임이 시작돼요.',
+        message: opts.confirmMessage,
         confirmLabel: '계약하기',
         danger: true,
       });
       if (!ok) return;
     }
-    ctx.startDriverGame(offer);
+    opts.sign(offer);
   }, 'primary');
-  const back = button('다른 제안 보기', () => { ctx.driverDraft.picked = null; ctx.go('driverOffers'); }, 'ghost');
+  const back = button('다른 제안 보기', opts.back, 'ghost');
   panel.appendChild(box('drv-detail-actions', back, sign));
   return panel;
 }
@@ -207,16 +220,29 @@ export function renderDriverOffers(ctx) {
     el('p', 'hint', `${draft.name.trim()} 선수에게 팀 ${draft.offers.length}곳이 제안했어요. 카드를 눌러 자세히 보고 계약할 팀을 고르세요.`),
   );
   const picked = draft.offers.find((o) => o.teamId === draft.picked) || null;
-  root.appendChild(box('team-grid offer-grid', ...draft.offers.map((o) => offerCard(world, o, o === picked, () => {
-    draft.picked = o.teamId;
-    ctx.go('driverOffers');
+  root.appendChild(offerGrid(ctx, world, null, draft, 'driverOffers'));
+  if (picked) {
+    root.appendChild(offerDetail(ctx, world, null, picked, {
+      startYear: world.season.startYear,
+      sign: (offer) => ctx.startDriverGame(offer),
+      back: () => { draft.picked = null; ctx.go('driverOffers'); },
+      confirmMessage: ctx.save ? '지금 저장된 게임은 지워지고 드라이버 모드 새 게임이 시작돼요.' : null,
+    }));
+  }
+  return root;
+}
+
+/** 제안 카드 목록. holder: { offers, picked } (누르면 picked를 바꾸고 screen을 다시 그린 뒤 자세히 보기로 내려간다) */
+export function offerGrid(ctx, world, save, holder, screen) {
+  const picked = holder.offers.find((o) => o.teamId === holder.picked) || null;
+  return box('team-grid offer-grid', ...holder.offers.map((o) => offerCard(world, save, o, o === picked, () => {
+    holder.picked = o.teamId;
+    ctx.go(screen);
     const detail = document.querySelector('.offer-detail');
     if (detail) {
       detail.scrollIntoView({ block: 'start' });
       const btn = detail.querySelector('.btn-primary');
       if (btn) btn.focus({ preventScroll: true });
     }
-  }))));
-  if (picked) root.appendChild(offerDetail(ctx, world, picked));
-  return root;
+  })));
 }

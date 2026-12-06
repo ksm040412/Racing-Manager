@@ -1,0 +1,212 @@
+// 드라이버 모드 시즌 끝 (5단계-5): 시즌 종료 화면, 계약 제안 화면(첫 팀 제안 카드 재사용), 커리어 요약(은퇴) 화면.
+// 계산(성적, 평판, 제안, 은퇴 권유)은 sim/career.js가 한다. 이 파일은 그리기와 입력만.
+import { el, box, button, confirmDialog, setChildren } from './dom.js';
+import { saveCodeExport } from './save-code.js';
+import { DRIVER_STAT_LABELS, teamById } from './format.js';
+import { teamTag } from './widgets.js';
+import { endSeasonReview, careerSummary } from '../sim/career.js';
+import { goalPanel } from './driver-parts.js';
+import { offerGrid, offerDetail } from './driver-create.js';
+
+const RETIRE_TEXT = {
+  age: '42세가 되어 은퇴할 때가 됐어요. 이번 시즌이 마지막이에요.',
+  decline: '나이가 들면서 능력치가 최고 때보다 많이 떨어졌어요. 은퇴를 생각해 볼 때예요.',
+  noOffers: '다음 시즌 제안한 팀이 하나도 없어요. 은퇴를 생각해 볼 때예요.',
+};
+
+const WHY_LABEL = { age: '나이(42세)', decline: '능력치 하락', noOffers: '제안 없음', choice: '스스로 결정' };
+
+const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
+
+function meta(label, value, cls = '') {
+  return box('meta-item', el('span', 'meta-label', label), el('span', `meta-value ${cls}`.trim(), value));
+}
+
+/** 시즌 종료 화면: 순위, 팀 성적, 시즌 목표, 능력치·평판 변화, 다음 시즌(계약·은퇴) 선택 */
+export function renderDriverSeasonEnd(ctx) {
+  const { world, save } = ctx;
+  const rv = endSeasonReview(ctx.baseWorld, save);
+  const pd = save.playerDriver;
+  const team = teamById(world, pd.contract.teamId);
+  const s = rv.summary;
+  const root = el('div', 'screen driver-season-end');
+  root.style.setProperty('--team', team.color);
+  root.appendChild(box('screen-header', button('← 홈', () => ctx.go('driverHome'), 'ghost'),
+    box('header-text', el('h1', 'screen-title', `${rv.year} 시즌 종료`), el('p', 'header-sub', `${pd.name} · ${pd.age}세 · ${team.name}`))));
+
+  // 성적
+  const result = box('panel drv-season-result');
+  result.appendChild(el('h2', 'panel-title', '최종 성적'));
+  if (s.champion) result.appendChild(el('p', 'drv-champion', '🏆 드라이버 챔피언!'));
+  result.append(
+    box('team-card-meta',
+      meta('드라이버 순위', `${s.position}위 / ${s.of}명`, 'drv-rank'),
+      meta('포인트', `${s.points}점`),
+      meta('우승 · 포디움', `${s.wins}번 · ${s.podiums}번`),
+      meta(`${team.name} 컨스트럭터`, `${s.team.position}위 / ${s.team.of}팀 (${s.team.points}점)`, 'drv-rank'),
+    ),
+  );
+
+  // 시즌 목표
+  const goal = goalPanel(rv.goal);
+  goal.appendChild(el('p', rv.goalMet ? 'ok-text' : 'warning-text', rv.goalMet ? '✓ 시즌 목표를 이뤘어요' : '✗ 시즌 목표를 이루지 못했어요'));
+
+  // 능력치·평판 변화
+  const change = box('panel drv-change');
+  change.appendChild(el('h2', 'panel-title', '이번 시즌 변화'));
+  const table = el('table', 'data-table drv-vs');
+  const head = el('tr');
+  head.append(el('th', null, '능력치'), el('th', 'num', '시즌 시작'), el('th', 'num', '지금'), el('th', 'num', '변화'));
+  table.appendChild(head);
+  const row = (label, from, to) => {
+    const tr = el('tr');
+    const d = Math.round((to - from) * 10) / 10;
+    tr.append(el('td', null, label), el('td', 'num', String(from)), el('td', 'num', String(to)), el('td', `num${d > 0 ? ' ok-text' : d < 0 ? ' warning-text' : ''}`, d ? signed(d) : '-'));
+    table.appendChild(tr);
+  };
+  for (const [k, label] of DRIVER_STAT_LABELS) {
+    const x = rv.stats.find((y) => y.stat === k);
+    row(label, x.from, x.to);
+  }
+  row('합계', rv.statSum.from, rv.statSum.to);
+  change.append(
+    box('table-wrap', table),
+    box('team-card-meta',
+      meta('평판', `${rv.reputation.from} → ${rv.reputation.to}`),
+      meta('평판 변화', `레이스 ${signed(Math.round((rv.reputation.now - rv.reputation.from) * 10) / 10)} · 시즌 순위 ${signed(Math.round((rv.reputation.to - rv.reputation.now) * 10) / 10)}`),
+      meta('팀 신뢰도', `${rv.trust} / 100`),
+    ),
+    el('p', 'hint', '다음 시즌이 되면 나이가 1살 많아지고, 나이에 따라 능력치가 조금 오르거나 내려가요 (훈련으로 올린 값은 그대로). 평판이 높을수록 좋은 팀이 제안해요.'),
+  );
+
+  root.append(result, goal, change, nextPanel(ctx, rv));
+  return root;
+}
+
+/** 다음 시즌 선택: 계약이 남았으면 시작, 끝났으면 제안 보기, 은퇴 권유면 은퇴 / 한 시즌 더 */
+function nextPanel(ctx, rv) {
+  const panel = box('panel drv-next-season');
+  panel.appendChild(el('h2', 'panel-title', '다음 시즌'));
+  const actions = box('drv-detail-actions');
+  const retireBtn = (primary) => button('은퇴하기', async () => {
+    if (!rv.retire.forced) {
+      const ok = await confirmDialog({
+        title: '정말 은퇴할까요?',
+        message: '은퇴하면 이 드라이버로는 더 달릴 수 없어요. 커리어 요약을 보여줄게요.',
+        confirmLabel: '은퇴하기',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    ctx.retireDriver();
+  }, primary ? 'primary' : 'ghost');
+
+  if (rv.retire.forced) {
+    panel.appendChild(el('p', 'warning-text', RETIRE_TEXT.age));
+    actions.appendChild(retireBtn(true));
+    panel.appendChild(actions);
+    return panel;
+  }
+  if (rv.retire.advise) panel.appendChild(box('drv-retire-advice', el('strong', null, '은퇴 권유'), el('p', null, RETIRE_TEXT[rv.retire.reason])));
+
+  let go;
+  if (rv.contractLeft) {
+    panel.appendChild(el('p', null, `계약이 ${rv.contract.untilYear}년까지 남아 있어서 다음 시즌에도 같은 팀에서 달려요.`));
+    go = button(rv.retire.advise ? '한 시즌 더 뛰기 →' : `${rv.year + 1} 시즌 시작 →`, () => ctx.driverNextSeason(null), 'primary');
+  } else if (rv.offers.length) {
+    const renew = rv.offers.some((o) => o.renew);
+    panel.appendChild(el('p', null, `계약이 끝났어요. 팀 ${rv.offers.length}곳이 제안했어요${renew ? ' (지금 팀 재계약 포함)' : ' (지금 팀은 재계약하지 않았어요)'}.`));
+    go = button(rv.retire.advise ? '한 시즌 더 뛰기 (제안 보기) →' : '계약 제안 보기 →', () => ctx.openDriverContract(), 'primary');
+  } else {
+    panel.appendChild(el('p', null, '계약이 끝났고 제안한 팀이 없어요. 한 시즌 더 뛰려면 가장 약한 팀의 1년짜리 "마지막 기회" 계약을 받아야 해요.'));
+    go = button('한 시즌 더 뛰기 (마지막 기회) →', () => ctx.openDriverContract(), 'primary');
+  }
+  go.classList.add('drv-next');
+  if (rv.retire.advise) actions.append(retireBtn(false), go);
+  else actions.appendChild(go);
+  panel.appendChild(actions);
+  return panel;
+}
+
+/** 계약 제안 화면 (첫 팀 제안 카드 재사용). ctx.driverChoice = { offers, picked, year } */
+export function renderDriverContract(ctx) {
+  const { world, save } = ctx;
+  const choice = ctx.driverChoice;
+  const root = el('div', 'screen');
+  const last = choice.offers.length === 1 && choice.offers[0].lastChance;
+  root.append(
+    box('screen-header', button('← 시즌 종료', () => ctx.go('driverSeasonEnd'), 'ghost'), el('h1', 'screen-title', `${choice.year + 1} 시즌 계약 제안`)),
+    el('p', 'hint', last
+      ? '제안한 팀이 없어서, 가장 약한 팀이 1년·최저 연봉으로 마지막 기회를 줬어요.'
+      : `${save.playerDriver.name} 선수에게 팀 ${choice.offers.length}곳이 제안했어요. 카드를 눌러 자세히 보고 계약할 팀을 고르세요.`),
+  );
+  root.appendChild(offerGrid(ctx, world, save, choice, 'driverContract'));
+  const picked = choice.offers.find((o) => o.teamId === choice.picked) || null;
+  if (picked) {
+    root.appendChild(offerDetail(ctx, world, save, picked, {
+      startYear: choice.year + 1,
+      sign: (offer) => ctx.driverNextSeason(offer),
+      back: () => { choice.picked = null; ctx.go('driverContract'); },
+      confirmMessage: null,
+    }));
+  }
+  return root;
+}
+
+/** 커리어 요약 (은퇴한 뒤): 시즌 수, 우승, 포디움, 챔피언, 거쳐 간 팀, 최고 순위, 시즌별 기록, "새 커리어 시작" */
+export function renderDriverCareer(ctx) {
+  const { world, save } = ctx;
+  const pd = save.playerDriver;
+  const c = careerSummary(save);
+  const root = el('div', 'screen driver-career');
+  const lastTeam = teamById(world, pd.contract.teamId);
+  root.style.setProperty('--team', lastTeam.color);
+  root.appendChild(box('screen-header', box('header-text',
+    el('h1', 'screen-title', `${pd.name} 커리어`),
+    el('p', 'header-sub', c.retired
+      ? `${c.firstYear}~${c.lastYear} · ${c.retired.age}세에 은퇴 (${WHY_LABEL[c.retired.why]})`
+      : `${c.firstYear}~ · 현역`))));
+
+  const big = (label, value) => box('drv-career-stat', el('span', 'drv-career-num', String(value)), el('span', 'meta-label', label));
+  root.appendChild(box('panel', el('h2', 'panel-title', '통산 기록'), box('drv-career-grid',
+    big('시즌', c.seasons),
+    big('우승', c.wins),
+    big('포디움', c.podiums),
+    big('드라이버 챔피언', c.championships),
+    big('최고 순위', c.best ? `${c.best}위` : '-'),
+    big('통산 포인트', c.points),
+  ), c.best ? el('p', 'hint', `최고 순위는 ${c.bestYear} 시즌 ${c.best}위예요.`) : null));
+
+  const teams = box('panel', el('h2', 'panel-title', `거쳐 간 팀 (${c.teams.length}곳)`));
+  teams.appendChild(box('drv-career-teams', ...c.teams.map((id) => {
+    const seasons = c.rows.filter((r) => r.t === id).length;
+    return teamTag(teamById(world, id), `${teamById(world, id).name} · ${seasons}시즌`);
+  })));
+  root.appendChild(teams);
+
+  const hist = box('panel', el('h2', 'panel-title', '시즌별 기록'));
+  const table = el('table', 'data-table drv-career-table');
+  const head = el('tr');
+  head.append(el('th', null, '시즌'), el('th', null, '팀'), el('th', 'num', '나이'), el('th', 'num', '순위'), el('th', 'num', '포인트'), el('th', 'num', '우승'), el('th', 'num', '포디움'), el('th', 'num', '목표'));
+  table.appendChild(head);
+  for (const r of c.rows) {
+    const tr = el('tr', r.ch ? 'drv-row-champ' : null);
+    tr.append(el('td', null, String(r.y)), el('td', null, teamById(world, r.t).name), el('td', 'num', String(r.a)), el('td', 'num', `${r.ch ? '🏆 ' : ''}${r.p}위`),
+      el('td', 'num', String(r.pts)), el('td', 'num', String(r.w)), el('td', 'num', String(r.pd)), el('td', 'num', r.g ? '✓' : '-'));
+    table.appendChild(tr);
+  }
+  hist.appendChild(box('table-wrap', table));
+  root.appendChild(hist);
+
+  const again = button('새 커리어 시작 →', () => ctx.newDriver(), 'primary');
+  again.classList.add('drv-next');
+  const extra = el('div');
+  const code = button('세이브 코드 만들기', () => {
+    setChildren(extra, saveCodeExport(save));
+    extra.scrollIntoView({ block: 'start' });
+  }, 'ghost');
+  root.appendChild(box('drv-detail-actions', button('타이틀', () => ctx.go('title'), 'ghost'), code, again));
+  root.appendChild(el('p', 'hint', '새 커리어를 시작해서 첫 팀과 계약하면 이 기록은 지워져요. 남기고 싶으면 먼저 "세이브 코드 만들기"로 코드를 복사해 두세요.'));
+  root.appendChild(extra);
+  return root;
+}

@@ -7,7 +7,7 @@ import { recommendStrategy } from './sim/strategy.js';
 import { createQualifying, runQualifyingToEnd, qualifyingGrid } from './sim/qualifying.js';
 import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
 import { worldForSave, startNextSeason, makeOffer, cancelSigning, renameTeam, resetTeamName, renameDriver } from './sim/career.js';
-import { autoWeekend } from './sim/weekend.js';
+import { autoWeekend, autoDriverWeekend } from './sim/weekend.js';
 import { weekendMissions } from './sim/sponsor.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
@@ -18,7 +18,8 @@ import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/dri
 import { renderDriverHome } from './ui/driver-home.js';
 import { renderDriverTraining } from './ui/driver-training.js';
 import { renderDriverTeam } from './ui/driver-team.js';
-import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, syncPlayerDriver } from './sim/career.js';
+import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, syncPlayerDriver, endSeasonReview, startDriverSeason, retireDriver } from './sim/career.js';
+import { renderDriverSeasonEnd, renderDriverContract, renderDriverCareer } from './ui/driver-season.js';
 import { renderDriverWeekend, renderDriverResult } from './ui/driver-weekend.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
@@ -30,7 +31,9 @@ import { renderRace } from './ui/race.js';
 import { renderStandings } from './ui/standings.js';
 import { renderSeasonEnd } from './ui/season-end.js';
 import { renderMarket } from './ui/market.js';
-import { teamView, formatMoney, missionText } from './ui/format.js';
+import { teamView, formatMoney, missionText, DRIVER_STAT_LABELS } from './ui/format.js';
+
+const STAT_NAMES = Object.fromEntries(DRIVER_STAT_LABELS);
 
 const root = document.getElementById('app');
 
@@ -47,6 +50,10 @@ const SCREENS = {
   driverTeam: { layout: 'tabs', tab: 'driverTeam', render: renderDriverTeam, needsDriver: true },
   driverWeekend: { layout: 'full', render: renderDriverWeekend, needsDriver: true, needs: 'weekend' },
   driverResult: { layout: 'full', render: renderDriverResult, needsDriver: true, needs: 'lastRace' },
+  // 시즌 끝 (5단계-5): 시즌 종료 → (계약 제안) → 다음 시즌, 또는 은퇴 → 커리어 요약
+  driverSeasonEnd: { layout: 'full', render: renderDriverSeasonEnd, needsDriver: true, seasonOver: true },
+  driverContract: { layout: 'full', render: renderDriverContract, needsDriver: true, seasonOver: true, needs: 'driverChoice' },
+  driverCareer: { layout: 'full', render: renderDriverCareer, needsDriver: true, retiredOk: true },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
@@ -56,7 +63,7 @@ const SCREENS = {
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
   race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace, driverOk: true }, // 감독·드라이버 모드 함께 씀
   raceResult: { layout: 'full', needsGame: true, needs: 'lastRace', render: renderRaceResult },
-  settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true },
+  settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true, driverOk: true, retiredOk: true },
 };
 
 const ctx = {
@@ -71,6 +78,7 @@ const ctx = {
   settings: loadSettings(), // 테스트 모드 등 (세이브와 따로 저장)
   standingsTab: 'drivers',
   driverDraft: null, // 드라이버 모드: 만드는 중인 드라이버와 받은 제안 (메모리에만)
+  driverChoice: null, // 드라이버 모드 시즌 끝: 받은 계약 제안 { offers, picked, year } (메모리에만)
   race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
 
   go(name) {
@@ -83,6 +91,13 @@ const ctx = {
     else if (screen.needs && !ctx[screen.needs]) {
       if (screen.needsDriver || (ctx.save && ctx.save.mode === 'driver')) name = 'driverHome';
       else name = name.startsWith('driver') ? 'driverCreate' : 'home';
+    }
+    // 드라이버 모드: 은퇴했으면 커리어 요약만, 시즌 끝 화면은 시즌이 끝났을 때만
+    const now = SCREENS[name];
+    if (ctx.save && ctx.save.mode === 'driver' && (now.needsDriver || now.needsGame)) {
+      if (ctx.save.playerDriver.retired && !now.retiredOk) name = 'driverCareer';
+      else if (!ctx.save.playerDriver.retired && name === 'driverCareer') name = 'driverHome';
+      else if (now.seasonOver && !isSeasonOver(ctx.world, ctx.save)) name = 'driverHome';
     }
     ctx.current = name;
     draw();
@@ -195,6 +210,63 @@ const ctx = {
     ctx.lastRace = { result: getRaceResult(live.state), round: live.round, applied: false, mission: live.mission || null };
     ctx.race = null;
     ctx.go('raceResult');
+  },
+
+  /** 드라이버 모드 테스트 모드: 다음 레이스 주말을 팀 지시대로 바로 끝내고 반영·저장한 뒤 결과 화면으로 */
+  autoDriverRace() {
+    const { world, save } = ctx;
+    if (isSeasonOver(world, save)) return ctx.go('driverSeasonEnd');
+    const round = save.round + 1;
+    const auto = autoDriverWeekend(world, save);
+    const settle = finishRound(world, save, auto.result, null);
+    const growth = applyDriverRace(ctx.world, save, auto.result, auto.events);
+    ctx.commit(save);
+    ctx.weekend = null;
+    ctx.race = null;
+    ctx.lastRace = { result: auto.result, round, applied: true, settle, growth, radio: auto.radio };
+    ctx.go('driverResult');
+  },
+
+  /** 드라이버 모드 시즌 끝: 계약 제안 화면 (제안이 없으면 "마지막 기회" 계약 하나) */
+  openDriverContract() {
+    const rv = endSeasonReview(ctx.baseWorld, ctx.save);
+    if (rv.contractLeft || rv.retire.forced) return ctx.go('driverSeasonEnd');
+    const offers = rv.offers.length ? rv.offers : [rv.lastChance];
+    ctx.driverChoice = { offers, picked: null, year: rv.year };
+    ctx.go('driverContract');
+  },
+
+  /** 드라이버 모드 다음 시즌 시작 (offer: 고른 계약 제안, 계약이 남았으면 null) */
+  driverNextSeason(offer) {
+    let out;
+    try {
+      out = startDriverSeason(ctx.baseWorld, ctx.save, offer ? { offer } : {});
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    ctx.weekend = null;
+    ctx.lastRace = null;
+    ctx.race = null;
+    ctx.driverChoice = null;
+    ctx.commit(ctx.save);
+    ctx.go('driverHome');
+    const team = ctx.world.teams.find((t) => t.id === out.teamId).name;
+    const grow = out.changes.length ? ` · 나이 변화 ${out.changes.map((c) => `${STAT_NAMES[c.stat]} ${c.delta > 0 ? '+' : ''}${c.delta}`).join(', ')}` : '';
+    toast(`${out.year} 시즌 시작! ${out.moved ? `${team}로 이적 · ` : ''}${ctx.save.playerDriver.age}세${grow}`);
+  },
+
+  /** 드라이버 모드 은퇴: 이번 시즌을 기록하고 커리어 요약으로 */
+  retireDriver() {
+    try {
+      retireDriver(ctx.baseWorld, ctx.save);
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    ctx.driverChoice = null;
+    ctx.commit(ctx.save);
+    ctx.go('driverCareer');
   },
 
   /** 결과 화면 "계속": 결과를 시즌에 반영하고 자동 저장한 뒤 홈(시즌이 끝났으면 시즌 종료 화면)으로 */

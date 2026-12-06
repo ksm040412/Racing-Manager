@@ -12,7 +12,8 @@ import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isCol
 // 6: 5단계-1에서 게임 모드(mode)를 넣으며 올림
 // 7: 5단계-2에서 드라이버 모드의 내 드라이버(playerDriver)를 넣으며 올림
 // 8: 5단계-4에서 내 드라이버 시즌 목표(playerDriver.seasonGoal)를 넣으며 올림
-export const SAVE_VERSION = 8;
+// 9: 5단계-5에서 내 드라이버 커리어 기록(history)·시즌 시작 값(seasonStart)·은퇴(retired)를 넣으며 올림
+export const SAVE_VERSION = 9;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -167,6 +168,16 @@ export function migrateSave(world, save) {
       s.playerDriver.seasonGoal = { ...s.playerDriver.contract.goal, year: s.seasonYear, done: false };
     }
     s.version = 8;
+  }
+  if (s.version === 8) {
+    // 8 → 9: 드라이버 모드 커리어 기록. 지금까지는 첫 시즌뿐이라 기록은 비어 있고, 시즌 시작 값은 지금 값으로
+    const pd = s.mode === 'driver' ? s.playerDriver : null;
+    if (pd && typeof pd === 'object') {
+      if (!Array.isArray(pd.history)) pd.history = [];
+      if (!pd.seasonStart && pd.stats) pd.seasonStart = { stats: { ...pd.stats }, reputation: typeof pd.reputation === 'number' ? pd.reputation : 0 };
+      if (pd.retired === undefined) pd.retired = null;
+    }
+    s.version = 9;
   }
   return s;
 }

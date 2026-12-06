@@ -327,6 +327,8 @@ function contractYears(rng, age) {
  * 시즌을 넘긴다. 세이브를 바로 바꾼다. world는 기본 데이터(world.json).
  * 순서: 기록 → 성장 → 은퇴 → 내 계약 반영 → AI 재계약 → 신인 → AI 영입 → 빈자리 채우기 → 초기화
  * 돌려주는 값: { news: [글], year: 새 시즌 연도 }
+ * 드라이버 모드(save.mode 'driver'): 이사회 평가·경질이 없고 모든 팀을 AI 규칙으로 정리한다. 내 드라이버는 성장·은퇴·재계약 규칙에서 빠지고
+ *   options.playerTeamId 팀(없으면 지금 팀)에 들어간다 (자리가 차 있으면 약한 쪽 드라이버가 나간다). 내 드라이버의 나이·능력치·계약은 startDriverSeason이 바꾼다.
  */
 export function startNextSeason(world, save, options = {}) {
   const c = world.career;
@@ -337,7 +339,9 @@ export function startNextSeason(world, save, options = {}) {
   const standings = seasonStandings(cur, save);
   const verdict = boardVerdict(cur, save, standings);
   const oldTeam = save.playerTeamId;
-  if (verdict.fired && (!options.newTeamId || options.newTeamId === oldTeam || !world.teams.some((t) => t.id === options.newTeamId))) {
+  const pid = save.mode === 'driver' && save.playerDriver ? save.playerDriver.id : null;
+  const fired = verdict.fired && !pid;
+  if (fired && (!options.newTeamId || options.newTeamId === oldTeam || !world.teams.some((t) => t.id === options.newTeamId))) {
     throw new Error('경질된 뒤에는 새 팀을 골라야 해요');
   }
   let myId = oldTeam;
@@ -367,14 +371,14 @@ export function startNextSeason(world, save, options = {}) {
   const ranks = new Map(standings.constructors.map((x) => [x.teamId, x.position]));
 
   // 이사회 평가: 크게 못 채우면 경고, 연속이면 경질 → 새 팀으로
-  let warnings = verdict.warnings;
-  if (verdict.fired) {
+  let warnings = pid ? 0 : verdict.warnings;
+  if (fired) {
     myId = options.newTeamId;
     save.playerTeamId = myId;
     save.signings = []; // 예전 팀에서 맺은 계약은 없어진다
     warnings = 0;
     news.push(`경질: ${teamName(oldTeam)} 단장에서 물러나고 ${teamName(myId)} 단장이 됐어요`);
-  } else if (verdict.status === 'bad') {
+  } else if (verdict.status === 'bad' && !pid) {
     news.push(`이사회 경고 (${warnings}/${world.board.fireAfter}): 목표(${verdict.goal.text})를 크게 못 채웠어요`);
   }
 
@@ -396,11 +400,11 @@ export function startNextSeason(world, save, options = {}) {
 
   // 2. 성장 (나이 +1)
   const place = new Map(standings.drivers.map((x) => [x.driverId, x.position]));
-  for (const d of pool.values()) growDriver(world, d, seed, place.get(d.id));
+  for (const d of pool.values()) if (d.id !== pid) growDriver(world, d, seed, place.get(d.id));
 
   // 3. 은퇴
   for (const d of [...pool.values()]) {
-    if (signed.has(d.id)) continue;
+    if (signed.has(d.id) || d.id === pid) continue;
     const team = teamOf(d.id);
     const p = retireChance(d, !team, d.contractEnd <= year);
     if (p > 0 && createRng(`retire:${seed}:${d.id}`).next() < p) {
@@ -412,7 +416,7 @@ export function startNextSeason(world, save, options = {}) {
 
   // 4. 내 팀: 계약이 끝났고 재계약하지 않은 드라이버는 떠난다. 시장에서 맺은 계약을 반영한다.
   // (경질돼 새 팀으로 가면 그 팀 드라이버는 아래 AI 재계약 규칙을 따른다)
-  for (const id of verdict.fired ? [] : [...seats[myId]]) {
+  for (const id of fired || pid ? [] : [...seats[myId]]) {
     const d = pool.get(id);
     if (d.contractEnd <= year && !signed.has(id)) {
       leave(id);
@@ -434,10 +438,10 @@ export function startNextSeason(world, save, options = {}) {
 
   // 5. AI 팀 재계약: 능력이 좋을수록 남기고, 나이가 많으면 덜 남긴다
   for (const t of world.teams) {
-    if (t.id === myId && !verdict.fired) continue;
+    if (t.id === myId && !fired && !pid) continue;
     for (const id of [...seats[t.id]]) {
       const d = pool.get(id);
-      if (d.contractEnd > year) continue;
+      if (d.contractEnd > year || id === pid) continue;
       const rng = createRng(`resign:${seed}:${id}`);
       const rating = driverRating(d);
       const keep = Math.max(0.1, Math.min(0.9, 0.25 + (rating - 80) * 0.06)) - (d.age >= 34 ? 0.2 : 0);
@@ -451,6 +455,20 @@ export function startNextSeason(world, save, options = {}) {
         released.set(id, t.id);
       }
     }
+  }
+
+  // 드라이버 모드: 내 드라이버를 새 팀(또는 지금 팀)에 앉힌다. 자리가 차 있으면 종합 능력치가 낮은 쪽이 나간다
+  if (pid) {
+    const to = options.playerTeamId && world.teams.some((t) => t.id === options.playerTeamId) ? options.playerTeamId : oldTeam;
+    leave(pid);
+    if (seats[to].length >= SEATS) {
+      const out = [...seats[to]].sort((a, b) => driverRating(pool.get(a)) - driverRating(pool.get(b)) || a.localeCompare(b))[0];
+      leave(out);
+      released.set(out, to);
+    }
+    seats[to].push(pid);
+    myId = to;
+    save.playerTeamId = to;
   }
 
   // 6. 신인: 2~4명 (빈자리보다 무소속이 4명 이상 많게)
@@ -521,7 +539,7 @@ export function startNextSeason(world, save, options = {}) {
       news.push(`영입: ${d.name} → ${teamName(teamId)} · ${d.contractEnd}년까지`);
     }
   };
-  const aiOrder = world.teams.filter((t) => t.id !== myId).map((t) => t.id).sort((a, b) => ranks.get(a) - ranks.get(b));
+  const aiOrder = world.teams.filter((t) => pid || t.id !== myId).map((t) => t.id).sort((a, b) => ranks.get(a) - ranks.get(b));
   for (let pass = 0; pass < SEATS; pass++) {
     for (const id of aiOrder) if (seats[id].length < SEATS) signFor(id, false);
   }
@@ -531,7 +549,7 @@ export function startNextSeason(world, save, options = {}) {
   for (const [id, from] of released) {
     const d = pool.get(id);
     const to = teamOf(id);
-    if (autoSigned.has(id)) continue;
+    if (autoSigned.has(id) || id === pid) continue;
     if (to === from) news.push(`재계약: ${d.name} · ${teamName(to)} · ${d.contractEnd}년까지`);
     else if (to) news.push(`이적: ${d.name} · ${teamName(from)} → ${teamName(to)} · ${d.contractEnd}년까지`);
     else news.push(`계약 종료: ${d.name} (${teamName(from)}) · 무소속`);
@@ -575,9 +593,9 @@ export function startNextSeason(world, save, options = {}) {
   // 새 시즌 이사회 목표: 팀 수준(예상 순위)에 맞게
   const goal = seasonGoal(worldForSave(world, save), save.cars, myId);
   save.board = { goal, warnings };
-  news.unshift(`${next} 시즌 이사회 목표: ${goal.text}`);
+  if (!pid) news.unshift(`${next} 시즌 이사회 목표: ${goal.text}`);
   save.news = news;
-  return { news, year: next, fired: verdict.fired, teamId: myId };
+  return { news, year: next, fired, teamId: myId };
 }
 
 // ---------- 드라이버 모드 (선수 키우기, 5단계) ----------
@@ -799,6 +817,10 @@ export function signFirstContract(world, save, driver, offer) {
   };
   // 이번 시즌 목표 (세이브 버전 8): 첫 시즌은 계약할 때 들은 팀 목표. done: 이미 달성해서 신뢰도를 받았는지
   pd.seasonGoal = { ...offer.goal, year: save.seasonYear, done: false };
+  // 커리어 기록·시즌 시작 값·은퇴 (세이브 버전 9)
+  pd.history = [];
+  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation };
+  pd.retired = null;
   save.mode = 'driver';
   save.playerDriver = pd;
   save.playerTeamId = offer.teamId;
@@ -828,6 +850,13 @@ export function checkPlayerDriver(world, save) {
   }
   const tuple = save.drivers.find((d) => d[0] === pd.id);
   if (!tuple || JSON.stringify(tuple) !== JSON.stringify(playerTuple(pd))) throw new Error(BAD);
+  const CAREER = '세이브의 내 드라이버 커리어 기록이 망가졌어요';
+  const ss = pd.seasonStart;
+  if (!ss || !ss.stats || !DRIVER_STATS.every((k) => num(ss.stats[k], 0, 100)) || !num(ss.reputation, 0, 100)) throw new Error(CAREER);
+  const HKEYS = ['y', 'a', 'p', 'pts', 'w', 'pd', 'c', 'ch', 'g', 'ss', 'rep'];
+  if (!Array.isArray(pd.history) || !pd.history.every((h) => h && world.teams.some((t) => t.id === h.t) && HKEYS.every((k) => num(h[k], 0, 100000)))) throw new Error(CAREER);
+  const r = pd.retired;
+  if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why))) throw new Error(CAREER);
 }
 
 /** 내 드라이버 화면용: { driver, team 정보는 화면에서, teammate, stars } */
@@ -988,7 +1017,7 @@ export function xpStatus(world, driver) {
  * - 팀 신뢰도: 팀메이트보다 앞(+)/뒤(−), 기대보다 3계단 이상 잘 달림(+), 사고 리타이어·실격·고장(−), 큰 실수(−), 시즌 목표 달성(+).
  *   100·0 가까이(softZone 안)에서는 그쪽으로 가는 양이 줄고, 50 쪽으로 조금씩(drift). 합쳐서 ±maxChange까지, 0~100
  * world: 세이브에 맞춘 세계, result: race.js getRaceResult 결과, events: race.events (실수 찾기용, 없으면 실수는 안 센다)
- * 돌려주는 값: { xp, xpBase, xpBonus, expected, trainingPoints, trust, trustParts: [{ why, value }], goalDone, reputation }
+ * 돌려주는 값: { xp, xpBase, xpBonus, expected, trainingPoints, trust, trustParts: [{ why, value }], goalDone, reputation(평판 변화), repParts: [{ why, value }] }
  */
 export function applyRaceResult(world, save, result, events = []) {
   const pd = save.playerDriver;
@@ -1039,8 +1068,27 @@ export function applyRaceResult(world, save, result, events = []) {
   const trust = next - pd.trust;
   pd.trust = next;
 
-  pd.records.push({ y: save.seasonYear, r: save.round, p: me && me.status === 'finished' ? me.position : null, s: me ? me.status : 'dnf', xp, t: trust });
-  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation: 0 };
+  // 평판: 우승·포디움·기대보다 잘 달림(+), 포인트 없는 레이스가 이어지면(−), 조금씩 잊힌다(fade)
+  const rp = world.driverMode.reputation;
+  const repParts = [];
+  const addRep = (why, value) => { if (value) repParts.push({ why, value }); };
+  if (finished && me.position === 1) addRep('win', rp.win);
+  else if (finished && me.position <= 3) addRep('podium', rp.podium);
+  if (finished && expected - me.position >= 3) addRep('aboveExpected', rp.aboveExpected);
+  const scored = (r) => r.p !== null && pointsFor(world, r.p, r.s) > 0;
+  const now = { y: save.seasonYear, r: save.round, p: finished ? me.position : null, s: me ? me.status : 'dnf', xp, t: trust };
+  let streak = 0;
+  for (const r of [...pd.records, now].reverse()) {
+    if (scored(r)) break;
+    streak += 1;
+  }
+  if (streak >= rp.poorFrom) addRep('poor', rp.poor);
+  const repBefore = pd.reputation;
+  pd.reputation = changeReputation(world, pd.reputation, repParts.reduce((sum, x) => sum + x.value, 0) - pd.reputation * rp.fade);
+  const reputation = round1(pd.reputation - repBefore);
+
+  pd.records.push(now);
+  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation, repParts };
 }
 
 /** 능력치 한 칸 올리는 비용 (지금 값이 높을수록 비싸다) */
@@ -1072,12 +1120,287 @@ export function spendTrainingPoint(world, driver, stat) {
   return true;
 }
 
-/** 시즌 끝 평가 (시즌 목표, 나이 변화, 계약 만료 시 제안). 아직 틀 */
-export function endSeasonReview(world, save) {
-  return { goalMet: null, offers: [] };
+// ---- 시즌 끝, 계약, 은퇴, 커리어 (5단계-5). 규칙 숫자는 world.json driverMode.reputation / contracts / retire ----
+// 세이브 버전 9에서 playerDriver에 더한 것:
+//   history: [{ y 연도, t 팀, a 나이, p 드라이버 순위, pts 포인트, w 우승, pd 포디움, c 팀 순위, ch 챔피언(1/0), g 시즌 목표 달성(1/0), ss 시즌 끝 능력치 합계, rep 평판 }]
+//   seasonStart: { stats, reputation } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
+//   retired: null | { y 은퇴한 시즌, age, why: 'age' | 'decline' | 'noOffers' | 'choice' }
+
+/** 평판을 바꾼다 (0·100 가까이에서는 그쪽으로 가는 양이 줄어든다). 새 평판 (소수 첫째 자리) */
+function changeReputation(world, value, delta) {
+  const z = world.driverMode.reputation.softZone;
+  const scaled = delta > 0 ? delta * Math.min(1, (100 - value) / z) : delta * Math.min(1, value / z);
+  return Math.max(0, Math.min(100, round1(value + scaled)));
 }
 
-/** 은퇴할 때인지 (38세부터). 다음 단계에서 성적·평판도 함께 본다 */
-export function shouldRetire(driver) {
-  return !!driver && driver.age >= RETIRE_AGE;
+/** 시즌 드라이버 순위에 따른 평판 변화 (순위가 좋으면 +, 아주 나쁘면 −) */
+function seasonReputation(world, position) {
+  const rp = world.driverMode.reputation;
+  const hit = rp.season.find(([rank]) => position <= rank);
+  if (hit) return hit[1];
+  return position >= rp.seasonPoorFrom ? rp.seasonPoor : 0;
+}
+
+const statSum = (stats) => DRIVER_STATS.reduce((sum, k) => sum + stats[k], 0);
+
+/** 내 드라이버의 이번 시즌 성적 { position, points, wins, podiums, of, champion, team: { position, points, of } }. world: 세이브에 맞춘 세계 */
+function seasonSummary(world, save) {
+  const pd = save.playerDriver;
+  const st = seasonStandings(world, save);
+  const me = st.drivers.find((d) => d.driverId === pd.id);
+  const team = st.constructors.find((c) => c.teamId === pd.contract.teamId);
+  return {
+    position: me ? me.position : st.drivers.length,
+    points: me ? me.points : 0,
+    wins: me ? me.wins : 0,
+    podiums: me ? me.podiums : 0,
+    of: st.drivers.length,
+    champion: !!me && me.position === 1,
+    team: { position: team.position, points: team.points, of: world.teams.length },
+  };
+}
+
+/**
+ * 계약이 끝났을 때 받는 제안. 내 점수(종합 능력치 + 젊음 + 평판 + 시즌 순위)가 팀 기준(약한 쪽 드라이버, 강팀은 조금 더 높게)에
+ * 가까우면 그 팀이 제안한다 (다른 팀은 최대 offers.count곳, 좋은 팀부터). 지금 팀의 재계약은 더 너그럽다 (신뢰도가 높을수록).
+ * 강팀(예상 topRank위 안)은 시즌 순위가 topPlace위 안이거나 평판이 topReputation 이상이어야 제안한다.
+ * world: 세이브에 맞춘 세계. 돌려주는 값: generateOffers와 같은 모양 + renew(재계약이면 true), 예상 순위 좋은 순
+ */
+function contractOffers(world, save, seed, reputation, place) {
+  const pd = save.playerDriver;
+  const cfg = world.driverMode.contracts;
+  const ranks = expectedRanks(world, save.cars);
+  const rng = createRng(`contract:${seed}`);
+  const age = pd.age + 1;
+  const formHit = cfg.form.find(([rank]) => place <= rank);
+  const myScore = prospect({ ...pd.stats, age }) + reputation * cfg.repWeight + (formHit ? formHit[1] : 0);
+  const others = (t) => t.driverIds.filter((id) => id !== pd.id).map((id) => world.drivers.find((d) => d.id === id)).filter(Boolean);
+  const barOf = (t) => {
+    const ds = others(t);
+    const weakest = ds.length ? Math.min(...ds.map((d) => prospect({ ...d, age: d.age + 1 }))) : 0;
+    return weakest + (ranks.get(t.id) <= cfg.topRank ? cfg.topBar : 0);
+  };
+  const value = marketValue(world, pd.stats);
+  const make = (t, renew) => {
+    const rank = ranks.get(t.id);
+    const ds = others(t);
+    const sorted = [...ds].sort((a, b) => driverRating(a) - driverRating(b) || a.id.localeCompare(b.id));
+    const out = renew || ds.length < SEATS ? null : sorted[0];
+    const mate = sorted[sorted.length - 1];
+    return {
+      teamId: t.id,
+      rank,
+      salary: round1(Math.max(world.career.rookies.salary, value * rng.range(world.driverMode.offers.salaryNoiseMin, world.driverMode.offers.salaryNoiseMax))),
+      years: Math.min(world.career.maxContractYears, contractYears(rng, age)),
+      goal: goalFor(world, rank),
+      replaces: out ? out.id : null,
+      teammate: mate ? { id: mate.id, name: mate.name, rating: driverRating(mate), stats: Object.fromEntries(DRIVER_STATS.map((k) => [k, mate[k]])) } : null,
+      renew,
+    };
+  };
+  const list = [];
+  const picks = [];
+  for (const t of world.teams) {
+    if (t.id === pd.contract.teamId) continue;
+    // 강팀은 좋은 성적(시즌 순위)이나 높은 평판이 있어야 본다
+    if (ranks.get(t.id) <= cfg.topRank && place > cfg.topPlace && reputation < cfg.topReputation) continue;
+    const interest = myScore - barOf(t) + rng.range(-cfg.noise, cfg.noise);
+    if (interest >= -cfg.margin) picks.push({ t, order: ranks.get(t.id) + rng.range(0, 2) });
+  }
+  picks.sort((a, b) => a.order - b.order);
+  for (const { t } of picks.slice(0, world.driverMode.offers.count)) list.push(make(t, false));
+  const home = world.teams.find((t) => t.id === pd.contract.teamId);
+  if (myScore - barOf(home) + cfg.renewMargin + pd.trust * cfg.trustWeight >= -cfg.margin) list.push(make(home, true));
+  return list.sort((a, b) => a.rank - b.rank || (b.renew ? 1 : 0) - (a.renew ? 1 : 0));
+}
+
+/**
+ * 은퇴할 때인지. driver: playerDriver, offerCount: 받은 제안 수 (계약이 남아 있으면 null)
+ * - forceAge살이 될 차례면 자동 은퇴 (forced)
+ * - retire.age살부터 능력치 합계가 최고 때보다 statDrop 넘게 떨어졌거나, 제안이 하나도 없으면 은퇴 권유 (advise)
+ * 돌려주는 값: { forced, advise, reason: 'age' | 'decline' | 'noOffers' | null, drop(최고 때보다 떨어진 합계) }
+ */
+export function shouldRetire(world, driver, offerCount = null) {
+  const r = world.driverMode.retire;
+  const now = statSum(driver.stats);
+  const peak = Math.max(now, ...(driver.history || []).map((h) => h.ss), driver.seasonStart ? statSum(driver.seasonStart.stats) : 0);
+  const drop = peak - now;
+  if (driver.age + 1 >= r.forceAge) return { forced: true, advise: true, reason: 'age', drop };
+  if (offerCount === 0) return { forced: false, advise: true, reason: 'noOffers', drop };
+  if (driver.age >= r.age && drop > r.statDrop) return { forced: false, advise: true, reason: 'decline', drop };
+  return { forced: false, advise: false, reason: null, drop };
+}
+
+/**
+ * 시즌 끝 평가 (시즌이 끝났을 때만, 세이브는 바꾸지 않는다). world: 기본 데이터(world.json)
+ * 돌려주는 값: { year, age, summary(seasonSummary), goal(goalProgress), goalMet, stats: [{ stat, from, to }], statSum: { from, to },
+ *   reputation: { from(시즌 시작), now, season(시즌 순위 몫), to(다음 시즌 시작) }, trust, contract, contractLeft(계약이 남았으면 true),
+ *   offers: [제안] (계약이 끝났을 때만), lastChance: 제안이 없을 때 "한 시즌 더"를 고르면 받는 1년 계약 | null, retire: shouldRetire 결과 }
+ */
+export function endSeasonReview(world, save) {
+  const live = worldForSave(world, save);
+  const pd = save.playerDriver;
+  const year = save.seasonYear;
+  const summary = seasonSummary(live, save);
+  const goal = goalProgress(live, save);
+  const start = pd.seasonStart || { stats: pd.stats, reputation: pd.reputation };
+  const season = seasonReputation(world, summary.position);
+  const repTo = changeReputation(world, pd.reputation, season);
+  const contractLeft = pd.contract.untilYear > year;
+  const offers = contractLeft ? [] : contractOffers(live, save, seasonSeed(save), repTo, summary.position);
+  const retire = shouldRetire(world, pd, contractLeft ? null : offers.length);
+  let lastChance = null;
+  if (!contractLeft && !offers.length && !retire.forced) {
+    // 마지막 기회: 예상 순위가 가장 낮은 팀이 1년, 최저 연봉으로
+    const ranks = expectedRanks(live, save.cars);
+    const t = [...live.teams].sort((a, b) => ranks.get(b.id) - ranks.get(a.id))[0];
+    const ds = t.driverIds.filter((id) => id !== pd.id).map((id) => live.drivers.find((d) => d.id === id));
+    const sorted = ds.sort((a, b) => driverRating(a) - driverRating(b) || a.id.localeCompare(b.id));
+    const mate = sorted[sorted.length - 1];
+    lastChance = {
+      teamId: t.id,
+      rank: ranks.get(t.id),
+      salary: world.driverMode.contracts.lastChanceSalary,
+      years: 1,
+      goal: goalFor(world, ranks.get(t.id)),
+      replaces: t.id === pd.contract.teamId || sorted.length < SEATS ? null : sorted[0].id,
+      teammate: { id: mate.id, name: mate.name, rating: driverRating(mate), stats: Object.fromEntries(DRIVER_STATS.map((k) => [k, mate[k]])) },
+      renew: t.id === pd.contract.teamId,
+      lastChance: true,
+    };
+  }
+  return {
+    year,
+    age: pd.age,
+    summary,
+    goal,
+    goalMet: !!goal.achieved,
+    stats: DRIVER_STATS.map((stat) => ({ stat, from: start.stats[stat], to: pd.stats[stat] })),
+    statSum: { from: statSum(start.stats), to: statSum(pd.stats) },
+    reputation: { from: start.reputation, now: pd.reputation, season, to: repTo },
+    trust: pd.trust,
+    contract: pd.contract,
+    contractLeft,
+    offers,
+    lastChance,
+    retire,
+  };
+}
+
+/** 이번 시즌을 커리어 기록에 넣고 시즌 평판을 반영한다 (같은 시즌을 두 번 넣지 않는다) */
+function closeSeason(save, review) {
+  const pd = save.playerDriver;
+  if (pd.history.some((h) => h.y === review.year)) return;
+  const s = review.summary;
+  pd.reputation = review.reputation.to;
+  pd.history.push({
+    y: review.year, t: pd.contract.teamId, a: pd.age, p: s.position, pts: s.points, w: s.wins, pd: s.podiums,
+    c: s.team.position, ch: s.champion ? 1 : 0, g: review.goalMet ? 1 : 0, ss: review.statSum.to, rep: pd.reputation,
+  });
+}
+
+/** 고른 제안이 시즌 끝 평가의 제안 중 하나인지 확인하고 평가 쪽 제안을 돌려준다 */
+function pickedOffer(review, offer) {
+  const list = review.lastChance ? [...review.offers, review.lastChance] : review.offers;
+  return list.find((o) => o.teamId === offer.teamId) || null;
+}
+
+/**
+ * 다음 시즌으로 (드라이버 모드). 세이브를 바로 바꾼다. world: 기본 데이터(world.json)
+ * choice: { offer } (계약이 끝났을 때 고른 제안 — endSeasonReview의 offers나 lastChance) | {} (계약이 남아 같은 팀으로)
+ * 순서: 시즌 기록·평판 → 세계 시즌 넘기기(startNextSeason) → 내 드라이버 나이 +1과 성장·하락 → 계약·시즌 목표
+ * 성장·하락: AI 드라이버와 같은 규칙(나이, 순위 보너스)으로 생긴 변화를 지금 능력치(훈련한 값)에 더한다.
+ *   오르는 건 잠재력까지, 내려갈 때는 잠재력 한도도 같이 내려간다 (나이가 들면 다시 훈련해도 예전만큼 못 올린다)
+ * 돌려주는 값: { year, news, teamId, moved(팀을 옮겼으면 true), changes: [{ stat, delta }] }
+ */
+export function startDriverSeason(world, save, choice = {}) {
+  const pd = save.playerDriver;
+  if (pd.retired) throw new Error('은퇴한 드라이버예요');
+  if (save.round < world.circuits.length) throw new Error('시즌이 아직 끝나지 않았어요');
+  const review = endSeasonReview(world, save);
+  if (review.retire.forced) throw new Error('은퇴할 나이예요');
+  let offer = null;
+  if (!review.contractLeft) {
+    offer = choice.offer ? pickedOffer(review, choice.offer) : null;
+    if (!offer) throw new Error('계약할 팀을 골라야 해요');
+  }
+  const oldTeam = pd.contract.teamId;
+  const seed = seasonSeed(save);
+  closeSeason(save, review);
+  const out = startNextSeason(world, save, { playerTeamId: offer ? offer.teamId : oldTeam });
+
+  // 나이 +1, 성장·하락 (AI와 같은 규칙의 변화량을 지금 능력치에 더한다)
+  const d = { id: pd.id, age: pd.age, ...pd.stats };
+  const before = { ...d };
+  growDriver(world, d, seed, review.summary.position);
+  pd.age = d.age;
+  const changes = [];
+  for (const stat of DRIVER_STATS) {
+    const delta = d[stat] - before[stat];
+    const was = pd.stats[stat];
+    if (delta > 0) pd.stats[stat] = Math.min(was + delta, Math.max(was, pd.potential[stat]));
+    else if (delta < 0) {
+      pd.stats[stat] = clampStat(world, was + delta);
+      pd.potential[stat] = Math.max(pd.stats[stat], pd.potential[stat] + delta);
+    }
+    if (pd.stats[stat] !== was) changes.push({ stat, delta: pd.stats[stat] - was });
+  }
+
+  // 계약과 시즌 목표
+  const next = save.seasonYear;
+  const teamName = (id) => worldForSave(world, save).teams.find((t) => t.id === id).name;
+  const moved = !!offer && offer.teamId !== oldTeam;
+  if (offer) {
+    pd.contract = { teamId: offer.teamId, salary: offer.salary, years: offer.years, startYear: next, untilYear: next + offer.years - 1, goal: { ...offer.goal } };
+    out.news.unshift(moved
+      ? `이적: ${pd.name} · ${teamName(oldTeam)} → ${teamName(offer.teamId)} · 연 ${offer.salary}M · ${pd.contract.untilYear}년까지`
+      : `재계약: ${pd.name} · ${teamName(offer.teamId)} · 연 ${offer.salary}M · ${pd.contract.untilYear}년까지`);
+  }
+  if (moved) pd.trust = world.driverMode.start.trust; // 새 팀은 신뢰도를 처음부터
+  const live = worldForSave(world, save);
+  const rank = expectedRanks(live, save.cars).get(pd.contract.teamId);
+  pd.seasonGoal = { ...goalFor(world, rank), year: next, done: false };
+  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation };
+  pd.records = [];
+  syncPlayerDriver(save);
+  save.news = out.news;
+  return { year: next, news: out.news, teamId: pd.contract.teamId, moved, changes };
+}
+
+/** 은퇴한다 (시즌이 끝났을 때). 이번 시즌을 기록하고 playerDriver.retired를 남긴다. why: shouldRetire의 reason이나 'choice' */
+export function retireDriver(world, save) {
+  const pd = save.playerDriver;
+  if (pd.retired) return pd.retired;
+  if (save.round < world.circuits.length) throw new Error('시즌이 끝난 뒤에 은퇴할 수 있어요');
+  const review = endSeasonReview(world, save);
+  closeSeason(save, review);
+  pd.retired = { y: review.year, age: pd.age, why: review.retire.reason || 'choice' };
+  return pd.retired;
+}
+
+/**
+ * 커리어 요약 (은퇴 화면): { seasons, wins, podiums, championships, points, teams: [팀 id, 처음 간 순서], best(최고 드라이버 순위), bestYear,
+ *   firstYear, lastYear, retired, rows: history 그대로 }
+ */
+export function careerSummary(save) {
+  const pd = save.playerDriver;
+  const h = pd.history;
+  const teams = [];
+  for (const x of h) if (!teams.includes(x.t)) teams.push(x.t);
+  const bestRow = h.reduce((b, x) => (!b || x.p < b.p ? x : b), null);
+  const sum = (k) => h.reduce((total, x) => total + x[k], 0);
+  return {
+    seasons: h.length,
+    wins: sum('w'),
+    podiums: sum('pd'),
+    championships: sum('ch'),
+    points: sum('pts'),
+    teams,
+    best: bestRow ? bestRow.p : null,
+    bestYear: bestRow ? bestRow.y : null,
+    firstYear: h.length ? h[0].y : save.seasonYear,
+    lastYear: h.length ? h[h.length - 1].y : save.seasonYear,
+    retired: pd.retired || null,
+    rows: h,
+  };
 }

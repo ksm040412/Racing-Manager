@@ -1,4 +1,4 @@
-// 드라이버 모드 화면 조각 (홈·훈련·팀·결과에서 같이 쓴다): 능력치 막대, 신뢰도, 경험치, 시즌 목표 막대. 계산은 sim/career.js
+// 드라이버 모드 화면 조각 (홈·훈련·팀·결과에서 같이 쓴다): 능력치 막대, 신뢰도, 경험치, 평판, 시즌 목표 막대. 계산은 sim/career.js
 import { el, box } from './dom.js';
 import { DRIVER_STAT_LABELS } from './format.js';
 import { acceptChance, xpStatus } from '../sim/career.js';
@@ -41,6 +41,10 @@ export function growthSummary(world, driver) {
       box('drv-growth-head', el('span', 'meta-label', '팀 신뢰도'), el('span', 'meta-value', `${driver.trust} / 100`)),
       meterBar(driver.trust / 100, trustColor),
       el('span', 'hint', `${trustWord(driver.trust)} · 요청 수락 약 ${acceptChance(world, driver.trust)}%`)),
+    box('drv-growth-item',
+      box('drv-growth-head', el('span', 'meta-label', '평판'), el('span', 'meta-value', `${driver.reputation} / 100`)),
+      meterBar(driver.reputation / 100, 'var(--accent)'),
+      el('span', 'hint', '우승·포디움·기대 이상 성적으로 올라요. 높을수록 좋은 팀이 제안해요')),
   );
 }
 

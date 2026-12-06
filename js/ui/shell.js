@@ -28,7 +28,7 @@ export function renderShell(ctx, activeTab, content) {
     el('span', 'topbar-info', ctx.save.round >= ctx.world.circuits.length
       ? `${ctx.save.seasonYear} · 시즌 종료`
       : `${ctx.save.seasonYear} · R${ctx.save.round + 1}/${ctx.world.circuits.length}`),
-    driverMode ? button('타이틀', () => ctx.go('title'), 'ghost') : button('설정', () => ctx.go('settings'), 'ghost'),
+    button('설정', () => ctx.go('settings'), 'ghost'),
   );
 
   const main = el('main', 'shell-content');

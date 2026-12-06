@@ -178,6 +178,7 @@ export function renderDriverResult(ctx) {
         box('meta-item', el('span', 'meta-label', '경험치'), el('span', 'meta-value', `+${g.xp}`)),
         box('meta-item', el('span', 'meta-label', '훈련 포인트'), el('span', 'meta-value', `+${g.trainingPoints}점 (지금 ${pd.trainingPoints}점)`)),
         box('meta-item', el('span', 'meta-label', '팀 신뢰도'), el('span', `meta-value ${g.trust > 0 ? 'ok-text' : g.trust < 0 ? 'warning-text' : ''}`, `${g.trust > 0 ? '+' : ''}${g.trust} → ${pd.trust}`)),
+        typeof g.reputation === 'number' ? box('meta-item', el('span', 'meta-label', '평판'), el('span', `meta-value ${g.reputation > 0 ? 'ok-text' : g.reputation < 0 ? 'warning-text' : ''}`, `${g.reputation > 0 ? '+' : ''}${g.reputation} → ${pd.reputation}`)) : null,
       ),
       el('p', 'hint', `경험치: 기본 ${g.xpBase}${g.xpBonus ? ` + 보너스 ${g.xpBonus} (차량으로 기대되는 순위 약 ${exp}위보다 잘 달림)` : ` (차량으로 기대되는 순위 약 ${exp}위${v.me && v.me.status === 'finished' ? '보다 잘 달리면 보너스' : ' · 리타이어는 기본만'})`}`),
     );
@@ -216,8 +217,8 @@ export function renderDriverResult(ctx) {
   root.appendChild(top);
 
   const over = isSeasonOver(world, save);
-  if (over) root.appendChild(el('p', 'hint', '시즌 마지막 레이스가 끝났어요. 시즌 종료 평가는 다음 업데이트에서 열려요.'));
-  const go = button('계속 →', () => { ctx.lastRace = null; ctx.go('driverHome'); }, 'primary');
+  if (over) root.appendChild(el('p', 'hint', '시즌 마지막 레이스가 끝났어요. 시즌 성적과 다음 시즌 계약을 확인하세요.'));
+  const go = button(over ? '시즌 마무리 보기 →' : '계속 →', () => { ctx.lastRace = null; ctx.go(over ? 'driverSeasonEnd' : 'driverHome'); }, 'primary');
   go.classList.add('drv-next');
   root.appendChild(go);
   return root;

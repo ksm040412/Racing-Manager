@@ -1662,3 +1662,16 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .drv-vs .drv-better { color: var(--accent); font-weight: 800; }
 .drv-why { margin: 4px 0 0; padding-left: 18px; color: var(--text-dim); font-size: 0.9rem; }
 .driver-home .panel, .driver-training .panel, .driver-team .panel { margin-top: 12px; }
+
+/* ---------- 드라이버 모드 시즌 끝·계약·커리어 (5단계-5) ---------- */
+.offer-tag { padding: 2px 8px; border-radius: 999px; background: var(--ok); color: #121417; font-size: 0.75rem; font-weight: 800; white-space: nowrap; }
+.offer-tag-last { background: var(--warn); }
+.drv-champion { margin: 0 0 10px; font-size: 1.3rem; font-weight: 800; color: var(--accent); }
+.drv-retire-advice { margin: 0 0 12px; padding: 12px; border-radius: 10px; border-left: 4px solid var(--warn); background: rgba(255, 176, 32, 0.1); }
+.drv-retire-advice p { margin: 4px 0 0; }
+.drv-change .team-card-meta { margin-top: 12px; }
+.drv-career-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.drv-career-stat { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 10px; background: var(--bg); text-align: center; }
+.drv-career-num { font-size: 1.8rem; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.drv-career-teams { display: flex; flex-wrap: wrap; gap: 8px; }
+.drv-career-table tr.drv-row-champ td { color: var(--accent); font-weight: 700; }
