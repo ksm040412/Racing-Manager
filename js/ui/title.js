@@ -19,6 +19,7 @@ export function renderTitle(ctx) {
   }
 
   menu.appendChild(button('새 게임', () => ctx.go('modeSelect'), ctx.save ? 'ghost' : 'primary'));
+  menu.appendChild(button('명예의 전당', () => ctx.go('hallOfFame'), 'ghost'));
   menu.appendChild(
     button('세이브 코드로 불러오기', () => {
       setChildren(

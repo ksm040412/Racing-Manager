@@ -38,13 +38,21 @@ export function renderSettings(ctx) {
     el('h2', 'panel-title', '게임 초기화'),
     el('p', 'hint', '저장된 게임을 지우고 타이틀 화면으로 돌아가요. 되돌릴 수 없어요.'),
     box('row', button('게임 초기화', async () => {
+      // 명예의 전당은 따로 저장돼서 기본으로는 남는다. 같이 지울지 고른다
+      const check = el('input');
+      check.type = 'checkbox';
+      check.id = 'reset-hall';
+      const label = el('label', 'dialog-check', '');
+      label.htmlFor = 'reset-hall';
+      label.append(check, el('span', null, '명예의 전당도 지우기'));
       const ok = await confirmDialog({
         title: '정말 초기화할까요?',
-        message: '저장된 게임이 완전히 지워져요. 세이브 코드를 복사해 두지 않았다면 되살릴 수 없어요.',
+        message: '저장된 게임이 완전히 지워져요. 세이브 코드를 복사해 두지 않았다면 되살릴 수 없어요.\n명예의 전당은 체크하지 않으면 그대로 남아요.',
         confirmLabel: '지우고 초기화',
         danger: true,
+        extra: label,
       });
-      if (ok) ctx.resetGame();
+      if (ok) ctx.resetGame(check.checked);
     }, 'danger')),
   );
   root.appendChild(reset);

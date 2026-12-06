@@ -1,6 +1,7 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
-import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings } from './state.js';
+import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings, hallEntry, mergeHall, clearHall } from './state.js';
+import { renderHallOfFame } from './ui/hall.js';
 import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
@@ -54,6 +55,9 @@ const SCREENS = {
   driverSeasonEnd: { layout: 'full', render: renderDriverSeasonEnd, needsDriver: true, seasonOver: true },
   driverContract: { layout: 'full', render: renderDriverContract, needsDriver: true, seasonOver: true, needs: 'driverChoice' },
   driverCareer: { layout: 'full', render: renderDriverCareer, needsDriver: true, retiredOk: true },
+  // 명예의 전당 (5단계-6): 타이틀에서는 전체 화면, 드라이버 모드에서는 탭
+  hallOfFame: { layout: 'full', render: renderHallOfFame },
+  driverHall: { layout: 'tabs', tab: 'driverHall', render: renderHallOfFame, needsDriver: true },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
@@ -266,6 +270,7 @@ const ctx = {
     }
     ctx.driverChoice = null;
     ctx.commit(ctx.save);
+    recordHall();
     ctx.go('driverCareer');
   },
 
@@ -435,17 +440,23 @@ const ctx = {
   },
 
   loadFromCode(save) {
+    // 세이브 코드 속 명예의 전당은 따로 저장한다 (지금 기기의 목록과 합친다)
+    if (Array.isArray(save.hallOfFame)) mergeHall(save.hallOfFame);
+    delete save.hallOfFame;
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
     ctx.commit(save);
+    recordHall();
     ctx.loadError = null;
     ctx.continueGame();
     toast('세이브를 불러왔어요');
   },
 
-  resetGame() {
+  /** 게임 초기화. withHall이면 명예의 전당도 지운다 */
+  resetGame(withHall = false) {
     clearSavedGame();
+    if (withHall) clearHall();
     useSave(null);
     ctx.weekend = null;
     ctx.lastRace = null;
@@ -454,6 +465,12 @@ const ctx = {
     toast('게임을 초기화했어요');
   },
 };
+
+/** 은퇴한 드라이버 모드 세이브면 명예의 전당에 남긴다 (이미 있으면 그대로) */
+function recordHall() {
+  const entry = ctx.save ? hallEntry(ctx.baseWorld, ctx.save) : null;
+  if (entry) mergeHall([entry]);
+}
 
 /** 지금 세이브와 그에 맞춘 세계를 정한다 */
 function useSave(save) {
@@ -496,6 +513,7 @@ async function start() {
   ctx.storageOk = canStore();
   const loaded = loadSavedGame(world);
   useSave(loaded.save);
+  recordHall();
   ctx.loadError = loaded.error || null;
   root.className = 'app';
   ctx.go('title');

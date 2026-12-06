@@ -4,7 +4,7 @@
 import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
-import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver } from './sim/career.js';
+import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName } from './sim/career.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
 // 3: 4단계-1에서 시즌 넘기기와 드라이버 시장을 넣으며 올림 (drivers, seasonNo, history, signings, offers, news)
@@ -13,7 +13,8 @@ import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isCol
 // 7: 5단계-2에서 드라이버 모드의 내 드라이버(playerDriver)를 넣으며 올림
 // 8: 5단계-4에서 내 드라이버 시즌 목표(playerDriver.seasonGoal)를 넣으며 올림
 // 9: 5단계-5에서 내 드라이버 커리어 기록(history)·시즌 시작 값(seasonStart)·은퇴(retired)를 넣으며 올림
-export const SAVE_VERSION = 9;
+// 10: 5단계-6에서 커리어 평가 점수용 기록(playerDriver.origin, 시즌 기록 칸)과 세이브 코드 속 명예의 전당(hallOfFame)을 넣으며 올림
+export const SAVE_VERSION = 10;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -178,6 +179,14 @@ export function migrateSave(world, save) {
       if (pd.retired === undefined) pd.retired = null;
     }
     s.version = 9;
+  }
+  if (s.version === 9) {
+    // 9 → 10: 커리어 평가용 출발점. 처음 잠재력은 지금 잠재력으로, 첫 팀 예상 순위는 모름(null)
+    const pd = s.mode === 'driver' ? s.playerDriver : null;
+    if (pd && typeof pd === 'object' && !pd.origin && pd.potential) {
+      pd.origin = { ps: Object.values(pd.potential).reduce((a, b) => a + b, 0), rk: null };
+    }
+    s.version = 10;
   }
   return s;
 }
@@ -364,9 +373,9 @@ function checksum(text) {
   return hashSeed(text).toString(36);
 }
 
-/** 세이브를 복사할 수 있는 글자(세이브 코드)로 바꾼다 */
-export function exportSaveCode(save) {
-  const json = JSON.stringify(save);
+/** 세이브를 복사할 수 있는 글자(세이브 코드)로 바꾼다. hall: 명예의 전당 (있으면 코드에 같이 넣는다, 세이브 버전 10) */
+export function exportSaveCode(save, hall = []) {
+  const json = JSON.stringify(hall.length ? { ...save, hallOfFame: hall } : save);
   return `${CODE_PREFIX}${save.version}.${utf8ToBase64Url(json)}.${checksum(json)}`;
 }
 
@@ -396,7 +405,98 @@ export function importSaveCode(world, input) {
   } catch (err) {
     throw new Error('세이브 코드를 읽을 수 없어요');
   }
-  return checkSave(world, raw);
+  // 명예의 전당은 세이브와 따로 저장하므로 떼어서 돌려준다 (save.hallOfFame, 부른 쪽에서 mergeHall 후 지운다)
+  const hall = raw && raw.hallOfFame !== undefined ? checkHall(raw.hallOfFame) : [];
+  if (raw && typeof raw === 'object') delete raw.hallOfFame;
+  const save = checkSave(world, raw);
+  save.hallOfFame = hall;
+  return save;
+}
+
+// ---------- 명예의 전당 (5단계-6, 세이브와 따로 저장: 새 커리어·게임 초기화에도 남는다) ----------
+// 한 줄: { k 같은 커리어를 두 번 넣지 않기 위한 열쇠, n 이름, na 국적, s 총점, gr 등급, ti 칭호, se 시즌 수, y1 첫 시즌, y2 마지막 시즌, ch 챔피언, w 우승, t 마지막 팀 id }
+const HALL_KEY = 'racingManager.hallOfFame';
+/** 명예의 전당에 남기는 최대 수 (넘치면 점수 낮은 쪽부터 뺀다) */
+export const HALL_MAX = 100;
+const GRADES = ['S', 'A', 'B', 'C', 'D'];
+
+/** 점수 높은 순 (같으면 먼저 은퇴한 순) */
+function sortHall(list) {
+  return [...list].sort((a, b) => b.s - a.s || a.y2 - b.y2 || a.k.localeCompare(b.k)).slice(0, HALL_MAX);
+}
+
+/** 명예의 전당 목록이 올바른지 검사한다. 올바른 목록(정렬)을 돌려주고, 망가졌으면 쉬운 말 오류 */
+export function checkHall(list) {
+  const BAD = '명예의 전당 정보가 망가졌어요';
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if (!Array.isArray(list) || list.length > HALL_MAX * 2) throw new Error(BAD);
+  for (const e of list) {
+    if (!e || typeof e.k !== 'string' || !e.k || e.k.length > 120 || typeof e.n !== 'string' || cleanName(e.n) !== e.n || !e.n ||
+      typeof e.na !== 'string' || typeof e.ti !== 'string' || !e.ti || e.ti.length > 30 || typeof e.t !== 'string' || !GRADES.includes(e.gr) ||
+      !int(e.s, 0, 100) || !int(e.se, 0, 100) || !int(e.y1, 1900, 3000) || !int(e.y2, 1900, 3000) || !int(e.ch, 0, 100) || !int(e.w, 0, 10000)) {
+      throw new Error(BAD);
+    }
+  }
+  return sortHall(list);
+}
+
+/** 은퇴한 드라이버 모드 세이브에서 명예의 전당 한 줄을 만든다 (은퇴하지 않았으면 null). world: 기본 데이터 */
+export function hallEntry(world, save) {
+  const pd = save && save.mode === 'driver' ? save.playerDriver : null;
+  if (!pd || !pd.retired) return null;
+  const ev = evaluateCareer(world, pd);
+  const h = pd.history;
+  return {
+    k: `${save.seed}:${pd.name}:${pd.retired.y}`,
+    n: pd.name,
+    na: pd.nationality,
+    s: ev.total,
+    gr: ev.grade,
+    ti: ev.title,
+    se: h.length,
+    y1: h.length ? h[0].y : pd.retired.y,
+    y2: pd.retired.y,
+    ch: ev.facts.championships,
+    w: ev.facts.wins,
+    t: pd.contract.teamId,
+  };
+}
+
+/** 브라우저에 저장된 명예의 전당 (없거나 망가졌으면 빈 목록) */
+export function loadHall() {
+  const s = storage();
+  if (!s) return [];
+  try {
+    return checkHall(JSON.parse(s.getItem(HALL_KEY) || '[]'));
+  } catch (err) {
+    return [];
+  }
+}
+
+function storeHall(list) {
+  const s = storage();
+  if (!s) return false;
+  try {
+    s.setItem(HALL_KEY, JSON.stringify(sortHall(list)));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+/** 명예의 전당에 더한다 (같은 열쇠는 새 것으로 바꾼다). 돌려주는 값: 새 목록 */
+export function mergeHall(entries) {
+  const map = new Map(loadHall().map((e) => [e.k, e]));
+  for (const e of entries || []) if (e) map.set(e.k, e);
+  const list = sortHall([...map.values()]);
+  storeHall(list);
+  return list;
+}
+
+/** 명예의 전당을 모두 지운다 */
+export function clearHall() {
+  const s = storage();
+  if (s) s.removeItem(HALL_KEY);
 }
 
 // ---------- 시즌 진행 ----------

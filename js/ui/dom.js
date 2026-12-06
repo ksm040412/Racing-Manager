@@ -49,7 +49,7 @@ export function toast(message) {
  * 화면 안의 확인 창 (브라우저 기본 팝업 대신).
  * 돌려주는 값: 확인을 누르면 true, 취소면 false (Promise)
  */
-export function confirmDialog({ title, message, confirmLabel = '확인', cancelLabel = '취소', danger = false }) {
+export function confirmDialog({ title, message, confirmLabel = '확인', cancelLabel = '취소', danger = false, extra = null }) {
   return new Promise((resolve) => {
     const overlay = el('div', 'overlay');
     const dialog = el('div', 'dialog');
@@ -68,7 +68,7 @@ export function confirmDialog({ title, message, confirmLabel = '확인', cancelL
         e.preventDefault();
         close(false);
       } else if (e.key === 'Tab') {
-        const items = dialog.querySelectorAll('button');
+        const items = dialog.querySelectorAll('button, input');
         const first = items[0];
         const last = items[items.length - 1];
         if (e.shiftKey && document.activeElement === first) {
@@ -88,6 +88,7 @@ export function confirmDialog({ title, message, confirmLabel = '확인', cancelL
       dialog.appendChild(h);
     }
     if (message) dialog.appendChild(el('p', 'dialog-message', message));
+    if (extra) dialog.appendChild(extra); // 추가 선택지 (예: 체크 상자). 결과는 부른 쪽에서 extra를 읽는다
     const actions = box(
       'dialog-actions',
       button(cancelLabel, () => close(false), 'ghost'),

@@ -1675,3 +1675,38 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .drv-career-num { font-size: 1.8rem; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .drv-career-teams { display: flex; flex-wrap: wrap; gap: 8px; }
 .drv-career-table tr.drv-row-champ td { color: var(--accent); font-weight: 700; }
+
+/* ---------- 커리어 평가 점수·명예의 전당 (5단계-6) ---------- */
+.tab-icon-hall { border-radius: 4px 4px 50% 50%; border-top-width: 4px; }
+.grade-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 8px; font-weight: 900; font-size: 1.05rem; color: #121417; background: var(--text-dim); }
+.grade-S { background: var(--accent); }
+.grade-A { background: var(--ok); }
+.grade-B { background: #6cb4ff; }
+.grade-C { background: var(--warn); }
+.grade-D { background: #8a8f98; }
+.grade-badge-big { min-width: 64px; height: 64px; font-size: 2.2rem; border-radius: 14px; }
+.career-score { border-top: 4px solid var(--team); }
+.career-score-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.career-score-total { display: flex; align-items: baseline; gap: 6px; }
+.career-score-num { font-size: 4rem; line-height: 1; font-weight: 900; font-style: italic; color: var(--accent); font-variant-numeric: tabular-nums; }
+.career-score-of { color: var(--text-dim); font-weight: 700; }
+.career-score-grade { display: flex; align-items: center; gap: 12px; }
+.career-score-title { font-size: 1.25rem; font-weight: 800; }
+.career-score-bars { display: flex; flex-direction: column; gap: 8px; }
+.career-score-row { grid-template-columns: 56px 1fr 84px; }
+.career-score-row .bar { height: 10px; border-radius: 5px; }
+.career-score-row .stat-value { white-space: nowrap; }
+.career-score-line { margin: 14px 0 6px; font-size: 1.05rem; font-weight: 700; }
+.career-highlights { margin: 6px 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.hall-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hall-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border-left: 4px solid var(--team, var(--line)); }
+.hall-rank { flex: none; width: 28px; text-align: center; font-weight: 900; font-size: 1.1rem; color: var(--text-dim); }
+.hall-top .hall-rank { color: var(--accent); }
+.hall-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hall-name-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.hall-name { font-size: 1.05rem; }
+.hall-title { color: var(--accent); font-weight: 700; font-size: 0.9rem; }
+.hall-score { flex: none; display: flex; align-items: center; gap: 8px; }
+.hall-score-num { font-size: 1.5rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.dialog-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; cursor: pointer; }
+.dialog-check input { width: 24px; height: 24px; margin: 0; accent-color: var(--danger); }

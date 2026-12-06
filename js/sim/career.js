@@ -24,6 +24,47 @@ export const TRAITS = ['money', 'winner', 'loyal', 'balanced'];
 export const MAX_DRIVERS = 36;
 const SEATS = 2;
 
+/**
+ * 드라이버 커리어 평가 점수 기준 (5단계-6, evaluateCareer). 숫자만 바꿔서 조절한다.
+ * 항목 배점: 성취 40, 성장 25, 꾸준함 15, 도전 10, 평판 10 (합 100). 항목은 배점을 넘지 못하고,
+ * 항목 안의 작은 점수(예: 우승)도 각자 상한(cap)이 있어서 한 가지만 잘해서는 그 항목도 다 못 채운다.
+ */
+export const CAREER_SCORE = {
+  // 등급: 이 점수 이상 (위에서부터)
+  grades: [['S', 90], ['A', 75], ['B', 60], ['C', 40], ['D', 0]],
+  achievement: {
+    max: 40,
+    champion: 6, championCap: 18, // 드라이버 챔피언 한 번에 6점, 18점까지 (세 번)
+    win: 0.6, winCap: 10, // 우승 한 번에 0.6점, 10점까지 (17번)
+    podium: 0.3, podiumCap: 6, // 포디움 한 번에 0.3점, 6점까지 (20번)
+    bestPlace: [[1, 6], [2, 5.5], [3, 5], [5, 4.5], [10, 2.5], [15, 1]], // 최고 시즌 드라이버 순위 [이 순위 안, 점수]
+  },
+  growth: {
+    max: 25,
+    gainPerPoint: 0.1, gainCap: 10, // 처음 능력치 합계보다 최고 때 오른 1점마다 (합계 +100이면 10점)
+    potentialFrom: 0.85, potentialTo: 1.0, potentialPoints: 15, // 잠재력 달성률(최고 합계 / 처음 잠재력 합계) 85% → 0점, 100% → 15점
+  },
+  consistency: {
+    max: 15,
+    seasonsFull: 12, seasonsPoints: 6, // 시즌 수 (12시즌이면 6점)
+    pointsRateFull: 0.8, pointsRatePoints: 5, // 포인트를 딴 레이스 비율 (80%면 5점. 처음 조금이 더 크게 오르도록 제곱근으로)
+    dnfRateZero: 0.3, dnfPoints: 4, // 리타이어·실격 비율 0%면 4점, 30% 이상이면 0점
+  },
+  challenge: {
+    max: 10,
+    perStep: 1.5, stepCap: 6, // 첫 팀 예상 순위보다 가장 좋았던 팀 예상 순위가 한 계단 오를 때마다
+    topTeam: [[1, 4], [3, 3], [6, 2], [8, 1]], // 가장 좋았던 팀 예상 순위 [이 순위 안, 점수]
+  },
+  reputation: {
+    max: 10,
+    finalPoints: 5, // 최종 평판 100이면 5점
+    trustFrom: 20, trustTo: 70, trustPoints: 5, // 평균 팀 신뢰도 20 → 0점, 70 → 5점
+  },
+  // 칭호 조건에 쓰는 기준
+  // climbFrom/climbTo: 첫 팀 예상 순위가 climbFrom위 이하였는데 climbTo위 안 팀까지. talentStars·talentWins: 잠재력 별이 많은데 우승이 이보다 적으면 "피지 못한 재능"
+  titles: { climbFrom: 8, climbTo: 2, longSeasons: 18, shortSeasons: 5, talentStars: 4, talentWins: 3, manyWins: 8, steadyRate: 0.5 },
+};
+
 // ---------- 드라이버 목록 ----------
 
 export function packDriver(d) {
@@ -819,7 +860,9 @@ export function signFirstContract(world, save, driver, offer) {
   pd.seasonGoal = { ...offer.goal, year: save.seasonYear, done: false };
   // 커리어 기록·시즌 시작 값·은퇴 (세이브 버전 9)
   pd.history = [];
-  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation };
+  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, rk: offer.rank };
+  // 커리어 평가용 출발점 (세이브 버전 10): 처음 잠재력 합계, 첫 팀 예상 순위
+  pd.origin = { ps: statSum(pd.potential), rk: offer.rank };
   pd.retired = null;
   save.mode = 'driver';
   save.playerDriver = pd;
@@ -854,7 +897,15 @@ export function checkPlayerDriver(world, save) {
   const ss = pd.seasonStart;
   if (!ss || !ss.stats || !DRIVER_STATS.every((k) => num(ss.stats[k], 0, 100)) || !num(ss.reputation, 0, 100)) throw new Error(CAREER);
   const HKEYS = ['y', 'a', 'p', 'pts', 'w', 'pd', 'c', 'ch', 'g', 'ss', 'rep'];
-  if (!Array.isArray(pd.history) || !pd.history.every((h) => h && world.teams.some((t) => t.id === h.t) && HKEYS.every((k) => num(h[k], 0, 100000)))) throw new Error(CAREER);
+  // 버전 10에서 더한 칸(n, pf, dnf, tr, fw, fpd, rk, bg)은 예전 시즌 기록에는 없을 수 있다
+  const OPT = ['n', 'pf', 'dnf', 'tr', 'fw', 'fpd', 'rk'];
+  const okEntry = (h) => h && world.teams.some((t) => t.id === h.t) && HKEYS.every((k) => num(h[k], 0, 100000)) &&
+    OPT.every((k) => h[k] === undefined || num(h[k], 0, 100000)) &&
+    (h.bg === undefined || (Array.isArray(h.bg) && h.bg.length === 3 && h.bg.every((v) => num(v, 0, 100))));
+  if (!Array.isArray(pd.history) || !pd.history.every(okEntry)) throw new Error(CAREER);
+  const o = pd.origin;
+  if (!o || !num(o.ps, 0, 1000) || !(o.rk === null || num(o.rk, 1, 100))) throw new Error(CAREER);
+  if (ss.rk !== undefined && !num(ss.rk, 1, 100)) throw new Error(CAREER);
   const r = pd.retired;
   if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why))) throw new Error(CAREER);
 }
@@ -1076,7 +1127,7 @@ export function applyRaceResult(world, save, result, events = []) {
   else if (finished && me.position <= 3) addRep('podium', rp.podium);
   if (finished && expected - me.position >= 3) addRep('aboveExpected', rp.aboveExpected);
   const scored = (r) => r.p !== null && pointsFor(world, r.p, r.s) > 0;
-  const now = { y: save.seasonYear, r: save.round, p: finished ? me.position : null, s: me ? me.status : 'dnf', xp, t: trust };
+  const now = { y: save.seasonYear, r: save.round, p: finished ? me.position : null, s: me ? me.status : 'dnf', xp, t: trust, g: me ? me.gridPosition : null };
   let streak = 0;
   for (const r of [...pd.records, now].reverse()) {
     if (scored(r)) break;
@@ -1123,7 +1174,11 @@ export function spendTrainingPoint(world, driver, stat) {
 // ---- 시즌 끝, 계약, 은퇴, 커리어 (5단계-5). 규칙 숫자는 world.json driverMode.reputation / contracts / retire ----
 // 세이브 버전 9에서 playerDriver에 더한 것:
 //   history: [{ y 연도, t 팀, a 나이, p 드라이버 순위, pts 포인트, w 우승, pd 포디움, c 팀 순위, ch 챔피언(1/0), g 시즌 목표 달성(1/0), ss 시즌 끝 능력치 합계, rep 평판 }]
-//   seasonStart: { stats, reputation } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
+//   seasonStart: { stats, reputation, rk(버전 10: 이번 시즌 팀 예상 순위) } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
+// 세이브 버전 10에서 더한 것 (커리어 평가 점수용):
+//   origin: { ps 처음 잠재력 합계, rk 첫 팀 예상 순위(모르면 null) }
+//   history 칸 더하기: n 레이스 수, pf 포인트 레이스, dnf 리타이어·실격, tr 평균 신뢰도, rk 팀 예상 순위, fw 첫 우승 라운드, fpd 첫 포디움 라운드, bg [라운드, 출발, 도착]
+//   records 칸 더하기: g 출발 순위
 //   retired: null | { y 은퇴한 시즌, age, why: 'age' | 'decline' | 'noOffers' | 'choice' }
 
 /** 평판을 바꾼다 (0·100 가까이에서는 그쪽으로 가는 양이 줄어든다). 새 평판 (소수 첫째 자리) */
@@ -1287,16 +1342,48 @@ export function endSeasonReview(world, save) {
   };
 }
 
+/**
+ * 이번 시즌 레이스 기록(records)에서 커리어 평가에 쓸 것을 뽑는다 (세이브 버전 10):
+ * { n 레이스 수, pf 포인트 레이스, dnf 리타이어·실격, tr 평균 신뢰도, fw 첫 우승 라운드, fpd 첫 포디움 라운드, bg [라운드, 출발, 도착] 가장 많이 올라온 레이스 }
+ * 없는 것은 넣지 않는다
+ */
+function seasonFacts(world, pd) {
+  const recs = pd.records;
+  const out = { n: recs.length, pf: 0, dnf: 0 };
+  if (!recs.length) return out;
+  // 신뢰도는 레이스마다 변화량(t)만 있으므로 시즌 끝 값에서 거꾸로 되짚는다
+  let level = pd.trust;
+  let sum = 0;
+  for (let i = recs.length - 1; i >= 0; i--) {
+    sum += level;
+    level -= recs[i].t;
+  }
+  out.tr = Math.round(sum / recs.length);
+  let best = null;
+  for (const r of recs) {
+    if (r.p !== null && pointsFor(world, r.p, r.s) > 0) out.pf += 1;
+    if (r.s !== 'finished') out.dnf += 1;
+    if (r.p === 1 && out.fw === undefined) out.fw = r.r;
+    if (r.p !== null && r.p <= 3 && out.fpd === undefined) out.fpd = r.r;
+    if (r.p !== null && Number.isInteger(r.g) && r.g - r.p > 0 && (!best || r.g - r.p > best[1] - best[2])) best = [r.r, r.g, r.p];
+  }
+  if (best) out.bg = best;
+  return out;
+}
+
 /** 이번 시즌을 커리어 기록에 넣고 시즌 평판을 반영한다 (같은 시즌을 두 번 넣지 않는다) */
-function closeSeason(save, review) {
+function closeSeason(world, save, review) {
   const pd = save.playerDriver;
   if (pd.history.some((h) => h.y === review.year)) return;
   const s = review.summary;
   pd.reputation = review.reputation.to;
-  pd.history.push({
+  const entry = {
     y: review.year, t: pd.contract.teamId, a: pd.age, p: s.position, pts: s.points, w: s.wins, pd: s.podiums,
     c: s.team.position, ch: s.champion ? 1 : 0, g: review.goalMet ? 1 : 0, ss: review.statSum.to, rep: pd.reputation,
-  });
+    ...seasonFacts(world, pd),
+  };
+  if (pd.seasonStart && Number.isInteger(pd.seasonStart.rk)) entry.rk = pd.seasonStart.rk;
+  pd.history.push(entry);
 }
 
 /** 고른 제안이 시즌 끝 평가의 제안 중 하나인지 확인하고 평가 쪽 제안을 돌려준다 */
@@ -1326,7 +1413,7 @@ export function startDriverSeason(world, save, choice = {}) {
   }
   const oldTeam = pd.contract.teamId;
   const seed = seasonSeed(save);
-  closeSeason(save, review);
+  closeSeason(world, save, review);
   const out = startNextSeason(world, save, { playerTeamId: offer ? offer.teamId : oldTeam });
 
   // 나이 +1, 성장·하락 (AI와 같은 규칙의 변화량을 지금 능력치에 더한다)
@@ -1360,7 +1447,7 @@ export function startDriverSeason(world, save, choice = {}) {
   const live = worldForSave(world, save);
   const rank = expectedRanks(live, save.cars).get(pd.contract.teamId);
   pd.seasonGoal = { ...goalFor(world, rank), year: next, done: false };
-  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation };
+  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, rk: rank };
   pd.records = [];
   syncPlayerDriver(save);
   save.news = out.news;
@@ -1373,7 +1460,7 @@ export function retireDriver(world, save) {
   if (pd.retired) return pd.retired;
   if (save.round < world.circuits.length) throw new Error('시즌이 끝난 뒤에 은퇴할 수 있어요');
   const review = endSeasonReview(world, save);
-  closeSeason(save, review);
+  closeSeason(world, save, review);
   pd.retired = { y: review.year, age: pd.age, why: review.retire.reason || 'choice' };
   return pd.retired;
 }
@@ -1403,4 +1490,159 @@ export function careerSummary(save) {
     retired: pd.retired || null,
     rows: h,
   };
+}
+
+// ---- 커리어 평가 점수 (5단계-6). 기준 숫자는 이 파일 맨 위 CAREER_SCORE ----
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const lin = (x, from, to) => clamp01((x - from) / (to - from));
+const one = (x) => Math.round(x * 10) / 10;
+
+/** 등급 (S/A/B/C/D) */
+export function careerGrade(total) {
+  return CAREER_SCORE.grades.find(([, min]) => total >= min)[0];
+}
+
+const GRADE_LEAD = {
+  S: '한 시대를 지배한 커리어.',
+  A: '정상급에서 오래 경쟁한 훌륭한 커리어.',
+  B: '실력으로 자리를 지킨 탄탄한 커리어.',
+  C: '쉽지 않은 길에서 끝까지 버틴 커리어.',
+  D: '끝내 꽃피우지 못한 아쉬운 커리어.',
+};
+
+/**
+ * 드라이버 커리어를 채점한다 (화면을 건드리지 않는다). world: 기본 데이터(world.json), driver: playerDriver (history, origin, 평판 등)
+ * 돌려주는 값: { total(0~100), grade, title, summary(한 줄 총평), highlights: [글 최대 3개],
+ *   parts: [{ key, label, score, max }] (성취·성장·꾸준함·도전·평판), facts: { seasons, wins, podiums, championships, best, startRank, bestRank, potentialRate, pointsRate, dnfRate, avgTrust, stars } }
+ */
+export function evaluateCareer(world, driver) {
+  const K = CAREER_SCORE;
+  const h = driver.history || [];
+  const sum = (k) => h.reduce((t, x) => t + (x[k] || 0), 0);
+  const seasons = h.length;
+  const championships = sum('ch');
+  const wins = sum('w');
+  const podiums = sum('pd');
+  const best = seasons ? Math.min(...h.map((x) => x.p)) : null;
+
+  // 성취: 챔피언·우승·포디움·최고 시즌 순위
+  const a = K.achievement;
+  const placeHit = best ? a.bestPlace.find(([rank]) => best <= rank) : null;
+  const achievement = Math.min(a.max,
+    Math.min(a.championCap, championships * a.champion) + Math.min(a.winCap, wins * a.win) + Math.min(a.podiumCap, podiums * a.podium) + (placeHit ? placeHit[1] : 0));
+
+  // 성장: 처음 능력치 합계 → 최고 합계, 처음 잠재력 대비 달성률
+  const g = K.growth;
+  const startSum = world.driverMode.create.total;
+  const peak = Math.max(startSum, statSum(driver.stats), ...h.map((x) => x.ss));
+  const potentialSum = driver.origin && driver.origin.ps ? driver.origin.ps : statSum(driver.potential);
+  const potentialRate = peak / potentialSum;
+  const growth = Math.min(g.max, Math.min(g.gainCap, (peak - startSum) * g.gainPerPoint) + lin(potentialRate, g.potentialFrom, g.potentialTo) * g.potentialPoints);
+
+  // 꾸준함: 시즌 수, 포인트 레이스 비율, 리타이어 비율 (레이스 수가 기록된 시즌만)
+  const c = K.consistency;
+  const counted = h.filter((x) => x.n > 0);
+  const races = counted.reduce((t, x) => t + x.n, 0);
+  const pointsRate = races ? counted.reduce((t, x) => t + x.pf, 0) / races : null;
+  const dnfRate = races ? counted.reduce((t, x) => t + x.dnf, 0) / races : null;
+  const consistency = Math.min(c.max,
+    lin(seasons, 0, c.seasonsFull) * c.seasonsPoints +
+    (pointsRate === null ? 0 : Math.sqrt(lin(pointsRate, 0, c.pointsRateFull)) * c.pointsRatePoints) +
+    (dnfRate === null ? 0 : (1 - lin(dnfRate, 0, c.dnfRateZero)) * c.dnfPoints));
+
+  // 도전: 첫 팀 예상 순위 → 가장 좋았던 팀 예상 순위 (기록이 없는 시즌은 기본 데이터의 예상 순위로)
+  const ch = K.challenge;
+  let baseRanks = null;
+  const rankOf = (x) => {
+    if (Number.isInteger(x.rk)) return x.rk;
+    if (!baseRanks) baseRanks = expectedRanks(world, Object.fromEntries(world.cars.map((car) => [car.id, car])));
+    return baseRanks.get(x.t);
+  };
+  const ranks = h.map(rankOf);
+  const startRank = driver.origin && Number.isInteger(driver.origin.rk) ? driver.origin.rk : ranks.length ? ranks[0] : null;
+  const bestRank = ranks.length ? Math.min(...ranks) : startRank;
+  const topHit = bestRank ? ch.topTeam.find(([rank]) => bestRank <= rank) : null;
+  const challenge = startRank === null ? 0 : Math.min(ch.max, Math.min(ch.stepCap, Math.max(0, startRank - bestRank) * ch.perStep) + (topHit ? topHit[1] : 0));
+
+  // 평판: 최종 평판, 평균 팀 신뢰도
+  const r = K.reputation;
+  const trusts = h.filter((x) => typeof x.tr === 'number').map((x) => x.tr);
+  const avgTrust = trusts.length ? trusts.reduce((t, x) => t + x, 0) / trusts.length : driver.trust;
+  const reputation = Math.min(r.max, (driver.reputation / 100) * r.finalPoints + lin(avgTrust, r.trustFrom, r.trustTo) * r.trustPoints);
+
+  const parts = [
+    { key: 'achievement', label: '성취', score: one(achievement), max: a.max },
+    { key: 'growth', label: '성장', score: one(growth), max: g.max },
+    { key: 'consistency', label: '꾸준함', score: one(consistency), max: c.max },
+    { key: 'challenge', label: '도전', score: one(challenge), max: ch.max },
+    { key: 'reputation', label: '평판', score: one(reputation), max: r.max },
+  ];
+  // 총점은 소수점 아래를 버린다 (89.5점이 반올림으로 S가 되지 않게). 1e-9는 계산 오차 보정
+  const total = Math.max(0, Math.min(100, Math.floor(achievement + growth + consistency + challenge + reputation + 1e-9)));
+  const grade = careerGrade(total);
+  const avgPotential = potentialSum / DRIVER_STATS.length;
+  const stars = 1 + world.driverMode.potential.stars.filter((x) => avgPotential >= x).length;
+  const facts = { seasons, wins, podiums, championships, best, startRank, bestRank, potentialRate: one(potentialRate * 100) / 100, pointsRate, dnfRate, avgTrust: Math.round(avgTrust), stars };
+  return { total, grade, title: careerTitle(grade, facts), summary: careerLine(grade, facts), highlights: careerHighlights(world, h, ranks), parts, facts };
+}
+
+/** 칭호: 특징이 뚜렷하면 그 칭호, 아니면 등급 칭호 (위에서부터 먼저 맞는 것) */
+function careerTitle(grade, f) {
+  const t = CAREER_SCORE.titles;
+  if (f.championships >= 3) return '왕조의 지배자';
+  if (f.championships >= 2) return '다회 챔피언';
+  if (grade === 'S') return '살아 있는 전설';
+  if (f.startRank >= t.climbFrom && f.bestRank <= t.climbTo) return '밑바닥에서 정상까지';
+  if (f.championships === 1) return '월드 챔피언';
+  if (f.wins >= t.manyWins) return '무관의 제왕';
+  if (f.stars >= t.talentStars && f.wins < t.talentWins) return '피지 못한 재능';
+  if (f.seasons >= t.longSeasons) return '철인 드라이버';
+  if (f.seasons <= t.shortSeasons) return '스쳐 간 유망주';
+  if (f.pointsRate !== null && f.pointsRate >= t.steadyRate && f.wins === 0) return '꾸준함의 대명사';
+  return { A: '스타 드라이버', B: '실력파 드라이버', C: '성실한 드라이버', D: '도전자' }[grade];
+}
+
+/** 한 줄 총평 */
+function careerLine(grade, f) {
+  const bits = [`${f.seasons}시즌`];
+  if (f.championships) bits.push(`챔피언 ${f.championships}번`);
+  if (f.wins) bits.push(`우승 ${f.wins}번`);
+  else if (f.podiums) bits.push(`포디움 ${f.podiums}번`);
+  else if (f.best) bits.push(`최고 ${f.best}위`);
+  return `${GRADE_LEAD[grade]} ${bits.join(', ')}.`;
+}
+
+/** 하이라이트 최대 3개: 첫 챔피언, 첫 우승, 최고의 시즌, 가장 큰 역전, 첫 포디움, 팀 올라가기. 기록에 있는 것만 */
+function careerHighlights(world, h, ranks) {
+  const out = [];
+  const circuit = (round) => (Number.isInteger(round) && world.circuits[round - 1] ? world.circuits[round - 1].name : null);
+  const title = h.find((x) => x.ch);
+  if (title) out.push(`${title.y} 시즌 드라이버 챔피언 (${title.a}세, ${title.pts}점)`);
+  const firstWin = h.find((x) => x.w > 0);
+  if (firstWin) {
+    const where = circuit(firstWin.fw);
+    out.push(where ? `${firstWin.y} ${where}에서 첫 우승 (${firstWin.a}세)` : `${firstWin.y} 시즌 첫 우승 (${firstWin.a}세)`);
+  }
+  const bestSeason = [...h].sort((x, y) => x.p - y.p || y.pts - x.pts)[0];
+  if (bestSeason && bestSeason.pts > 0 && !(title && bestSeason === title)) {
+    out.push(`최고의 시즌: ${bestSeason.y} 드라이버 순위 ${bestSeason.p}위 (${bestSeason.pts}점${bestSeason.w ? `, 우승 ${bestSeason.w}번` : ''})`);
+  }
+  let gain = null;
+  for (const x of h) if (Array.isArray(x.bg) && (!gain || x.bg[1] - x.bg[2] > gain.bg[1] - gain.bg[2])) gain = x;
+  if (gain && gain.bg[1] - gain.bg[2] >= 3 && circuit(gain.bg[0])) {
+    out.push(`가장 큰 역전: ${gain.y} ${circuit(gain.bg[0])} ${gain.bg[1]}위 출발 → ${gain.bg[2]}위 (${gain.bg[1] - gain.bg[2]}계단)`);
+  }
+  const firstPodium = h.find((x) => x.pd > 0);
+  if (firstPodium && !firstWin) {
+    const where = circuit(firstPodium.fpd);
+    out.push(where ? `${firstPodium.y} ${where}에서 첫 포디움 (${firstPodium.a}세)` : `${firstPodium.y} 시즌 첫 포디움 (${firstPodium.a}세)`);
+  }
+  if (ranks.length > 1) {
+    const bestRank = Math.min(...ranks);
+    const i = ranks.indexOf(bestRank);
+    const team = world.teams.find((t) => t.id === h[i].t);
+    if (bestRank < ranks[0] && i > 0 && team) out.push(`${h[i].y} 시즌 ${team.name} 합류: 예상 ${ranks[0]}위 팀에서 ${bestRank}위 팀까지`);
+  }
+  return out.slice(0, 3);
 }

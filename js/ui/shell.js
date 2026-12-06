@@ -14,6 +14,7 @@ export const DRIVER_TABS = [
   ['driverHome', '홈', 'home'],
   ['driverTraining', '훈련', 'standings'],
   ['driverTeam', '팀', 'team'],
+  ['driverHall', '명예의 전당', 'hall'],
 ];
 
 export function renderShell(ctx, activeTab, content) {
