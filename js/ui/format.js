@@ -53,13 +53,24 @@ export function overtakingLabel(difficulty) {
   return '매우 어려움';
 }
 
-/** 서킷 성격 설명 */
+/** 서킷 성격 설명 (시가지는 서킷마다 추월 난이도가 달라서 circuitNote가 따로 고른다) */
 export const CIRCUIT_TYPE_NOTE = {
   고속: '직선이 길어 엔진 힘이 중요해요',
   시가지: '도로가 좁아 추월이 어렵고 예선이 중요해요',
   테크니컬: '코너가 많아 공력(다운포스)이 중요해요',
   밸런스: '엔진과 공력이 고르게 중요해요',
 };
+
+/** 서킷 한 곳의 성격 설명: 시가지는 추월 난이도(overtakingLabel과 같은 구간)와 직선(엔진 비중)에 맞춘다 */
+export function circuitNote(circuit) {
+  if (circuit.type !== '시가지') return CIRCUIT_TYPE_NOTE[circuit.type] || '';
+  const d = circuit.overtakingDifficulty;
+  const longStraight = circuit.powerWeight >= 0.55;
+  if (d > 75) return '도로가 좁아 추월이 아주 어렵고 예선이 가장 중요해요';
+  if (d > 55) return '시내 도로라 추월이 어려운 편이고 예선이 중요해요';
+  if (d > 35) return longStraight ? '시내 도로지만 긴 직선이 있어 추월할 곳이 꽤 있어요' : '시내 도로지만 추월할 곳이 꽤 있어요. 그래도 예선이 중요해요';
+  return longStraight ? '시내 도로지만 아주 긴 직선이 있어 추월이 쉬운 편이에요' : '시내 도로지만 넓어서 추월이 쉬운 편이에요';
+}
 
 /** 레이스 결과 한 줄의 순위 글자: "3위" / "리타이어" / "실격" */
 export function placeLabel(row) {
