@@ -13,7 +13,6 @@ import {
   setLapGame,
 } from '../sim/qualifying.js';
 import { qualiLapGame } from './quali-game.js';
-import { lockSetup } from './setup-panel.js';
 
 /** 예선 패널. redraw: 예선이 바뀌었을 때 화면 전체를 다시 그리는 함수 */
 export function qualiPanel(ctx, circuit, team, redraw) {
@@ -63,8 +62,6 @@ export function qualiPanel(ctx, circuit, team, redraw) {
     panel.appendChild(el('p', 'field-label', `${sess.name} 지시`));
     panel.appendChild(orderGrid);
     const run = () => {
-      // 첫 단계를 시작할 때 차량 세팅을 잠그고 효과를 정한다 (세팅 미니게임이 꺼져 있으면 0)
-      if (q.sessionIndex === 0) q.setupDelta = !ctx.settings || ctx.settings.setupGame !== false ? lockSetup(world, wk) : 0;
       const orders = {};
       for (const d of team.drivers) if (sess.entrants.includes(d.id)) orders[d.id] = wk.qualiOrders[d.id];
       runQualifyingSession(world, q, orders);
@@ -75,8 +72,10 @@ export function qualiPanel(ctx, circuit, team, redraw) {
     const go = button(`${sess.name} 시작`, () => {
       // 예선 마지막 랩 미니게임 (설정에서 켜져 있고, 이번 단계에 내 드라이버가 있으면)
       const mine = team.drivers.filter((d) => sess.entrants.includes(d.id));
+      // 마지막 단계(Q3)에서만 (개발자 요청)
+      const last = q.sessionIndex === cfg.sessions.length - 1;
       const on = !ctx.settings || ctx.settings.qualiGame !== false;
-      if (!on || !mine.length) return run();
+      if (!on || !last || !mine.length) return run();
       qualiLapGame(world, circuit, { session: sess.name, names: mine.map((d) => d.name), color: team.color }, (grades) => {
         if (grades) setLapGame(world, q, grades);
         run();
