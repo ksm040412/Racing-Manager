@@ -330,11 +330,11 @@ const SETTINGS_KEY = 'racingManager.settings';
 /** 설정 읽기. 없거나 망가졌으면 기본값 */
 export function loadSettings() {
   const s = storage();
-  const base = { testMode: false };
+  const base = { testMode: false, autoPause: true };
   if (!s) return base;
   try {
     const raw = JSON.parse(s.getItem(SETTINGS_KEY) || '{}');
-    return { ...base, testMode: raw.testMode === true };
+    return { ...base, testMode: raw.testMode === true, autoPause: raw.autoPause !== false };
   } catch (err) {
     return base;
   }

@@ -184,6 +184,12 @@ const ctx = {
     toast(`${out.year} 시즌 시작! 오프시즌 소식을 확인하세요`);
   },
 
+  /** 레이스 중 세이프티카·비 때 자동으로 멈출지 */
+  setAutoPause(on) {
+    ctx.settings.autoPause = !!on;
+    saveSettings(ctx.settings);
+  },
+
   setTestMode(on) {
     ctx.settings.testMode = !!on;
     saveSettings(ctx.settings);
