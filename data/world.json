@@ -279,6 +279,34 @@
       ]
     },
     "start": { "trust": 50, "reputation": 0 },
+    "reputation": {
+      "_설명": "평판 0~100 (5단계-5). 레이스마다 우승·포디움·기대보다 잘 달림(+), 포인트 없는 레이스가 poorFrom번 이어지면 그때부터 poor씩(−). 0·100에서 softZone 안쪽은 그쪽으로 가는 양이 줄어든다. fade: 레이스마다 지금 평판의 이 비율만큼 잊힌다(계속 잘해야 유지). season: 시즌 드라이버 순위 [이 순위 안, 평판]. seasonPoor: 순위가 seasonPoorFrom 아래면",
+      "win": 3,
+      "podium": 1.5,
+      "aboveExpected": 1,
+      "poorFrom": 3,
+      "poor": -0.7,
+      "softZone": 30,
+      "fade": 0.01,
+      "season": [[1, 10], [3, 6], [6, 3], [10, 1]],
+      "seasonPoorFrom": 15,
+      "seasonPoor": -4
+    },
+    "contracts": {
+      "_설명": "시즌 끝 계약 제안 (5단계-5). 내 점수 = 종합 능력치 + 젊음 가산 + 평판×repWeight + 시즌 순위 가산(form). 팀 기준 = 그 팀 약한 쪽 드라이버의 같은 점수(+강팀 topBar). 내 점수가 기준 − margin(±noise) 이상이면 제안. 지금 팀은 renewMargin + 신뢰도×trustWeight만큼 더 너그럽다. 강팀(예상 topRank위 안)은 시즌 순위 topPlace위 안이거나 평판 topReputation 이상일 때만 제안한다",
+      "margin": 0,
+      "noise": 2,
+      "repWeight": 0.08,
+      "form": [[3, 3], [6, 2], [10, 1]],
+      "topRank": 3,
+      "topBar": 3,
+      "topPlace": 10,
+      "topReputation": 40,
+      "renewMargin": 1,
+      "trustWeight": 0.04,
+      "lastChanceSalary": 1
+    },
+    "retire": { "_설명": "은퇴 권유: age살부터 능력치 합계가 최고 때보다 statDrop 넘게 떨어지거나, 어느 나이든 제안이 하나도 없으면. forceAge살이 되면 자동 은퇴", "age": 38, "forceAge": 42, "statDrop": 15 },
     "growth": {
       "_설명": "경험치: 레이스마다 기본 + (차량으로 기대되는 순위 - 실제 순위) × 계단당 보너스. 경험치 100마다 훈련 포인트 +1. 훈련: 능력치 한 칸 비용 = costBase + (지금 값 - costFrom) × costPerPoint (반올림, 최소 1)",
       "xpBase": 20,

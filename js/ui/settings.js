@@ -30,7 +30,8 @@ export function renderSettings(ctx) {
     if (ok) ctx.loadFromCode(save);
   }));
 
-  root.appendChild(nameEditor(ctx));
+  // 이름 편집기는 감독 모드만 (드라이버 모드는 내 드라이버 이름이 계약·기록과 묶여 있다)
+  if (ctx.save.mode !== 'driver') root.appendChild(nameEditor(ctx));
 
   const reset = box(
     'panel panel-danger',
@@ -91,7 +92,9 @@ export function renderSettings(ctx) {
   root.appendChild(box(
     'panel',
     el('h2', 'panel-title', '테스트 모드'),
-    el('p', 'hint', '켜면 홈에 "다음 레이스 자동 진행" 버튼이 생겨요. 추천 전략으로 레이스를 바로 끝내요. 시즌을 빨리 끝까지 돌려 볼 때 쓰세요.'),
+    el('p', 'hint', ctx.save.mode === 'driver'
+      ? '켜면 홈에 "다음 레이스 자동 진행" 버튼이 생겨요. 예선과 레이스를 팀 지시대로 바로 끝내고 결과를 보여줘요 (훈련은 직접 해요). 커리어를 빨리 돌려 볼 때 쓰세요.'
+      : '켜면 홈에 "다음 레이스 자동 진행" 버튼이 생겨요. 추천 전략으로 레이스를 바로 끝내요. 시즌을 빨리 끝까지 돌려 볼 때 쓰세요.'),
     box('row', sw, swText),
   ));
 

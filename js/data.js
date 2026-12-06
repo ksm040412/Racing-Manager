@@ -248,6 +248,20 @@ export function validateWorld(world) {
     err('driverMode.offers: count, minRank, salaryNoiseMin, salaryNoiseMax, goals가 필요해요 (마지막 goal의 maxRank는 팀 수 이상)');
   }
   if (!isNum(dm?.start?.trust) || !isNum(dm?.start?.reputation)) err('driverMode.start: trust, reputation이 필요해요');
+  const rep = dm?.reputation;
+  for (const k of ['win', 'podium', 'aboveExpected', 'poorFrom', 'poor', 'softZone', 'fade', 'seasonPoorFrom', 'seasonPoor']) {
+    if (!isNum(rep?.[k])) err(`driverMode.reputation.${k}: 숫자가 필요해요`);
+  }
+  if (!(rep?.softZone > 0) || !Array.isArray(rep?.season) || !rep.season.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum))) {
+    err('driverMode.reputation: softZone(0보다 큼), season([[순위, 평판], ...])이 필요해요');
+  }
+  const con = dm?.contracts;
+  for (const k of ['margin', 'noise', 'repWeight', 'topRank', 'topBar', 'topPlace', 'topReputation', 'renewMargin', 'trustWeight', 'lastChanceSalary']) {
+    if (!isNum(con?.[k])) err(`driverMode.contracts.${k}: 숫자가 필요해요`);
+  }
+  if (!Array.isArray(con?.form) || !con.form.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum))) err('driverMode.contracts.form: [[순위, 가산], ...]이 필요해요');
+  const ret = dm?.retire;
+  if (!ret || !['age', 'forceAge', 'statDrop'].every((k) => isNum(ret[k])) || ret.age > ret.forceAge) err('driverMode.retire: age, forceAge, statDrop이 필요해요 (age ≤ forceAge)');
   for (const k of ['xpBase', 'xpPerPlace', 'xpPerTrainingPoint', 'trainingPerWeekend', 'costBase', 'costFrom', 'costPerPoint']) {
     if (!isNum(dm?.growth?.[k]) || dm.growth[k] < 0) err(`driverMode.growth.${k}: 0 이상의 숫자가 필요해요`);
   }
