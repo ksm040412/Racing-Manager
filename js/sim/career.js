@@ -12,7 +12,7 @@
 //   save.news       시즌이 바뀔 때 생긴 소식 (글 목록)
 
 import { createRng } from './random.js';
-import { seasonStandings, seasonSeed } from './season.js';
+import { seasonStandings, seasonSeed, expandResult, pointsFor } from './season.js';
 import { DEV_AREAS, round1, staffSeasonSalary, emptySponsorFinance } from './economy.js';
 import { boardVerdict, seasonGoal, expectedRanks } from './board.js';
 
@@ -831,6 +831,84 @@ export function playerDriverView(world, save) {
   const mateId = team.driverIds.find((id) => id !== pd.id);
   const mate = live.drivers.find((d) => d.id === mateId) || null;
   return { driver: pd, team, teammate: mate, stars: potentialStars(world, pd.potential), rating: driverRating(pd.stats) };
+}
+
+// ---- 드라이버 모드 레이스 주말 화면용 요약 (5단계-3) ----
+
+/** 레이스 주말에 팀이 믿어 주는 정도 (피트 요청·출발 타이어 희망 수락 확률). 신뢰도 계산 전이라 임시 값 */
+export function weekendTeamTrust(world) {
+  return world.driverMode.tempTeamTrust;
+}
+
+/** 내 드라이버의 팀메이트 id (없으면 null). world: 세이브에 맞춘 세계 */
+export function teammateId(world, save) {
+  const team = world.teams.find((t) => t.id === save.playerDriver.contract.teamId);
+  return team ? team.driverIds.find((id) => id !== save.playerDriver.id) || null : null;
+}
+
+/**
+ * 드라이버 모드 홈: 다음 레이스, 드라이버 순위, 컨스트럭터 순위, 최근 결과(최신 먼저 3개).
+ * world: 세이브에 맞춘 세계. 돌려주는 값: { next: circuit | null, round, totalRounds, driver: { position, points }, constructor: { position, points }, recent: [...] }
+ */
+export function driverSeasonView(world, save) {
+  const pd = save.playerDriver;
+  const st = seasonStandings(world, save);
+  const di = st.drivers.findIndex((d) => d.driverId === pd.id);
+  const ci = st.constructors.findIndex((c) => c.teamId === pd.contract.teamId);
+  const mate = teammateId(world, save);
+  const recent = save.results.slice(-3).reverse().map((compact, k) => {
+    const res = expandResult(world, compact);
+    const row = (id) => {
+      const r = res.rows.find((x) => x.driverId === id);
+      return r ? { position: r.position, status: r.status, grid: r.gridPosition, points: pointsFor(world, r.position, r.status) } : null;
+    };
+    const round = save.results.length - k;
+    return { round, circuitId: world.circuits[round - 1].id, me: row(pd.id), mate: row(mate) };
+  });
+  return {
+    next: world.circuits[save.round] || null,
+    round: save.round + 1,
+    totalRounds: world.circuits.length,
+    driver: { position: di >= 0 ? di + 1 : st.drivers.length + 1, points: di >= 0 ? st.drivers[di].points : 0, of: Math.max(st.drivers.length, world.teams.length * 2) },
+    constructor: { position: ci >= 0 ? ci + 1 : world.teams.length, points: ci >= 0 ? st.constructors[ci].points : 0, of: world.teams.length },
+    mateId: mate,
+    recent,
+  };
+}
+
+/**
+ * 예선 결과에서 내 드라이버와 팀메이트 비교. grid: qualifying.js qualifyingGrid 결과
+ * 돌려주는 값: { me: { position, time, session }, mate: 같은 모양 | null, beat: 내가 앞이면 true }
+ */
+export function driverQualiView(grid, myId, mateId) {
+  const row = (id) => {
+    const i = grid.findIndex((g) => g.driverId === id);
+    return i < 0 ? null : { driverId: id, position: i + 1, time: grid[i].time, session: grid[i].session };
+  };
+  const me = row(myId);
+  const mate = mateId ? row(mateId) : null;
+  return { me, mate, beat: !!me && (!mate || me.position < mate.position) };
+}
+
+/**
+ * 레이스 결과에서 내 드라이버 요약과 팀메이트 비교. result: race.js getRaceResult 결과
+ * 돌려주는 값: { me, mate, beat, fastestLap(내가 최고 랩이면 true) }. me/mate: { position, status, grid, points, bestLap, pitStops, retireReason }
+ */
+export function driverRaceView(world, result, myId, mateId) {
+  const row = (id) => {
+    const r = result.rows.find((x) => x.driverId === id);
+    if (!r) return null;
+    return { driverId: id, position: r.position, status: r.status, grid: r.gridPosition, points: pointsFor(world, r.position, r.status), bestLap: r.bestLap, pitStops: r.pitStops.length, retireReason: r.retireReason };
+  };
+  const me = row(myId);
+  const mate = mateId ? row(mateId) : null;
+  const rank = (r) => (r.status === 'finished' ? r.position : 1000 + r.position);
+  return {
+    me,
+    mate,
+    beat: !!me && (!mate || rank(me) < rank(mate)),
+    fastestLap: !!(result.fastestLap && result.fastestLap.driverId === myId),
+  };
 }
 
 // ---- 아직 틀 (다음 단계에서 채운다) ----

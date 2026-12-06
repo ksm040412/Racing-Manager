@@ -1614,3 +1614,33 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 }
 .offer-card .meta-value, .offer-detail .meta-value, .driver-home .meta-value { white-space: normal; word-break: keep-all; }
 .offer-detail { margin-top: 14px; }
+
+/* ---------- 드라이버 모드 레이스 주말 (5단계-3) ---------- */
+.data-table tr.row-mate td { background: rgba(255, 255, 255, 0.05); }
+.data-table tr.row-mate td:nth-child(2) { box-shadow: inset 3px 0 0 var(--team); }
+.mate-flag { margin-left: 6px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-dim); font-size: 0.72rem; white-space: nowrap; }
+.drv-pit-btn { width: 100%; min-height: 52px; font-size: 1.05rem; }
+.drv-pit-answer { margin: 6px 0 0; min-height: 1.4em; font-size: 0.9rem; }
+.drv-plan { margin: 6px 0 0; }
+.radio-log { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.radio-item { display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 0.9rem; line-height: 1.4; }
+.radio-item:first-child { border-left: 3px solid var(--accent); }
+.radio-pitSoon .radio-text { color: var(--accent); font-weight: 700; }
+.radio-tyre .radio-text { color: var(--warn); }
+.drv-steps { display: flex; gap: 8px; margin: 8px 0 4px; flex-wrap: wrap; }
+.drv-step { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-dim); font-size: 0.85rem; }
+.drv-step-on { border-color: var(--accent); color: var(--text); font-weight: 700; }
+.drv-compare { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.drv-compare-card { padding: 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.drv-compare-win { border-color: var(--accent); }
+.drv-compare-name { font-weight: 800; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.drv-big { font-size: 1.8rem; font-weight: 900; margin: 4px 0; }
+.win-badge { padding: 2px 8px; border-radius: 999px; background: var(--accent); color: #121417; font-size: 0.75rem; font-weight: 800; white-space: nowrap; }
+.drv-tyre-wish { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.drv-tyre-wish .btn { flex: 1 1 120px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.drv-wish-answer { margin: 10px 0 0; font-weight: 700; }
+.drv-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.drv-recent li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 0.9rem; }
+.drv-recent li.drv-row-me { border-left: 4px solid var(--accent); font-weight: 700; background: rgba(255, 212, 0, 0.09); }
+.drv-recent li.drv-row-mate { border-left: 4px solid var(--team); }
+.driver-weekend .panel, .driver-result .panel { margin-top: 12px; }
