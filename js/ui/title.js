@@ -22,7 +22,7 @@ export function renderTitle(ctx) {
     button('세이브 코드로 불러오기', () => {
       setChildren(
         extra,
-        saveCodeImport(ctx.world, (save) => ctx.loadFromCode(save)),
+        saveCodeImport(ctx.baseWorld, (save) => ctx.loadFromCode(save)),
       );
       extra.querySelector('textarea').focus();
     }, 'ghost'),

@@ -71,7 +71,15 @@ function rank(list) {
 
 // ---------- 시즌 진행 ----------
 
-/** 라운드마다 쓰는 레이스 주말 시드. 같은 세이브·라운드면 예선과 결승 결과가 같다. */
+/**
+ * 이번 시즌의 시드. 첫 시즌은 세이브 시드 그대로(예전 세이브와 같은 결과), 다음 시즌부터는 시즌 번호를 붙인다.
+ * 레이스 주말·개발 같은 시즌 안의 난수는 모두 이 값으로 만든다.
+ */
+export function seasonSeed(save) {
+  return save.seasonNo > 1 ? `${save.seed}:s${save.seasonNo}` : save.seed;
+}
+
+/** 라운드마다 쓰는 레이스 주말 시드. 같은 세이브·라운드면 예선과 결승 결과가 같다. (seed: seasonSeed 값) */
 export function weekendSeed(seed, round) {
   return `${seed}:r${round}`;
 }

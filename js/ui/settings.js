@@ -13,7 +13,7 @@ export function renderSettings(ctx) {
 
   root.appendChild(saveCodeExport(ctx.save));
   root.appendChild(installGuide());
-  root.appendChild(saveCodeImport(ctx.world, async (save) => {
+  root.appendChild(saveCodeImport(ctx.baseWorld, async (save) => {
     const ok = await confirmDialog({
       title: '이 세이브로 바꿀까요?',
       message: '지금 진행 중인 게임은 붙여넣은 세이브로 바뀌어요. 필요하면 먼저 위의 세이브 코드를 복사해 두세요.',

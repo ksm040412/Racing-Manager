@@ -10,6 +10,7 @@
 //   save.devLog               내 팀 끝난 개발 [{ r: 완료 라운드, a: 부문, g: 실제 상승 }]
 
 import { createRng } from './random.js';
+import { seasonSeed } from './season.js';
 
 export const DEV_AREAS = ['powerUnit', 'aero', 'chassis', 'reliability'];
 export const DEV_PACKAGES = ['small', 'medium', 'large'];
@@ -146,7 +147,7 @@ function completeProjects(world, save, teamId) {
   team.projects = team.projects.filter((x) => {
     if (x.d > save.round) return true;
     // 실제 상승은 예상에서 조금 흔들린다 (같은 세이브면 같은 값)
-    const rng = createRng(`devdone:${save.seed}:${teamId}:${x.a}:${x.s}`);
+    const rng = createRng(`devdone:${seasonSeed(save)}:${teamId}:${x.a}:${x.s}`);
     const actual = Math.max(0.1, round1(x.g * (1 + rng.range(-dv.resultSpread, dv.resultSpread))));
     car[x.a] = Math.min(dv.maxStat, round1(car[x.a] + actual));
     done.push({ area: x.a, gain: actual });
@@ -161,7 +162,7 @@ export function aiDevelop(world, save, teamId) {
   const dv = world.economy.development;
   const team = save.teams[teamId];
   const tier = worldTeam(world, teamId).tier;
-  const rng = createRng(`dev:${save.seed}:${save.round}:${teamId}`);
+  const rng = createRng(`dev:${seasonSeed(save)}:${save.round}:${teamId}`);
   const skipRoll = rng.next();
   if (tier === 'strong' && save.round >= dv.lateSeasonRound && skipRoll < ai.strongLateSkip) return [];
   const started = [];

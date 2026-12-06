@@ -5,7 +5,8 @@ import { startDevelopment } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
 import { createQualifying } from './sim/qualifying.js';
-import { weekendSeed, isSeasonOver } from './sim/season.js';
+import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
+import { worldForSave, startNextSeason, makeOffer, cancelSigning } from './sim/career.js';
 import { autoWeekend } from './sim/weekend.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
@@ -20,6 +21,7 @@ import { renderRaceResult } from './ui/race-result.js';
 import { renderRace } from './ui/race.js';
 import { renderStandings } from './ui/standings.js';
 import { renderSeasonEnd } from './ui/season-end.js';
+import { renderMarket } from './ui/market.js';
 import { teamView, formatMoney } from './ui/format.js';
 
 const root = document.getElementById('app');
@@ -32,6 +34,7 @@ const SCREENS = {
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
   team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderTeam },
+  market: { layout: 'tabs', tab: 'team', needsGame: true, render: renderMarket },
   calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderCalendar },
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
   race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace },
@@ -40,7 +43,8 @@ const SCREENS = {
 };
 
 const ctx = {
-  world: null,
+  baseWorld: null, // world.json 그대로 (새 게임, 세이브 검사, 시즌 넘기기에 쓴다)
+  world: null, // 세이브에 맞춘 세계 (드라이버 목록·팀 구성이 세이브 것). 세이브가 없으면 baseWorld
   save: null,
   storageOk: true,
   loadError: null,
@@ -62,7 +66,7 @@ const ctx = {
 
   /** 세이브를 바꾸고 브라우저에 저장 */
   commit(save) {
-    ctx.save = save;
+    useSave(save);
     if (!saveGame(save)) ctx.storageOk = false;
   },
 
@@ -72,13 +76,14 @@ const ctx = {
     const circuit = world.circuits[save.round];
     if (!circuit) return ctx.go('home');
     const round = save.round + 1;
-    if (!ctx.weekend || ctx.weekend.round !== round || ctx.weekend.saveSeed !== save.seed) {
+    const sSeed = seasonSeed(save);
+    if (!ctx.weekend || ctx.weekend.round !== round || ctx.weekend.saveSeed !== sSeed) {
       const team = teamView(world, save, save.playerTeamId);
       const strategies = {};
       for (const d of team.drivers) strategies[d.id] = recommendStrategy(world, circuit, d);
-      const seed = weekendSeed(save.seed, round);
+      const seed = weekendSeed(sSeed, round);
       const quali = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: team.drivers.map((d) => d.id), cars: save.cars });
-      ctx.weekend = { round, saveSeed: save.seed, circuitId: circuit.id, seed, quali, qualiOrders: {}, grid: null, strategies };
+      ctx.weekend = { round, saveSeed: sSeed, circuitId: circuit.id, seed, quali, qualiOrders: {}, grid: null, strategies };
     }
     ctx.go('weekend');
   },
@@ -155,6 +160,30 @@ const ctx = {
     toast(`${world.economy.development.areas[area].name} 개발 시작! ${est.delay}레이스 뒤 완료`);
   },
 
+  /** 드라이버 시장: 연봉 제안. 결과를 돌려주고 저장한다 (화면 이동 없음) */
+  offer(driverId, salary, years) {
+    const result = makeOffer(ctx.world, ctx.save, driverId, salary, years);
+    if (result.reason !== 'range' && result.reason !== 'seat' && result.reason !== 'cap' && result.reason !== 'notAvailable') ctx.commit(ctx.save);
+    return result;
+  },
+
+  /** 드라이버 시장: 맺은 계약 취소 */
+  cancelSigning(driverId) {
+    if (cancelSigning(ctx.save, driverId)) ctx.commit(ctx.save);
+  },
+
+  /** 시즌 종료 화면 "다음 시즌 시작": 기록 남기기, 성장·은퇴·신인·이적, 새 시즌 초기화 후 저장 */
+  nextSeason() {
+    if (!isSeasonOver(ctx.world, ctx.save)) return;
+    const out = startNextSeason(ctx.baseWorld, ctx.save);
+    ctx.weekend = null;
+    ctx.lastRace = null;
+    ctx.race = null;
+    ctx.commit(ctx.save);
+    ctx.go('home');
+    toast(`${out.year} 시즌 시작! 오프시즌 소식을 확인하세요`);
+  },
+
   setTestMode(on) {
     ctx.settings.testMode = !!on;
     saveSettings(ctx.settings);
@@ -164,7 +193,7 @@ const ctx = {
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
-    ctx.commit(createNewGame(ctx.world, teamId));
+    ctx.commit(createNewGame(ctx.baseWorld, teamId));
     ctx.loadError = null;
     ctx.go('home');
     toast('새 게임을 시작했어요');
@@ -182,7 +211,7 @@ const ctx = {
 
   resetGame() {
     clearSavedGame();
-    ctx.save = null;
+    useSave(null);
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
@@ -190,6 +219,12 @@ const ctx = {
     toast('게임을 초기화했어요');
   },
 };
+
+/** 지금 세이브와 그에 맞춘 세계를 정한다 */
+function useSave(save) {
+  ctx.save = save;
+  ctx.world = save ? worldForSave(ctx.baseWorld, save) : ctx.baseWorld;
+}
 
 /** 레이스 정산 알림 문구: 상금·연봉, 끝난 개발 */
 function settleText(world, settle) {
@@ -220,10 +255,10 @@ async function start() {
     setChildren(root, el('h1', 'screen-title', '게임 데이터 오류'), el('p', 'error-text', check.errors.join(' / ')));
     return;
   }
-  ctx.world = world;
+  ctx.baseWorld = world;
   ctx.storageOk = canStore();
   const loaded = loadSavedGame(world);
-  ctx.save = loaded.save;
+  useSave(loaded.save);
   ctx.loadError = loaded.error || null;
   root.className = 'app';
   ctx.go('title');

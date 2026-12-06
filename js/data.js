@@ -3,6 +3,7 @@
 
 import { carScore } from './sim/race.js';
 import { MAX_RESULT_ENTRIES } from './sim/season.js';
+import { TRAITS } from './sim/career.js';
 
 export { carScore };
 
@@ -172,6 +173,21 @@ export function validateWorld(world) {
   for (const k of ['reserve', 'paceRounds', 'strongLateSkip', 'reliabilityWeight']) {
     if (!isNum(eco?.ai?.[k]) || eco.ai[k] < 0) err(`economy.ai.${k}: 0 이상의 숫자가 필요해요`);
   }
+  const cr = world.career;
+  for (const k of ['carCarry', 'budgetCarry', 'sponsorBest', 'sponsorWorst', 'salaryCapShare', 'maxOfferSalary', 'maxContractYears', 'valueBase', 'valueFactor', 'eliteRating', 'eliteAmbition', 'statMin', 'statMax']) {
+    if (!isNum(cr?.[k]) || cr[k] < 0) err(`career.${k}: 0 이상의 숫자가 필요해요`);
+  }
+  for (const k of TRAITS) {
+    const tr = cr?.traits?.[k];
+    if (!tr || !isText(tr.name) || !isText(tr.note) || !isNum(tr.ambition) || !isNum(tr.greed)) err(`career.traits.${k}: name, note, ambition, greed가 필요해요`);
+  }
+  const rk = cr?.rookies;
+  if (!rk || !['min', 'max', 'ageMin', 'ageMax', 'statMin', 'statMax', 'salary'].every((k) => isNum(rk[k])) || rk.min > rk.max) {
+    err('career.rookies: min, max, ageMin, ageMax, statMin, statMax, salary가 필요해요');
+  }
+  for (const k of ['first', 'last', 'nationalities']) {
+    if (!Array.isArray(cr?.names?.[k]) || cr.names[k].length < 5 || !cr.names[k].every(isText)) err(`career.names.${k}: 이름 목록(5개 이상)이 필요해요`);
+  }
   const tm = world.tyres?.model;
   if (!tm || !isNum(tm.wearPenaltyPer100) || !isNum(tm.cliffStart) || !isNum(tm.cliffFactor)) {
     err('tyres.model: wearPenaltyPer100, cliffStart, cliffFactor가 필요해요');
@@ -231,6 +247,7 @@ export function validateWorld(world) {
     checkRange(`${label} 나이`, d.age, 17, 45);
     for (const s of DRIVER_STATS) checkRange(`${label} ${s}`, d[s], 0, 100);
     checkRange(`${label} 연봉`, d.salary, 0, 100);
+    if (!TRAITS.includes(d.trait)) err(`${label}: 성향(trait)은 ${TRAITS.join('/')} 중 하나여야 해요 (${d.trait})`);
     if (!Number.isInteger(d.contractEnd) || d.contractEnd < (world.season?.startYear ?? 0)) {
       err(`${label}: 계약 만료 시즌이 잘못됐어요 (${d.contractEnd})`);
     }

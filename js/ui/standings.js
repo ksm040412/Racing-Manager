@@ -1,4 +1,4 @@
-// 순위 탭: 드라이버 순위 / 컨스트럭터 순위. 내 팀 강조.
+// 순위 탭: 드라이버 순위 / 컨스트럭터 순위 / 지난 시즌 기록. 내 팀 강조.
 import { el, box, setChildren } from './dom.js';
 import { teamById, driverById } from './format.js';
 import { teamTag } from './widgets.js';
@@ -16,7 +16,7 @@ export function renderStandings(ctx) {
   const tabs = box('seg sub-tabs');
   tabs.setAttribute('role', 'tablist');
   const body = el('div');
-  const options = [['drivers', '드라이버'], ['constructors', '컨스트럭터']];
+  const options = [['drivers', '드라이버'], ['constructors', '컨스트럭터'], ['history', '기록']];
   const btns = {};
   const show = (id) => {
     ctx.standingsTab = id;
@@ -24,7 +24,9 @@ export function renderStandings(ctx) {
       btns[key].className = `seg-btn${key === id ? ' seg-on' : ''}`;
       btns[key].setAttribute('aria-selected', key === id ? 'true' : 'false');
     }
-    setChildren(body, id === 'drivers' ? driverTable(world, save, standings) : constructorTable(world, save, standings));
+    const table = id === 'drivers' ? driverTable(world, save, standings)
+      : id === 'history' ? historyList(world, save) : constructorTable(world, save, standings);
+    setChildren(body, table);
   };
   for (const [id, label] of options) {
     const b = el('button', 'seg-btn', label);
@@ -36,7 +38,7 @@ export function renderStandings(ctx) {
   }
   root.appendChild(tabs);
   root.appendChild(body);
-  show(ctx.standingsTab === 'constructors' ? 'constructors' : 'drivers');
+  show(options.some(([id]) => id === ctx.standingsTab) ? ctx.standingsTab : 'drivers');
   return root;
 }
 
@@ -91,4 +93,44 @@ function constructorTable(world, save, standings) {
     tbody.appendChild(tr);
   }
   return box('table-wrap', table);
+}
+
+/** 지난 시즌 기록 (최근 시즌부터) */
+function historyList(world, save) {
+  const list = save.history || [];
+  if (!list.length) {
+    return box('panel', el('p', 'hint', '아직 끝난 시즌이 없어요. 시즌을 마치고 "다음 시즌 시작"을 누르면 여기에 기록이 남아요.'));
+  }
+  const wrap = el('div', 'history-list');
+  const myTeam = teamById(world, save.playerTeamId);
+  for (const h of [...list].reverse()) {
+    const card = box('panel history-card');
+    card.appendChild(box('card-head', el('span', null, `${h.y} 시즌`),
+      el('span', h.m.g ? 'goal-ok-text' : 'goal-fail-text', h.m.g ? '✓ 목표 달성' : '✗ 목표 실패')));
+    const rows = el('div', 'mini-list');
+    const champ = h.d[0];
+    const cons = h.c[0];
+    rows.appendChild(box('mini-row', el('span', 'mini-label', '드라이버 챔피언'),
+      box('mini-value', teamTag(teamById(world, champ[1]), `${champ[0]} · ${champ[2]}점`))));
+    rows.appendChild(box('mini-row', el('span', 'mini-label', '컨스트럭터 챔피언'),
+      box('mini-value', teamTag(teamById(world, cons[0]), `${teamById(world, cons[0]).name} · ${cons[1]}점`))));
+    rows.appendChild(box('mini-row mine', el('span', 'mini-label', `내 팀 (${h.m.t})`),
+      box('mini-value', teamTag(myTeam, `${h.m.p}위 · ${h.m.pts}점`))));
+    for (const [name, pos, pts] of h.m.dr) {
+      rows.appendChild(box('mini-row', el('span', 'mini-label', '내 드라이버'),
+        el('span', 'mini-value', `${name} · ${pos ? `${pos}위` : '-'} · ${pts}점`)));
+    }
+    card.appendChild(rows);
+    card.appendChild(el('p', 'mini-title', '드라이버 순위 상위 5'));
+    const top = el('ol', 'history-top');
+    h.d.forEach(([name, teamId, pts, wins], i) => {
+      const li = el('li');
+      li.appendChild(teamTag(teamById(world, teamId), `${i + 1}. ${name}`));
+      li.appendChild(el('span', null, `${pts}점 · 우승 ${wins}`));
+      top.appendChild(li);
+    });
+    card.appendChild(top);
+    wrap.appendChild(card);
+  }
+  return wrap;
 }
