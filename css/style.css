@@ -1576,3 +1576,41 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .mode-card-line { margin: 0; color: var(--text-dim); font-size: 0.92rem; line-height: 1.45; }
 .mode-soon-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .mode-soon-actions .btn { flex: 1 1 200px; }
+
+/* ---------- 드라이버 모드: 만들기·제안·홈 (5단계-2) ---------- */
+.driver-create .panel, .driver-home .panel { margin-top: 12px; }
+.drv-input { width: 100%; max-width: 360px; display: block; }
+select.drv-input { -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%; background-size: 6px 6px; background-repeat: no-repeat; padding-right: 32px; }
+.drv-age { display: flex; align-items: baseline; gap: 10px; }
+.drv-age-value { font-weight: 700; }
+.drv-points { margin: 0 0 4px; font-size: 1.05rem; font-weight: 800; color: var(--warn); }
+.drv-points-done { color: var(--text); }
+.drv-stat { padding: 8px 0; border-top: 1px solid var(--line); }
+.drv-stat-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
+.drv-stat-value { font-family: var(--mono); font-size: 1.1rem; }
+.drv-stat-controls { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.drv-stat-controls .btn { min-width: 48px; min-height: 44px; padding: 0; font-size: 1.3rem; flex: none; }
+.drv-range { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); touch-action: manipulation; }
+.drv-stat-actions, .drv-detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.drv-stat-actions .btn, .drv-detail-actions .btn { flex: 1 1 180px; min-height: 48px; }
+.drv-stars { margin: 0 0 4px; font-size: 1.8rem; letter-spacing: 0.1em; color: var(--warn); }
+.drv-next { width: 100%; min-height: 52px; margin-top: 14px; font-size: 1.05rem; }
+.btn-soft-disabled { opacity: 0.55; }
+.offer-card { min-height: 44px; }
+.offer-card-picked { border-color: var(--team); box-shadow: 0 0 0 2px var(--team) inset; }
+.offer-card-more { color: var(--text-dim); font-size: 0.82rem; }
+.offer-detail { border-top: 4px solid var(--team); scroll-margin-top: 12px; }
+.drv-hero-name { font-size: 1.6rem; font-weight: 900; }
+.drv-hero-sub { color: var(--text-dim); margin: 2px 0 8px; }
+.drv-hero-team { display: flex; align-items: center; gap: 8px; font-weight: 800; margin-bottom: 10px; }
+.drv-team-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--team); }
+.drv-stars-small { color: var(--warn); letter-spacing: 0.08em; }
+.drv-bar { grid-template-columns: 84px 1fr 32px; font-size: 0.9rem; }
+.drv-bar .bar { height: 10px; border-radius: 5px; }
+.offer-card .team-card-meta, .offer-detail .team-card-meta, .driver-home .team-card-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px 14px;
+}
+.offer-card .meta-value, .offer-detail .meta-value, .driver-home .meta-value { white-space: normal; word-break: keep-all; }
+.offer-detail { margin-top: 14px; }

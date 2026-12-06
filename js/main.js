@@ -1,6 +1,6 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
-import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings } from './state.js';
+import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings } from './state.js';
 import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
@@ -13,7 +13,10 @@ import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
 import { renderTeamSelect } from './ui/team-select.js';
-import { renderModeSelect, renderDriverSoon } from './ui/mode-select.js';
+import { renderModeSelect } from './ui/mode-select.js';
+import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/driver-create.js';
+import { renderDriverHome } from './ui/driver-home.js';
+import { createDriver } from './sim/career.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
 import { renderTeam } from './ui/team.js';
@@ -33,7 +36,10 @@ const SCREENS = {
   title: { layout: 'full', render: renderTitle },
   modeSelect: { layout: 'full', render: renderModeSelect },
   teamSelect: { layout: 'full', render: renderTeamSelect },
-  driverSoon: { layout: 'full', render: renderDriverSoon }, // 드라이버 모드 (준비 중, 5단계-1)
+  // 드라이버 모드 (5단계): 만들기 → 첫 팀 제안 → 홈
+  driverCreate: { layout: 'full', render: renderDriverCreate },
+  driverOffers: { layout: 'full', needs: 'driverDraft', render: renderDriverOffers },
+  driverHome: { layout: 'full', render: renderDriverHome, needsDriver: true },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
@@ -57,6 +63,7 @@ const ctx = {
   lastRace: null, // 방금 끝난 레이스 결과 (결과 화면용)
   settings: loadSettings(), // 테스트 모드 등 (세이브와 따로 저장)
   standingsTab: 'drivers',
+  driverDraft: null, // 드라이버 모드: 만드는 중인 드라이버와 받은 제안 (메모리에만)
   race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
 
   go(name) {
@@ -64,8 +71,9 @@ const ctx = {
     if (!screen) throw new Error(`없는 화면: ${name}`);
     if (screen.needsGame && !ctx.save) name = 'title';
     // 감독 모드 화면은 감독 모드 세이브에서만 (드라이버 모드는 아직 준비 중)
-    else if (screen.needsGame && ctx.save.mode === 'driver') name = 'driverSoon';
-    else if (screen.needs && !ctx[screen.needs]) name = 'home';
+    else if (screen.needsGame && ctx.save.mode === 'driver') name = 'driverHome';
+    else if (screen.needsDriver && (!ctx.save || ctx.save.mode !== 'driver')) name = ctx.save ? 'home' : 'title';
+    else if (screen.needs && !ctx[screen.needs]) name = name.startsWith('driver') ? 'driverCreate' : 'home';
     ctx.current = name;
     draw();
   },
@@ -256,7 +264,27 @@ const ctx = {
 
   /** 이어하기: 세이브의 모드에 맞는 첫 화면 */
   continueGame() {
-    ctx.go(ctx.save && ctx.save.mode === 'driver' ? 'driverSoon' : 'home');
+    ctx.go(ctx.save && ctx.save.mode === 'driver' ? 'driverHome' : 'home');
+  },
+
+  /** 드라이버 모드 새 게임 시작 (만들기 화면 초안 + 고른 제안) */
+  startDriverGame(offer) {
+    const draft = ctx.driverDraft;
+    const driver = createDriver(ctx.baseWorld, draft, draft.seed);
+    ctx.weekend = null;
+    ctx.lastRace = null;
+    ctx.race = null;
+    ctx.commit(createDriverGame(ctx.baseWorld, driver, offer, draft.seed));
+    ctx.driverDraft = null;
+    ctx.loadError = null;
+    ctx.go('driverHome');
+    toast(`${driver.name} 선수가 ${teamView(ctx.baseWorld, null, offer.teamId).name}와 계약했어요`);
+  },
+
+  /** 드라이버 모드 만들기 화면을 새로 시작 */
+  newDriver() {
+    ctx.driverDraft = newDriverDraft(ctx.baseWorld);
+    ctx.go('driverCreate');
   },
 
   loadFromCode(save) {

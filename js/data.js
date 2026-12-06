@@ -232,6 +232,23 @@ export function validateWorld(world) {
   for (const k of ['first', 'last', 'nationalities']) {
     if (!Array.isArray(cr?.names?.[k]) || cr.names[k].length < 5 || !cr.names[k].every(isText)) err(`career.names.${k}: 이름 목록(5개 이상)이 필요해요`);
   }
+  const dm = world.driverMode;
+  const dc = dm?.create;
+  if (!dc || !['age', 'total', 'min', 'max'].every((k) => isNum(dc[k])) || dc.min > dc.max || dc.total < dc.min * 5 || dc.total > dc.max * 5) {
+    err('driverMode.create: age, total, min, max가 필요해요 (total은 min×5 ~ max×5)');
+  }
+  const dp = dm?.potential;
+  if (!dp || !['headroomMin', 'headroomMax', 'statSpread'].every((k) => isNum(dp[k])) || !Array.isArray(dp.stars) || dp.stars.length !== 4 || !dp.stars.every(isNum)) {
+    err('driverMode.potential: headroomMin, headroomMax, statSpread, stars(숫자 4개)가 필요해요');
+  }
+  const doff = dm?.offers;
+  if (!doff || !['count', 'minRank', 'salaryNoiseMin', 'salaryNoiseMax'].every((k) => isNum(doff[k])) || !Array.isArray(doff.goals) || !doff.goals.length ||
+    !doff.goals.every((g) => isNum(g.maxRank) && ['podiums', 'pointsFinishes', 'beatTeammate'].includes(g.type) && isNum(g.target) && isText(g.text)) ||
+    doff.goals[doff.goals.length - 1].maxRank < world.teams.length) {
+    err('driverMode.offers: count, minRank, salaryNoiseMin, salaryNoiseMax, goals가 필요해요 (마지막 goal의 maxRank는 팀 수 이상)');
+  }
+  if (!isNum(dm?.start?.trust) || !isNum(dm?.start?.reputation)) err('driverMode.start: trust, reputation이 필요해요');
+  if (!Array.isArray(dm?.nationalities) || dm.nationalities.length < 2 || !dm.nationalities.every(isText)) err('driverMode.nationalities: 국적 목록이 필요해요');
   const st = world.staff;
   const staffFields = { technicalDirector: ['salary', 'delayFactor'], raceEngineer: ['salary', 'pitSave'], facility: ['cost', 'gainBonus'] };
   for (const kind of Object.keys(staffFields)) {
