@@ -756,6 +756,8 @@ export function createDriver(world, input, seed) {
     reputation: start.reputation,
     contract: null,
     records: [],
+    // 코인 강화 (세이브 버전 11): 만들 때 넣은 영구 강화 단계(p)·이번만 강화 단계(b). 없으면 null
+    bonus: input.bonus ? { p: { ...input.bonus.p }, b: { ...input.bonus.b } } : null,
   };
 }
 
@@ -862,7 +864,7 @@ export function signFirstContract(world, save, driver, offer) {
   pd.history = [];
   pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, rk: offer.rank };
   // 커리어 평가용 출발점 (세이브 버전 10): 처음 잠재력 합계, 첫 팀 예상 순위
-  pd.origin = { ps: statSum(pd.potential), rk: offer.rank };
+  pd.origin = { ps: statSum(pd.potential), rk: offer.rank, ss: statSum(pd.stats) };
   pd.retired = null;
   save.mode = 'driver';
   save.playerDriver = pd;
@@ -904,7 +906,9 @@ export function checkPlayerDriver(world, save) {
     (h.bg === undefined || (Array.isArray(h.bg) && h.bg.length === 3 && h.bg.every((v) => num(v, 0, 100))));
   if (!Array.isArray(pd.history) || !pd.history.every(okEntry)) throw new Error(CAREER);
   const o = pd.origin;
-  if (!o || !num(o.ps, 0, 1000) || !(o.rk === null || num(o.rk, 1, 100))) throw new Error(CAREER);
+  if (!o || !num(o.ps, 0, 1000) || !(o.rk === null || num(o.rk, 1, 100)) || !num(o.ss, 0, 1000)) throw new Error(CAREER);
+  const okLevels = (x) => x && typeof x === 'object' && Object.values(x).every((v) => Number.isInteger(v) && v >= 0 && v <= 100);
+  if (pd.bonus !== null && !(pd.bonus && okLevels(pd.bonus.p) && okLevels(pd.bonus.b))) throw new Error(BAD);
   if (ss.rk !== undefined && !num(ss.rk, 1, 100)) throw new Error(CAREER);
   const r = pd.retired;
   if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why))) throw new Error(CAREER);
@@ -1177,6 +1181,7 @@ export function spendTrainingPoint(world, driver, stat) {
 //   seasonStart: { stats, reputation, rk(버전 10: 이번 시즌 팀 예상 순위) } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
 // 세이브 버전 10에서 더한 것 (커리어 평가 점수용):
 //   origin: { ps 처음 잠재력 합계, rk 첫 팀 예상 순위(모르면 null) }
+//   (버전 11) origin.ss 처음 능력치 합계, bonus { p 영구 강화 단계, b 이번만 강화 단계 } 또는 null (코인 강화, js/sim/legacy.js)
 //   history 칸 더하기: n 레이스 수, pf 포인트 레이스, dnf 리타이어·실격, tr 평균 신뢰도, rk 팀 예상 순위, fw 첫 우승 라운드, fpd 첫 포디움 라운드, bg [라운드, 출발, 도착]
 //   records 칸 더하기: g 출발 순위
 //   retired: null | { y 은퇴한 시즌, age, why: 'age' | 'decline' | 'noOffers' | 'choice' }
@@ -1534,7 +1539,8 @@ export function evaluateCareer(world, driver) {
 
   // 성장: 처음 능력치 합계 → 최고 합계, 처음 잠재력 대비 달성률
   const g = K.growth;
-  const startSum = world.driverMode.create.total;
+  // 처음 능력치 합계 (코인 강화로 처음 포인트가 늘면 그만큼 높다. 세이브 버전 11 전에는 기본 합계)
+  const startSum = driver.origin && driver.origin.ss ? driver.origin.ss : world.driverMode.create.total;
   const peak = Math.max(startSum, statSum(driver.stats), ...h.map((x) => x.ss));
   const potentialSum = driver.origin && driver.origin.ps ? driver.origin.ps : statSum(driver.potential);
   const potentialRate = peak / potentialSum;

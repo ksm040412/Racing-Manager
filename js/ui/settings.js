@@ -19,7 +19,7 @@ export function renderSettings(ctx) {
     root.appendChild(el('p', 'warning-text', '이 브라우저에서는 자동 저장이 안 돼요(사생활 보호 모드 등). 세이브 코드로 꼭 백업해 주세요.'));
   }
 
-  root.appendChild(saveCodeExport(ctx.save));
+  root.appendChild(saveCodeExport(ctx.save, ctx.baseWorld));
   root.appendChild(installGuide());
   root.appendChild(saveCodeImport(ctx.baseWorld, async (save) => {
     const ok = await confirmDialog({
@@ -44,10 +44,10 @@ export function renderSettings(ctx) {
       check.id = 'reset-hall';
       const label = el('label', 'dialog-check', '');
       label.htmlFor = 'reset-hall';
-      label.append(check, el('span', null, '명예의 전당도 지우기'));
+      label.append(check, el('span', null, '명예의 전당과 코인도 지우기'));
       const ok = await confirmDialog({
         title: '정말 초기화할까요?',
-        message: '저장된 게임이 완전히 지워져요. 세이브 코드를 복사해 두지 않았다면 되살릴 수 없어요.\n명예의 전당은 체크하지 않으면 그대로 남아요.',
+        message: '저장된 게임이 완전히 지워져요. 세이브 코드를 복사해 두지 않았다면 되살릴 수 없어요.\n명예의 전당과 코인은 체크하지 않으면 그대로 남아요.',
         confirmLabel: '지우고 초기화',
         danger: true,
         extra: label,

@@ -5,6 +5,7 @@ import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
 import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName } from './sim/career.js';
+import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from './sim/legacy.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
 // 3: 4단계-1에서 시즌 넘기기와 드라이버 시장을 넣으며 올림 (drivers, seasonNo, history, signings, offers, news)
@@ -14,7 +15,8 @@ import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isCol
 // 8: 5단계-4에서 내 드라이버 시즌 목표(playerDriver.seasonGoal)를 넣으며 올림
 // 9: 5단계-5에서 내 드라이버 커리어 기록(history)·시즌 시작 값(seasonStart)·은퇴(retired)를 넣으며 올림
 // 10: 5단계-6에서 커리어 평가 점수용 기록(playerDriver.origin, 시즌 기록 칸)과 세이브 코드 속 명예의 전당(hallOfFame)을 넣으며 올림
-export const SAVE_VERSION = 10;
+// 11: 5단계-7에서 코인 강화(playerDriver.bonus, origin.ss)와 세이브 코드 속 코인 기록(legacy)을 넣으며 올림
+export const SAVE_VERSION = 11;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -187,6 +189,15 @@ export function migrateSave(world, save) {
       pd.origin = { ps: Object.values(pd.potential).reduce((a, b) => a + b, 0), rk: null };
     }
     s.version = 10;
+  }
+  if (s.version === 10) {
+    // 10 → 11: 코인 강화 전 드라이버는 강화 없음, 처음 능력치 합계는 기본 합계
+    const pd = s.mode === 'driver' ? s.playerDriver : null;
+    if (pd && typeof pd === 'object') {
+      if (pd.bonus === undefined) pd.bonus = null;
+      if (pd.origin && typeof pd.origin === 'object' && pd.origin.ss === undefined) pd.origin.ss = world.driverMode.create.total;
+    }
+    s.version = 11;
   }
   return s;
 }
@@ -373,9 +384,15 @@ function checksum(text) {
   return hashSeed(text).toString(36);
 }
 
-/** 세이브를 복사할 수 있는 글자(세이브 코드)로 바꾼다. hall: 명예의 전당 (있으면 코드에 같이 넣는다, 세이브 버전 10) */
-export function exportSaveCode(save, hall = []) {
-  const json = JSON.stringify(hall.length ? { ...save, hallOfFame: hall } : save);
+/**
+ * 세이브를 복사할 수 있는 글자(세이브 코드)로 바꾼다.
+ * hall: 명예의 전당 (있으면 코드에 같이 넣는다, 세이브 버전 10), legacy: 코인 기록 (있으면 같이, 버전 11)
+ */
+export function exportSaveCode(save, hall = [], legacy = null) {
+  const extra = {};
+  if (hall.length) extra.hallOfFame = hall;
+  if (legacy && !isEmptyLegacy(legacy)) extra.legacy = legacy;
+  const json = JSON.stringify(Object.keys(extra).length ? { ...save, ...extra } : save);
   return `${CODE_PREFIX}${save.version}.${utf8ToBase64Url(json)}.${checksum(json)}`;
 }
 
@@ -406,15 +423,21 @@ export function importSaveCode(world, input) {
     throw new Error('세이브 코드를 읽을 수 없어요');
   }
   // 명예의 전당은 세이브와 따로 저장하므로 떼어서 돌려준다 (save.hallOfFame, 부른 쪽에서 mergeHall 후 지운다)
+  // 코인 기록도 마찬가지 (save.legacy, 부른 쪽에서 mergeStoredLegacy 후 지운다)
   const hall = raw && raw.hallOfFame !== undefined ? checkHall(raw.hallOfFame) : [];
-  if (raw && typeof raw === 'object') delete raw.hallOfFame;
+  const legacy = raw && raw.legacy !== undefined ? checkLegacy(world, raw.legacy) : null;
+  if (raw && typeof raw === 'object') {
+    delete raw.hallOfFame;
+    delete raw.legacy;
+  }
   const save = checkSave(world, raw);
   save.hallOfFame = hall;
+  save.legacy = legacy;
   return save;
 }
 
 // ---------- 명예의 전당 (5단계-6, 세이브와 따로 저장: 새 커리어·게임 초기화에도 남는다) ----------
-// 한 줄: { k 같은 커리어를 두 번 넣지 않기 위한 열쇠, n 이름, na 국적, s 총점, gr 등급, ti 칭호, se 시즌 수, y1 첫 시즌, y2 마지막 시즌, ch 챔피언, w 우승, t 마지막 팀 id }
+// 한 줄: { k 같은 커리어를 두 번 넣지 않기 위한 열쇠, n 이름, na 국적, s 총점, gr 등급, ti 칭호, se 시즌 수, y1 첫 시즌, y2 마지막 시즌, ch 챔피언, w 우승, p 포디움(5단계-7부터), t 마지막 팀 id }
 const HALL_KEY = 'racingManager.hallOfFame';
 /** 명예의 전당에 남기는 최대 수 (넘치면 점수 낮은 쪽부터 뺀다) */
 export const HALL_MAX = 100;
@@ -433,7 +456,7 @@ export function checkHall(list) {
   for (const e of list) {
     if (!e || typeof e.k !== 'string' || !e.k || e.k.length > 120 || typeof e.n !== 'string' || cleanName(e.n) !== e.n || !e.n ||
       typeof e.na !== 'string' || typeof e.ti !== 'string' || !e.ti || e.ti.length > 30 || typeof e.t !== 'string' || !GRADES.includes(e.gr) ||
-      !int(e.s, 0, 100) || !int(e.se, 0, 100) || !int(e.y1, 1900, 3000) || !int(e.y2, 1900, 3000) || !int(e.ch, 0, 100) || !int(e.w, 0, 10000)) {
+      !int(e.s, 0, 100) || !int(e.se, 0, 100) || !int(e.y1, 1900, 3000) || !int(e.y2, 1900, 3000) || !int(e.ch, 0, 100) || !int(e.w, 0, 10000) || (e.p !== undefined && !int(e.p, 0, 10000))) {
       throw new Error(BAD);
     }
   }
@@ -458,6 +481,7 @@ export function hallEntry(world, save) {
     y2: pd.retired.y,
     ch: ev.facts.championships,
     w: ev.facts.wins,
+    p: ev.facts.podiums,
     t: pd.contract.teamId,
   };
 }
@@ -493,10 +517,54 @@ export function mergeHall(entries) {
   return list;
 }
 
-/** 명예의 전당을 모두 지운다 */
+/** 명예의 전당을 모두 지운다 (코인 기록도 같이) */
 export function clearHall() {
   const s = storage();
-  if (s) s.removeItem(HALL_KEY);
+  if (s) {
+    s.removeItem(HALL_KEY);
+    s.removeItem(LEGACY_KEY);
+  }
+}
+
+// ---------- 코인 기록 (5단계-7, 명예의 전당처럼 세이브와 따로 저장. 계산은 sim/legacy.js) ----------
+const LEGACY_KEY = 'racingManager.legacy';
+
+/** 브라우저에 저장된 코인 기록 (없거나 망가졌으면 빈 기록). world: 기본 데이터 */
+export function loadLegacy(world) {
+  const s = storage();
+  if (!s) return emptyLegacy();
+  try {
+    const raw = s.getItem(LEGACY_KEY);
+    return raw ? checkLegacy(world, JSON.parse(raw)) : emptyLegacy();
+  } catch (err) {
+    return emptyLegacy();
+  }
+}
+
+/** 코인 기록을 저장한다. 저장했으면 true */
+export function storeLegacy(legacy) {
+  const s = storage();
+  if (!s) return false;
+  try {
+    s.setItem(LEGACY_KEY, JSON.stringify(legacy));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+/** 다른 기기의 코인 기록(세이브 코드)과 합쳐 저장한다. 돌려주는 값: 합친 기록 */
+export function mergeStoredLegacy(world, other) {
+  const merged = other ? mergeLegacy(loadLegacy(world), other) : loadLegacy(world);
+  storeLegacy(merged);
+  return merged;
+}
+
+/** 명예의 전당에 있는 커리어 중 아직 코인을 받지 않은 것을 받는다. 돌려주는 값: 새로 받은 코인 */
+export function collectCoins(world, entries) {
+  const out = awardCoins(world, loadLegacy(world), entries);
+  if (out.added) storeLegacy(out.legacy);
+  return out.added;
 }
 
 // ---------- 시즌 진행 ----------

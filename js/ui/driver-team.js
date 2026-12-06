@@ -43,7 +43,7 @@ export function renderDriverTeam(ctx) {
   ));
   const extra = el('div');
   const codeBtn = button('세이브 코드 만들기', () => {
-    setChildren(extra, saveCodeExport(ctx.save));
+    setChildren(extra, saveCodeExport(ctx.save, ctx.baseWorld));
     extra.scrollIntoView({ block: 'start' });
   }, 'ghost');
   root.append(car, vs, growth, contract, box('drv-detail-actions', codeBtn), extra);

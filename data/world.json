@@ -306,6 +306,16 @@
       "trustWeight": 0.04,
       "lastChanceSalary": 1
     },
+    "legacy": {
+      "_설명": "코인 강화 (5단계-7). 은퇴하면 코인 = 총점×perScore + 챔피언×champion + 우승×win + 포디움×podium (버림). 강화 4가지, step은 한 단계 효과(points 처음 능력치 포인트, maxStat 능력치 최댓값, potential 능력치마다 성장 여유, reputation 처음 평판). perm: 영구 강화(이후 모든 새 드라이버), n단계 값 = cost + costStep×(n−1), max 단계까지. once: 이번 드라이버만, 한 단계 cost, max 단계까지. 영구와 이번만은 더해진다. 수치는 게임용 추정치",
+      "coins": { "perScore": 1, "champion": 15, "win": 1, "podium": 0.3 },
+      "upgrades": {
+        "points": { "step": 3, "perm": { "max": 4, "cost": 50, "costStep": 50 }, "once": { "max": 2, "cost": 30 } },
+        "maxStat": { "step": 1, "perm": { "max": 3, "cost": 40, "costStep": 40 }, "once": { "max": 2, "cost": 25 } },
+        "potential": { "step": 1, "perm": { "max": 2, "cost": 100, "costStep": 100 }, "once": { "max": 1, "cost": 50 } },
+        "reputation": { "step": 5, "perm": { "max": 4, "cost": 25, "costStep": 25 }, "once": { "max": 4, "cost": 10 } }
+      }
+    },
     "retire": { "_설명": "은퇴 권유: age살부터 능력치 합계가 최고 때보다 statDrop 넘게 떨어지거나, 어느 나이든 제안이 하나도 없으면. forceAge살이 되면 자동 은퇴", "age": 38, "forceAge": 42, "statDrop": 15 },
     "growth": {
       "_설명": "경험치: 레이스마다 기본 + (차량으로 기대되는 순위 - 실제 순위) × 계단당 보너스. 경험치 100마다 훈련 포인트 +1. 훈련: 능력치 한 칸 비용 = costBase + (지금 값 - costFrom) × costPerPoint (반올림, 최소 1)",
