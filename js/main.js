@@ -13,6 +13,7 @@ import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
 import { renderTeamSelect } from './ui/team-select.js';
+import { renderModeSelect, renderDriverSoon } from './ui/mode-select.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
 import { renderTeam } from './ui/team.js';
@@ -30,7 +31,9 @@ const root = document.getElementById('app');
 // 화면 목록. layout: 'tabs'는 탭 바가 있는 화면, 'full'은 전체 화면(타이틀, 팀 선택, 레이스 화면)
 const SCREENS = {
   title: { layout: 'full', render: renderTitle },
+  modeSelect: { layout: 'full', render: renderModeSelect },
   teamSelect: { layout: 'full', render: renderTeamSelect },
+  driverSoon: { layout: 'full', render: renderDriverSoon }, // 드라이버 모드 (준비 중, 5단계-1)
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
@@ -60,6 +63,8 @@ const ctx = {
     const screen = SCREENS[name];
     if (!screen) throw new Error(`없는 화면: ${name}`);
     if (screen.needsGame && !ctx.save) name = 'title';
+    // 감독 모드 화면은 감독 모드 세이브에서만 (드라이버 모드는 아직 준비 중)
+    else if (screen.needsGame && ctx.save.mode === 'driver') name = 'driverSoon';
     else if (screen.needs && !ctx[screen.needs]) name = 'home';
     ctx.current = name;
     draw();
@@ -249,13 +254,18 @@ const ctx = {
     toast('새 게임을 시작했어요');
   },
 
+  /** 이어하기: 세이브의 모드에 맞는 첫 화면 */
+  continueGame() {
+    ctx.go(ctx.save && ctx.save.mode === 'driver' ? 'driverSoon' : 'home');
+  },
+
   loadFromCode(save) {
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
     ctx.commit(save);
     ctx.loadError = null;
-    ctx.go('home');
+    ctx.continueGame();
     toast('세이브를 불러왔어요');
   },
 

@@ -4,7 +4,7 @@
 //   VERSION이 바뀌어야 기기들이 새 파일을 받고 "새 버전이 있어요" 버튼이 뜬다.
 //   새 파일을 만들면 FILES 목록에도 넣는다 (빠뜨려도 인터넷이 될 때 한 번 받아 저장하지만, 첫 실행부터 오프라인이면 없다).
 
-const VERSION = 'v23';
+const VERSION = 'v24';
 const CACHE = `racing-manager-${VERSION}`;
 
 const FILES = [
@@ -32,6 +32,7 @@ const FILES = [
   'js/sim/weather.js',
   'js/sim/economy.js',
   'js/sim/career.js',
+  'js/sim/driver-career.js',
   'js/sim/board.js',
   'js/sim/news.js',
   'js/sim/batch.js',
@@ -41,6 +42,7 @@ const FILES = [
   'js/ui/shell.js',
   'js/ui/title.js',
   'js/ui/team-select.js',
+  'js/ui/mode-select.js',
   'js/ui/home.js',
   'js/ui/standings.js',
   'js/ui/calendar.js',

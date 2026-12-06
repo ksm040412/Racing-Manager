@@ -9,7 +9,10 @@ import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isCol
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
 // 3: 4단계-1에서 시즌 넘기기와 드라이버 시장을 넣으며 올림 (drivers, seasonNo, history, signings, offers, news)
 // 4: 4단계-2에서 이사회·스태프·시설·이름 편집기를 넣으며 올림 (board, teams[].staff, finance.staff, teamNames)
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
+
+/** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
+export const GAME_MODES = ['manager', 'driver'];
 const STORAGE_KEY = 'racingManager.save';
 const CODE_PREFIX = 'RM';
 
@@ -33,6 +36,7 @@ export function createNewGame(world, playerTeamId, seed = randomSeed()) {
   return {
     game: 'racing-manager',
     version: SAVE_VERSION,
+    mode: 'manager', // 감독 모드 (드라이버 모드 세이브는 5단계에서)
     seed,
     playerTeamId,
     seasonYear: world.season.startYear,
@@ -132,6 +136,11 @@ export function migrateSave(world, save) {
     if (s.finance) Object.assign(s.finance, emptySponsorFinance());
     s.version = 5;
   }
+  if (s.version === 5) {
+    // 5 → 6: 게임 모드가 생겼다. 예전 세이브는 모두 감독 모드
+    s.mode = 'manager';
+    s.version = 6;
+  }
   return s;
 }
 
@@ -145,6 +154,7 @@ export function checkSave(world, raw) {
     throw new Error('더 새로운 버전의 게임에서 만든 세이브예요. 게임 주소를 새로고침한 뒤 다시 시도해 주세요');
   }
   const save = migrateSave(world, JSON.parse(JSON.stringify(raw)));
+  if (!GAME_MODES.includes(save.mode)) throw new Error('세이브의 게임 모드 정보가 잘못됐어요');
   if (!world.teams.some((t) => t.id === save.playerTeamId)) throw new Error('세이브에 있는 팀을 찾을 수 없어요');
   if (!Number.isInteger(save.round) || save.round < 0 || save.round > world.circuits.length) {
     throw new Error('세이브의 라운드 정보가 잘못됐어요');
