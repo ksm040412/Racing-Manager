@@ -9,6 +9,7 @@
 //
 // 레이스 상태(race)는 평범한 데이터라서 그대로 저장했다가 이어서 계산할 수 있다.
 // 3단계-1: 날씨(비·노면 젖음), 고장·사고 리타이어, 세이프티카, AI의 날씨·세이프티카 대응.
+// 4단계 추가: 스타트, 더티에어·슬립스트림, 추월 모드(배터리), 거리 두기, 브레이킹 실수·늦은 브레이킹 (balance.racecraft).
 
 import { createRng } from './random.js';
 import { carScore, lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, copyCarStats, carStatsOf } from './pace.js';
@@ -90,6 +91,10 @@ export function createRace(world, options) {
       plan: plan.stops.map((s) => ({ ...s })),
       pendingPit: null,
       paceMode: 'normal',
+      followMode: 'attack', // 'attack' 붙어서 공격 / 'back' 거리 두기
+      boostMode: 'auto', // 'auto' 추월 모드 자동으로 쓰기 / 'save' 아껴 두기
+      energy: b.racecraft.energyStart,
+      lapFx: null, // 지난 랩에 받은 영향 { dirty, slip, boost } (화면 표시용)
       form: form[g.driverId] ?? 0,
       pitStops: [],
       pittedThisLap: false,
@@ -186,6 +191,57 @@ export function setPaceMode(race, driverId, mode) {
 }
 
 /** 남은 피트 계획을 바꾼다. stops: [{lap, tyre}] */
+/** 앞차 따라가기: 'attack' 붙어서 공격 / 'back' 거리 두기 (더티에어를 피하고 추월은 안 함) */
+export function setFollowMode(race, driverId, mode) {
+  const car = findCar(race, driverId);
+  if (car && (mode === 'attack' || mode === 'back')) car.followMode = mode;
+}
+
+/** 추월 모드: 'auto' 앞차 가까이 가면 배터리를 써서 자동으로 / 'save' 아껴 두기 */
+export function setBoostMode(race, driverId, mode) {
+  const car = findCar(race, driverId);
+  if (car && (mode === 'auto' || mode === 'save')) car.boostMode = mode;
+}
+
+/** 이 서킷에서 앞차 가까이 붙었을 때 랩당 더티에어 손해·슬립스트림 이득(초) */
+export function followEffects(world, circuit) {
+  const rc = world.balance.racecraft;
+  return {
+    dirty: rc.dirtyAirLoss * (circuit.overtakingDifficulty / 50),
+    slip: rc.slipGain * (circuit.powerWeight / 0.4),
+  };
+}
+
+/**
+ * 화면용: 내 차가 지금 앞차와 얼마나 떨어져 있고 무엇의 영향을 받는지.
+ * 돌려주는 값: { gapAhead(선두면 null), near, dirty, slip, energy, energyMax, energyCost, boostReady, followMode, boostMode, last }
+ */
+export function racecraftStatus(world, race, driverId) {
+  const car = findCar(race, driverId);
+  if (!car) return null;
+  const rc = world.balance.racecraft;
+  const circuit = findCircuit(world, race.circuitId);
+  const order = getStandings(race).filter((c) => c.status === 'running');
+  const i = order.indexOf(car);
+  const gapAhead = i > 0 ? round3(car.totalTime - order[i - 1].totalTime) : null;
+  const fx = followEffects(world, circuit);
+  return {
+    gapAhead,
+    near: gapAhead !== null && gapAhead <= rc.window && race.lap > 0,
+    dirty: round3(fx.dirty),
+    slip: round3(fx.slip),
+    window: rc.window,
+    energy: Math.round(car.energy),
+    energyMax: rc.energyMax,
+    energyCost: rc.energyCost,
+    boostPace: rc.boostPace,
+    boostReady: car.energy >= rc.energyCost,
+    followMode: car.followMode,
+    boostMode: car.boostMode,
+    last: car.lapFx,
+  };
+}
+
 export function setPlan(race, driverId, stops) {
   const car = findCar(race, driverId);
   if (car) car.plan = stops.filter((s) => s.lap > race.lap).map((s) => ({ ...s })).sort((a, b) => a.lap - b.lap);
@@ -232,6 +288,15 @@ export function stepLap(world, race) {
   const order = getStandings(race).filter((c) => c.status === 'running');
   const prevTimes = new Map(order.map((c) => [c.driverId, c.totalTime]));
   const incidents = [];
+  const rc = b.racecraft;
+  const fx = followEffects(world, circuit);
+  // 랩 시작 때 앞차·뒤차와의 간격 (첫 랩은 출발 대열이라 따지지 않는다)
+  const gapAheadOf = new Map();
+  const gapBehindOf = new Map();
+  order.forEach((car, i) => {
+    gapAheadOf.set(car.driverId, i > 0 ? car.totalTime - order[i - 1].totalTime : Infinity);
+    gapBehindOf.set(car.driverId, i < order.length - 1 ? order[i + 1].totalTime - car.totalTime : Infinity);
+  });
 
   // 1) 각 차의 이번 랩 기록 계산
   for (const car of order) {
@@ -246,15 +311,43 @@ export function stepLap(world, race) {
       b.fuelStartPenalty * (lapsLeftBefore / race.totalLaps) +
       mode.pace +
       rng.normal(lapNoiseSd(world, driver) * (1 + (wetness / 100) * b.weather.wetNoiseFactor));
-    if (lapNo === 1) time += Math.abs(rng.normal(b.startNoiseSd));
 
-    // 고장·사고 판정 (차마다 언제나 두 번 뽑는다)
+    // 스타트: 드라이버 스타트 실력(일관성·추월)과 페이스 모드. 가끔 바퀴가 헛돈다
+    if (lapNo === 1) {
+      const skill = (driver.consistency + driver.overtaking) / 2;
+      time += Math.max(0, rc.startBase + rng.normal(rc.startSd) - (skill - 80) * rc.startPerPoint + (rc.startModePace[car.paceMode] ?? 0));
+      const badChance = rc.badStartChance * (1 + (wetness / 100) * rc.badStartWetFactor) * (rc.badStartModeFactor[car.paceMode] ?? 1);
+      if (rng.next() < badChance) {
+        const loss = rng.range(rc.badStartLossMin, rc.badStartLossMax);
+        time += loss;
+        race.events.push({ lap: lapNo, type: 'badStart', driverId: car.driverId, loss: round3(loss) });
+      }
+    }
+
+    // 앞차와 가까우면: 더티에어(느려지고 타이어가 더 닳음)·슬립스트림·추월 모드
+    const near = lapNo > 1 && !underSC && car.followMode === 'attack' && gapAheadOf.get(car.driverId) <= rc.window;
+    const lapFx = { dirty: 0, slip: 0, boost: false };
+    if (near) {
+      lapFx.dirty = fx.dirty;
+      lapFx.slip = fx.slip;
+      time += fx.dirty - fx.slip;
+      if (car.boostMode === 'auto' && car.energy >= rc.energyCost) {
+        car.energy -= rc.energyCost;
+        lapFx.boost = true;
+        time -= rc.boostPace;
+      }
+    }
+    car.energy = Math.min(rc.energyMax, car.energy + rc.energyRecharge);
+    car.lapFx = lapFx;
+
+    // 고장·사고·브레이킹 실수 판정 (차마다 언제나 세 번 뽑는다)
     const failRoll = rng.next();
     const crashRoll = rng.next();
+    const mistakeRoll = rng.next();
 
     // 타이어 마모
     car.wear += tyreWearRate(world, car.tyre, wetness) * mode.wear *
-      tyreManagementFactor(world, driver.tyreManagement) * (underSC ? inc.scWearFactor : 1);
+      tyreManagementFactor(world, driver.tyreManagement) * (underSC ? inc.scWearFactor : 1) * (near ? rc.dirtyAirWear : 1);
     car.tyreLaps += 1;
 
     const failChance = (100 - carOf(car.carId).reliability) * inc.mechanicalPerPoint;
@@ -267,6 +360,11 @@ export function stepLap(world, race) {
       retire(race, car, lapNo, 'crash');
       incidents.push('crash');
       continue;
+    }
+    if (!underSC && mistakeRoll < mistakeChance(world, car, driver, wetness, gapBehindOf.get(car.driverId) <= rc.window)) {
+      const loss = rng.range(rc.mistakeLossMin, rc.mistakeLossMax);
+      time += loss;
+      race.events.push({ lap: lapNo, type: 'mistake', driverId: car.driverId, reason: 'lockup', loss: round3(loss) });
     }
 
     // 피트스톱 (이번 랩 끝에 들어온다)
@@ -306,13 +404,25 @@ export function stepLap(world, race) {
   } else {
     for (const car of running) car.totalTime += car.lastLap;
     // 2) 추월 판정: 앞 순서부터, 따라잡은 차가 앞차를 넘을 수 있는지
-    resolveOvertakes(world, race, circuit, running, prevTimes, drivers, rng);
+    resolveOvertakes(world, race, circuit, running, prevTimes, drivers, rng, lapNo);
+    // 거리 두기: 앞차와 backOffGap초보다 가까우면 그만큼 물러난다
+    const now = sortCars(running);
+    now.forEach((car, i) => {
+      if (i === 0 || lapNo === 1 || car.followMode !== 'back' || car.pittedThisLap) return;
+      const min = now[i - 1].totalTime + rc.backOffGap;
+      if (car.totalTime < min) car.totalTime = min;
+    });
   }
 
   // 3) 순위, 최고 랩 갱신
   const sorted = sortCars(race.cars);
   sorted.forEach((car, i) => {
+    const before = car.position;
     car.position = i + 1;
+    // 첫 랩: 출발에서 3계단 넘게 바뀐 차와 플레이어 차는 기록에 남긴다
+    if (lapNo === 1 && car.status === 'running' && (car.isPlayer || Math.abs(before - car.position) >= 3)) {
+      race.events.push({ lap: lapNo, type: 'start', driverId: car.driverId, from: car.gridPosition, to: car.position });
+    }
     if (car.status !== 'running' || underSC) return;
     // 피트인한 랩은 최고 랩에서 뺀다
     if (!car.pittedThisLap && (car.bestLap === null || car.lastLap < car.bestLap.time)) {
@@ -387,6 +497,16 @@ function crashChance(world, car, driver, wetness, lapNo, underSC) {
   if (isDryTyre(world, car.tyre) && wetness > 20) p *= 1 + (wetness - 20) * inc.slickOnWetPerPoint;
   if (lapNo === 1) p *= inc.firstLapFactor;
   if (underSC) p *= inc.underSafetyCarFactor;
+  return p;
+}
+
+/** 한 랩 동안 브레이킹 실수(브레이크 잠김·코너 지나침)를 할 확률 */
+function mistakeChance(world, car, driver, wetness, pressured) {
+  const rc = world.balance.racecraft;
+  let p = rc.mistakeBase * (0.5 + (100 - driver.consistency) / 30);
+  p *= rc.mistakeModeFactor[car.paceMode] ?? 1;
+  p *= 1 + (wetness / 100) * rc.mistakeWetFactor;
+  if (pressured) p *= rc.mistakePressureFactor;
   return p;
 }
 
@@ -514,8 +634,10 @@ function driverTm(world, car) {
   return d ? d.tyreManagement : 80;
 }
 
-function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng) {
+function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, lapNo) {
   const o = world.balance.overtake;
+  const rc = world.balance.racecraft;
+  const slipBonus = rc.slipPassBonus * (circuit.powerWeight / 0.4);
   const ahead = []; // 이미 자리가 정해진 차들 (이전 순위가 앞이었던 차)
   for (const car of order) {
     // 앞에 있던 차 중 이번 랩에 이 차보다 기록이 늦어진 차 = 이 차가 넘으려는 차
@@ -530,18 +652,32 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng) 
         logOvertake(race, car, target);
         continue;
       }
+      // 거리 두기 중이면 추월하지 않고 뒤에 머문다 (출발 첫 랩은 빼고)
+      if (car.followMode === 'back' && lapNo > 1) {
+        car.totalTime = Math.max(car.totalTime, target.totalTime + rc.backOffGap);
+        break;
+      }
       const attacker = drivers.get(car.driverId);
       const defender = drivers.get(target.driverId);
       let p = o.base + fasterBy * o.perSecondFaster + (attacker.overtaking - defender.defending) * o.perSkillPoint;
+      if (lapNo > 1) p += slipBonus;
+      if (car.lapFx && car.lapFx.boost) p += rc.boostPassBonus;
+      p += rc.lateBrakeBonus[car.paceMode] ?? 0;
       p *= 1 - circuit.overtakingDifficulty * o.difficultyFactor;
+      if (lapNo === 1) p *= rc.firstLapPassFactor;
       p = Math.min(o.max, Math.max(o.min, p));
       if (rng.chance(p)) {
         // 추월 성공: 넘긴 차는 조금 손해를 본다
         target.totalTime = Math.max(target.totalTime, car.totalTime + o.passLoss);
         logOvertake(race, car, target);
       } else {
-        // 추월 실패: 앞차 뒤에 막힌다
+        // 추월 실패: 앞차 뒤에 막힌다. 브레이크를 너무 늦게 밟았으면 코너를 지나쳐 더 손해
         car.totalTime = target.totalTime + o.blockedGap;
+        if (rng.chance(rc.lateBrakeFail[car.paceMode] ?? 0)) {
+          const loss = rng.range(rc.lateBrakeLossMin, rc.lateBrakeLossMax);
+          car.totalTime += loss;
+          race.events.push({ lap: race.lap + 1, type: 'mistake', driverId: car.driverId, otherId: target.driverId, reason: 'lateBrake', loss: round3(loss) });
+        }
         break;
       }
     }
@@ -550,7 +686,9 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng) 
 }
 
 function logOvertake(race, car, target) {
-  race.events.push({ lap: race.lap + 1, type: 'overtake', driverId: car.driverId, otherId: target.driverId });
+  const e = { lap: race.lap + 1, type: 'overtake', driverId: car.driverId, otherId: target.driverId };
+  if (car.lapFx && car.lapFx.boost) e.boost = true;
+  race.events.push(e);
 }
 
 function finishRace(world, race) {
