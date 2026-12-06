@@ -1,12 +1,12 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
 import { createNewGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings } from './state.js';
-import { startDevelopment } from './sim/economy.js';
+import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
 import { createQualifying } from './sim/qualifying.js';
 import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
-import { worldForSave, startNextSeason, makeOffer, cancelSigning } from './sim/career.js';
+import { worldForSave, startNextSeason, makeOffer, cancelSigning, renameTeam, resetTeamName, renameDriver } from './sim/career.js';
 import { autoWeekend } from './sim/weekend.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
@@ -101,6 +101,7 @@ const ctx = {
       strategies: wk.strategies,
       playerDriverIds: team.drivers.map((d) => d.id),
       cars: save.cars,
+      pitCrew: pitCrewOf(world, save),
     });
     ctx.race = { state, round: wk.round, speed: 'normal', paused: true, saved: false };
     ctx.go('race');
@@ -172,16 +173,49 @@ const ctx = {
     if (cancelSigning(ctx.save, driverId)) ctx.commit(ctx.save);
   },
 
-  /** 시즌 종료 화면 "다음 시즌 시작": 기록 남기기, 성장·은퇴·신인·이적, 새 시즌 초기화 후 저장 */
-  nextSeason() {
+  /** 시즌 종료 화면 "다음 시즌 시작": 기록 남기기, 이사회 평가, 성장·은퇴·신인·이적, 새 시즌 초기화 후 저장.
+   *  경질됐으면 newTeamId(제안받은 팀)로 옮긴다 */
+  nextSeason(newTeamId) {
     if (!isSeasonOver(ctx.world, ctx.save)) return;
-    const out = startNextSeason(ctx.baseWorld, ctx.save);
+    let out;
+    try {
+      out = startNextSeason(ctx.baseWorld, ctx.save, { newTeamId });
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
     ctx.commit(ctx.save);
     ctx.go('home');
-    toast(`${out.year} 시즌 시작! 오프시즌 소식을 확인하세요`);
+    toast(out.fired ? `${ctx.world.teams.find((t) => t.id === out.teamId).name} 단장으로 ${out.year} 시즌 시작!` : `${out.year} 시즌 시작! 오프시즌 소식을 확인하세요`);
+  },
+
+  /** 팀 탭: 스태프 고용·교체, 시설 건설 */
+  changeStaff(kind, level) {
+    const { world, save } = ctx;
+    const est = changeStaff(world, save, save.playerTeamId, kind, level);
+    if (!est) return;
+    ctx.commit(save);
+    ctx.go('team');
+    const info = world.staff[kind];
+    toast(`${info.name}: ${info.levels[level].name}${est.cost > 0 ? ` (−${formatMoney(est.cost)})` : ''}`);
+  },
+
+  /** 이름 편집기: 팀 이름·색상 (reset이면 원래대로). 성공하면 true */
+  renameTeam(teamId, name, color, reset) {
+    if (reset) resetTeamName(ctx.save, teamId);
+    else if (!renameTeam(ctx.baseWorld, ctx.save, teamId, name, color)) return false;
+    ctx.commit(ctx.save);
+    return true;
+  },
+
+  /** 이름 편집기: 드라이버 이름. 성공하면 true */
+  renameDriver(driverId, name) {
+    if (!renameDriver(ctx.save, driverId, name)) return false;
+    ctx.commit(ctx.save);
+    return true;
   },
 
   /** 레이스 중 세이프티카·비 때 자동으로 멈출지 */

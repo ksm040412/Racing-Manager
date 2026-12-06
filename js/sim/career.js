@@ -12,8 +12,9 @@
 //   save.news       시즌이 바뀔 때 생긴 소식 (글 목록)
 
 import { createRng } from './random.js';
-import { seasonStandings, boardGoalStatus, seasonSeed } from './season.js';
-import { DEV_AREAS, round1 } from './economy.js';
+import { seasonStandings, seasonSeed } from './season.js';
+import { DEV_AREAS, round1, staffSeasonSalary } from './economy.js';
+import { boardVerdict, seasonGoal } from './board.js';
 
 export const DRIVER_FIELDS = ['id', 'name', 'nationality', 'age', 'speed', 'consistency', 'overtaking', 'defending', 'tyreManagement', 'salary', 'contractEnd', 'trait'];
 export const DRIVER_STATS = ['speed', 'consistency', 'overtaking', 'defending', 'tyreManagement'];
@@ -47,11 +48,62 @@ export function initialDrivers(world) {
  */
 export function worldForSave(world, save) {
   if (!save || !Array.isArray(save.drivers)) return world;
+  const names = save.teamNames || {};
   return {
     ...world,
     drivers: save.drivers.map(unpackDriver),
-    teams: world.teams.map((t) => ({ ...t, driverIds: [...save.teams[t.id].driverIds] })),
+    teams: world.teams.map((t) => {
+      const nm = names[t.id];
+      return { ...t, ...(nm ? { name: nm[0], color: nm[1] } : {}), driverIds: [...save.teams[t.id].driverIds] };
+    }),
   };
+}
+
+// ---------- 이름 편집기 (4단계-2) ----------
+// 팀 이름·색상은 save.teamNames { 팀 id: [이름, 색상] }, 드라이버 이름은 save.drivers 안의 이름을 바로 바꾼다.
+
+export const NAME_MAX = 20;
+
+/** 이름 정리: 앞뒤 공백 제거, 1~20글자. 잘못되면 null */
+export function cleanName(text) {
+  const name = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!name || name.length > NAME_MAX) return null;
+  return name;
+}
+
+export function isColor(text) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(text || ''));
+}
+
+/** 팀 이름·색상 바꾸기. 성공하면 true */
+export function renameTeam(world, save, teamId, name, color) {
+  const clean = cleanName(name);
+  if (!clean || !isColor(color) || !world.teams.some((t) => t.id === teamId)) return false;
+  const base = world.teams.find((t) => t.id === teamId);
+  if (!save.teamNames) save.teamNames = {};
+  if (clean === base.name && color.toLowerCase() === base.color.toLowerCase()) delete save.teamNames[teamId];
+  else save.teamNames[teamId] = [clean, color.toLowerCase()];
+  return true;
+}
+
+/** 팀 이름·색상을 원래대로 */
+export function resetTeamName(save, teamId) {
+  if (save.teamNames) delete save.teamNames[teamId];
+}
+
+/** 드라이버 이름 바꾸기. 성공하면 true */
+export function renameDriver(save, driverId, name) {
+  const clean = cleanName(name);
+  const tuple = (save.drivers || []).find((d) => d[0] === driverId);
+  if (!clean || !tuple) return false;
+  tuple[1] = clean;
+  return true;
+}
+
+/** 드라이버 이름을 원래대로 (world.json에 있는 드라이버만. 신인은 처음 이름을 모르므로 그대로) */
+export function originalDriverName(world, driverId) {
+  const d = world.drivers.find((x) => x.id === driverId);
+  return d ? d.name : null;
 }
 
 /** 종합 능력치 (속도 40%, 꾸준함 20%, 추월 15%, 방어 15%, 타이어 관리 10%) */
@@ -275,16 +327,20 @@ function contractYears(rng, age) {
  * 순서: 기록 → 성장 → 은퇴 → 내 계약 반영 → AI 재계약 → 신인 → AI 영입 → 빈자리 채우기 → 초기화
  * 돌려주는 값: { news: [글], year: 새 시즌 연도 }
  */
-export function startNextSeason(world, save) {
+export function startNextSeason(world, save, options = {}) {
   const c = world.career;
   const cur = worldForSave(world, save);
   const year = save.seasonYear;
   const next = year + 1;
   const seed = seasonSeed(save);
   const standings = seasonStandings(cur, save);
-  const goal = boardGoalStatus(cur, save, standings);
-  const myId = save.playerTeamId;
-  const teamName = (id) => world.teams.find((t) => t.id === id).name;
+  const verdict = boardVerdict(cur, save, standings);
+  const oldTeam = save.playerTeamId;
+  if (verdict.fired && (!options.newTeamId || options.newTeamId === oldTeam || !world.teams.some((t) => t.id === options.newTeamId))) {
+    throw new Error('경질된 뒤에는 새 팀을 골라야 해요');
+  }
+  let myId = oldTeam;
+  const teamName = (id) => cur.teams.find((t) => t.id === id).name;
   const news = [];
 
   // 1. 지난 시즌 기록
@@ -297,8 +353,10 @@ export function startNextSeason(world, save) {
     m: {
       p: myCons.position,
       pts: myCons.points,
-      g: goal.achieved ? 1 : 0,
-      t: goal.text,
+      g: verdict.status === 'ok' ? 1 : 0,
+      t: verdict.goal.text,
+      r: verdict.status, // 'ok' | 'miss' | 'bad'
+      tm: oldTeam, // 이 시즌에 맡았던 팀
       dr: save.teams[myId].driverIds.map((id) => {
         const s = standings.drivers.find((x) => x.driverId === id);
         return [nameAt.get(id), s ? s.position : 0, s ? s.points : 0];
@@ -306,6 +364,18 @@ export function startNextSeason(world, save) {
     },
   });
   const ranks = new Map(standings.constructors.map((x) => [x.teamId, x.position]));
+
+  // 이사회 평가: 크게 못 채우면 경고, 연속이면 경질 → 새 팀으로
+  let warnings = verdict.warnings;
+  if (verdict.fired) {
+    myId = options.newTeamId;
+    save.playerTeamId = myId;
+    save.signings = []; // 예전 팀에서 맺은 계약은 없어진다
+    warnings = 0;
+    news.push(`경질: ${teamName(oldTeam)} 단장에서 물러나고 ${teamName(myId)} 단장이 됐어요`);
+  } else if (verdict.status === 'bad') {
+    news.push(`이사회 경고 (${warnings}/${world.board.fireAfter}): 목표(${verdict.goal.text})를 크게 못 채웠어요`);
+  }
 
   // 드라이버 작업 목록 (객체) 과 팀 자리
   const pool = new Map(cur.drivers.map((d) => [d.id, { ...d }]));
@@ -340,7 +410,8 @@ export function startNextSeason(world, save) {
   }
 
   // 4. 내 팀: 계약이 끝났고 재계약하지 않은 드라이버는 떠난다. 시장에서 맺은 계약을 반영한다.
-  for (const id of [...seats[myId]]) {
+  // (경질돼 새 팀으로 가면 그 팀 드라이버는 아래 AI 재계약 규칙을 따른다)
+  for (const id of verdict.fired ? [] : [...seats[myId]]) {
     const d = pool.get(id);
     if (d.contractEnd <= year && !signed.has(id)) {
       leave(id);
@@ -362,7 +433,7 @@ export function startNextSeason(world, save) {
 
   // 5. AI 팀 재계약: 능력이 좋을수록 남기고, 나이가 많으면 덜 남긴다
   for (const t of world.teams) {
-    if (t.id === myId) continue;
+    if (t.id === myId && !verdict.fired) continue;
     for (const id of [...seats[t.id]]) {
       const d = pool.get(id);
       if (d.contractEnd > year) continue;
@@ -482,14 +553,15 @@ export function startNextSeason(world, save) {
     const factor = c.sponsorBest + (c.sponsorWorst - c.sponsorBest) * ((pos - 1) / (n - 1));
     const sponsor = round1(t.sponsor * factor);
     const carry = round1(team.budget < 0 ? team.budget : team.budget * c.budgetCarry);
-    team.budget = round1(t.budget + sponsor + carry);
+    const staffCost = round1(staffSeasonSalary(world, save, t.id)); // 스태프 한 시즌 연봉은 시즌 시작 때 미리
+    team.budget = round1(t.budget + sponsor + carry - staffCost);
     team.dev = [0, 0, 0, 0];
     team.projects = [];
     const car = save.cars[team.carId];
     const base = world.cars.find((x) => x.id === team.carId);
     for (const area of DEV_AREAS) car[area] = round1(base[area] + (car[area] - base[area]) * c.carCarry);
     if (t.id === myId) {
-      save.finance = { sponsor, prize: 0, salary: 0, development: 0, lastPrize: 0, lastSalary: 0, carry, base: t.budget };
+      save.finance = { sponsor, prize: 0, salary: 0, development: 0, staff: staffCost, lastPrize: 0, lastSalary: 0, carry, base: t.budget };
     }
   }
   save.seasonYear = next;
@@ -499,6 +571,10 @@ export function startNextSeason(world, save) {
   save.devLog = [];
   save.signings = [];
   save.offers = {};
+  // 새 시즌 이사회 목표: 팀 수준(예상 순위)에 맞게
+  const goal = seasonGoal(worldForSave(world, save), save.cars, myId);
+  save.board = { goal, warnings };
+  news.unshift(`${next} 시즌 이사회 목표: ${goal.text}`);
   save.news = news;
-  return { news, year: next };
+  return { news, year: next, fired: verdict.fired, teamId: myId };
 }

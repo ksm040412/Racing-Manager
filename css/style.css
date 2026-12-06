@@ -1042,3 +1042,39 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 @media (min-width: 900px) {
   .decision-sheet { left: 50%; right: auto; width: min(900px, 100%); transform: translateX(-50%); border-radius: 14px 14px 0 0; }
 }
+
+/* ---------- 4단계-2: 이사회, 뉴스, 스태프, 이름 편집기 ---------- */
+.board-bar { display: block; height: 10px; border-radius: 5px; margin: 2px 0 8px; }
+.board-good { color: var(--ok); }
+.board-mid { color: var(--warn); }
+.board-bad { color: var(--danger); }
+.board-fill-good { background: var(--ok); }
+.board-fill-mid { background: var(--warn); }
+.board-fill-bad { background: var(--danger); }
+.board-fired { font-weight: 800; color: var(--danger); }
+.fired-panel { border: 2px solid var(--danger); }
+.news-feed { margin: 0; padding: 0; list-style: none; display: grid; gap: 0; }
+.news-feed li { padding: 8px 0 8px 14px; border-bottom: 1px solid var(--line); position: relative; font-size: 0.93rem; line-height: 1.45; }
+.news-feed li:last-child { border-bottom: none; }
+.news-feed li::before { content: ''; position: absolute; left: 2px; top: 15px; width: 5px; height: 5px; border-radius: 50%; background: var(--text-dim); }
+.news-feed li.news-mine { font-weight: 700; }
+.news-feed li.news-mine::before { background: var(--team, var(--accent)); }
+.staff-effect { margin: -2px 0 4px; color: var(--text-dim); font-size: 0.8rem; }
+.name-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.name-row:last-child { border-bottom: none; }
+.name-label { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.name-orig { color: var(--text-dim); font-size: 0.8rem; min-height: 1em; }
+.name-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.name-input {
+  min-height: 44px;
+  width: 190px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.color-input { width: 52px; height: 44px; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }

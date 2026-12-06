@@ -6,6 +6,8 @@ import { teamTag } from './widgets.js';
 import { seasonStandings, expandResult, raceSummary, weekendSeed, seasonSeed } from '../sim/season.js';
 import { weatherForecast } from '../sim/weather.js';
 import { marketView } from '../sim/career.js';
+import { boardSatisfaction } from '../sim/board.js';
+import { headlines } from '../sim/news.js';
 
 export function renderHome(ctx) {
   const { world, save } = ctx;
@@ -33,9 +35,46 @@ export function renderHome(ctx) {
   root.appendChild(nextRacePanel(ctx, total));
   if (save.round === 0 && save.news && save.news.length) root.appendChild(newsPanel(ctx));
 
+  root.appendChild(box('home-grid', boardPanel(ctx, team, standings), newsFeed(ctx)));
   const grid = box('home-grid', standingsPanel(ctx, team, standings), lastRacePanel(ctx));
   root.appendChild(grid);
   return root;
+}
+
+/** 이사회 만족도: 목표, 지금 상황, 막대 */
+function boardPanel(ctx, team, standings) {
+  const { world, save } = ctx;
+  const sat = boardSatisfaction(world, save, standings);
+  const panel = box('panel board-panel', el('h2', 'panel-title', '이사회'));
+  const tone = sat.value >= 60 ? 'good' : sat.value >= 40 ? 'mid' : 'bad';
+  panel.appendChild(box('big-stat', el('span', `big-stat-value board-${tone}`, `${sat.value}`), el('span', 'big-stat-label', `만족도 · ${sat.label}`)));
+  const bar = el('span', 'bar board-bar');
+  const fill = el('span', `bar-fill board-fill-${tone}`);
+  fill.style.width = `${sat.value}%`;
+  bar.appendChild(fill);
+  panel.appendChild(bar);
+  const list = el('div', 'mini-list');
+  list.appendChild(box('mini-row', el('span', 'mini-label', '시즌 목표'), el('span', 'mini-value', sat.goal.text)));
+  const nowText = sat.now === null ? '시즌 전'
+    : sat.goal.type === 'constructorPosition' ? `컨스트럭터 ${sat.now}위` : `포인트 ${sat.now}회`;
+  list.appendChild(box('mini-row', el('span', 'mini-label', '지금'), el('span', 'mini-value', nowText)));
+  panel.appendChild(list);
+  if (sat.warnings > 0) {
+    panel.appendChild(el('p', 'warning-text', `⚠ 이사회 경고 ${sat.warnings}번. 이번 시즌도 목표를 크게 못 채우면 경질돼요.`));
+  } else {
+    panel.appendChild(el('p', 'hint', '목표를 크게 못 채운 시즌이 2번 이어지면 경질돼요.'));
+  }
+  return panel;
+}
+
+/** 뉴스 몇 줄 (결과·계약으로 자동으로 만듦) */
+function newsFeed(ctx) {
+  const { world, save } = ctx;
+  const panel = box('panel', el('h2', 'panel-title', '뉴스'));
+  const list = el('ul', 'news-feed');
+  for (const n of headlines(world, save)) list.appendChild(el('li', n.mine ? 'news-mine' : null, n.text));
+  panel.appendChild(list);
+  return panel;
 }
 
 /** 이번 시즌으로 계약이 끝나는 내 드라이버가 있으면 알림 */

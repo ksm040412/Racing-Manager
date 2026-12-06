@@ -181,6 +181,44 @@
       "nationalities": ["영국", "이탈리아", "프랑스", "독일", "스페인", "네덜란드", "브라질", "일본", "호주", "미국", "덴마크", "멕시코", "벨기에", "스위스"]
     }
   },
+  "staff": {
+    "_설명": "4단계-2 스태프와 시설. 레벨 1(기술감독·레이스 엔지니어)과 시설 0이 기본(모든 팀). 연봉은 한 시즌 몫을 고용할 때(시즌 중이면 남은 레이스만큼) 미리 낸다",
+    "technicalDirector": {
+      "name": "기술감독",
+      "note": "차량 개발이 끝나기까지 걸리는 레이스 수가 줄어요",
+      "levels": [
+        { "name": "보통", "salary": 0, "delayFactor": 1 },
+        { "name": "실력파", "salary": 8, "delayFactor": 0.75 },
+        { "name": "최고 수준", "salary": 16, "delayFactor": 0.5 }
+      ]
+    },
+    "raceEngineer": {
+      "name": "레이스 엔지니어",
+      "note": "피트스톱 정비 시간이 줄어요",
+      "levels": [
+        { "name": "보통", "salary": 0, "pitSave": 0 },
+        { "name": "실력파", "salary": 3, "pitSave": 0.3 },
+        { "name": "최고 수준", "salary": 7, "pitSave": 0.6 }
+      ]
+    },
+    "facility": {
+      "name": "개발 시설",
+      "note": "차량 개발 효과가 커져요 (한 번 지으면 계속 남아요)",
+      "levels": [
+        { "name": "기본", "cost": 0, "gainBonus": 0 },
+        { "name": "풍동 개선", "cost": 15, "gainBonus": 0.08 },
+        { "name": "시뮬레이터", "cost": 25, "gainBonus": 0.16 },
+        { "name": "최신 연구소", "cost": 40, "gainBonus": 0.24 }
+      ]
+    }
+  },
+  "board": {
+    "_설명": "4단계-2 이사회. 2시즌부터 목표는 시즌 시작 때 차량 수치 순위(예상 순위)로 정한다",
+    "badMissPlaces": 3,
+    "fireAfter": 2,
+    "pointsGoalFromRank": 10,
+    "offers": 3
+  },
   "tyres": {
     "_설명": "pace: 새 타이어 기준 랩타임 손해(초). wearPerLap: 한 랩에 닳는 양(%). wearPenaltyPer100: 마모 100%일 때 손해(초). cliffStart 이후로는 (마모-cliffStart)² × cliffFactor 초가 더해진다(절벽). 젖은 노면(wetness 0~100): 마른 타이어는 wetness × balance.weather.dryTyreWetPenalty초 느려진다. 인터미디어트/웨트는 wetMin~wetMax 노면에서 pace초, 그 범위를 벗어난 1만큼 offPacePerPoint초 느려지고, wetMin보다 마른 노면에서는 1만큼 마모가 dryWearPerPoint배씩 빨라진다.",
     "model": {
