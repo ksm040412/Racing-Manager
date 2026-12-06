@@ -1366,3 +1366,68 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .light-on { background: #ff2d20; box-shadow: 0 0 18px rgba(255, 45, 32, 0.7), inset 0 0 0 3px #b3140b; }
 .light-jump { background: var(--warn); box-shadow: inset 0 0 0 3px #8a5a00; }
 .lights-status { min-height: 3em; margin: 10px 0 0; font-weight: 700; line-height: 1.5; }
+
+/* ---------- 스폰서 미션 · 특별 보너스 ---------- */
+.mission-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 6px;
+}
+@media (max-width: 640px) {
+  .mission-list { grid-template-columns: 1fr; }
+}
+.mission-card {
+  --tier: var(--ok);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: var(--tap-min);
+  padding: 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--tier);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.mission-medium { --tier: var(--warn); }
+.mission-hard { --tier: var(--danger); }
+.mission-card.mission-on {
+  border-color: var(--accent);
+  border-left-color: var(--tier);
+  box-shadow: 0 0 0 2px var(--accent) inset;
+}
+.mission-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mission-tier { color: var(--tier); font-weight: 700; font-size: 0.9rem; }
+.mission-reward { color: var(--ok); font-weight: 700; font-family: var(--mono); }
+.mission-text { line-height: 1.45; }
+.mission-on .mission-tier::after { content: ' · 고름 ✓'; color: var(--accent); }
+.mission-line { margin-bottom: 6px; }
+.mission-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: var(--bg-raise);
+  border-left: 4px solid var(--ok);
+  border-radius: var(--radius);
+}
+.mission-result.mission-fail { border-left-color: var(--danger); }
+.mission-mark { font-weight: 700; }
+.mission-ok .mission-mark { color: var(--ok); }
+.mission-fail .mission-mark { color: var(--danger); }
+.mission-result .mission-text { flex: 1 1 200px; }
+.mission-fail .mission-reward { color: var(--text-dim); }
+.sponsor-result .mini-row { gap: 10px; }
+.sponsor-result .mini-label { flex: 1 1 auto; }
+.sponsor-result .mini-row > .mini-value { margin-left: auto; white-space: nowrap; }
+@media (max-width: 480px) {
+  .sponsor-result .mini-row { flex-wrap: wrap; row-gap: 4px; }
+  .sponsor-result .mini-label { flex-basis: 100%; }
+}
+.mission-result .mission-reward { margin-left: auto; white-space: nowrap; }

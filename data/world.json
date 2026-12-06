@@ -171,6 +171,22 @@
   "economy": {
     "_설명": "돈 단위는 M(백만). 팀의 budget은 게임 시작 때 가진 돈, sponsor는 시즌 시작 때 들어오는 스폰서 수입. prizeByPosition: 레이스마다 드라이버 순위별 상금(실격은 0). 드라이버 연봉은 시즌 라운드 수로 나눠 레이스마다 나간다. development: 부문(areas)을 골라 패키지(packages)를 사면 delay레이스 뒤 수치가 오른다. 오르는 양 = 패키지 gain × 여유(= (maxStat - 지금 수치) ÷ headroomBase, headroomMin~Max) × repeatFactor^(이번 시즌 같은 부문 투자 횟수), 완료될 때 ±resultSpread 비율로 흔들린다. lateSeasonRound 라운드를 끝낸 뒤 시작한 개발은 하위권 팀이 backmarkerLateBonus만큼 더 효과를 본다(따라잡기). ai: AI 팀은 레이스마다 (예산 - 남은 연봉 - reserve)를 남은 레이스 수로 나눈 것의 paceRounds배까지 쓴다 (시즌 내내 고르게 개발). lateSeasonRound 이후 강팀은 strongLateSkip 확률로 쉰다(다음 시즌 차에 집중). reliabilityWeight: AI가 신뢰성을 고르는 비중.",
     "prizeByPosition": [2.4, 2.0, 1.8, 1.6, 1.4, 1.3, 1.2, 1.1, 1.0, 0.9, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25],
+    "missions": {
+      "_설명": "스폰서 미션 (내 팀만). 레이스 주말마다 tiers(쉬움·보통·어려움)마다 kinds 중 하나를 뽑아 3개를 보여주고, 예선 전에 하나를 고른다. 성공하면 reward(M). 목표 순위 = 팀 예상 순위 × 2 + 값 (oneTop: 한 명 이상 그 순위 안 완주, bothTop: 두 명 모두, qualiTop: 예선에서 한 명 이상). gain: 한 명이 출발보다 값만큼 이상 올라와 완주. bothFinish: 두 명 모두 완주. beatRival: 예상 순위 바로 위 팀(1위 팀은 2위 팀) 두 차보다 앞에서 완주 (보통 한 명 이상, 어려움 두 명 모두)",
+      "tiers": { "easy": { "reward": 0.6 }, "medium": { "reward": 1.3 }, "hard": { "reward": 2.6 } },
+      "kinds": {
+        "oneTop": { "easy": 2, "medium": -1, "hard": -4 },
+        "bothTop": { "easy": 8, "medium": 3, "hard": 0 },
+        "qualiTop": { "easy": 2, "medium": -1, "hard": -4 },
+        "gain": { "easy": 1, "medium": 2, "hard": 4 },
+        "bothFinish": { "easy": 0 },
+        "beatRival": { "medium": 0, "hard": 0 }
+      }
+    },
+    "bonuses": {
+      "_설명": "특별 보너스 (모든 팀, 레이스마다, M): pole 폴포지션, fastestLap 최고 랩, mover 출발보다 가장 많이 올라온 완주 드라이버, driverOfDay 팬 투표 오늘의 드라이버",
+      "pole": 0.8, "fastestLap": 0.5, "mover": 0.5, "driverOfDay": 0.5
+    },
     "development": {
       "areas": {
         "powerUnit": { "name": "파워유닛", "delay": 4 },

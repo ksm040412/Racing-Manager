@@ -181,6 +181,21 @@ export function validateWorld(world) {
       if (!isNum(dv[k]) || dv[k] < 0) err(`economy.development.${k}: 0 이상의 숫자가 필요해요`);
     }
   }
+  const ms = eco?.missions;
+  for (const t of ['easy', 'medium', 'hard']) {
+    if (!isNum(ms?.tiers?.[t]?.reward) || ms.tiers[t].reward < 0) err(`economy.missions.tiers.${t}.reward: 0 이상의 숫자가 필요해요`);
+    const kinds = Object.keys(ms?.kinds || {}).filter((k) => isNum(ms.kinds[k][t]));
+    if (kinds.length < 1) err(`economy.missions.kinds: ${t} 미션이 하나 이상 필요해요`);
+  }
+  for (const k of ['oneTop', 'bothTop', 'qualiTop', 'gain', 'bothFinish', 'beatRival']) {
+    if (ms?.kinds?.[k] && Object.values(ms.kinds[k]).some((v) => !isNum(v))) err(`economy.missions.kinds.${k}: 숫자가 필요해요`);
+  }
+  if (ms?.kinds && Object.keys(ms.kinds).some((k) => !['oneTop', 'bothTop', 'qualiTop', 'gain', 'bothFinish', 'beatRival'].includes(k))) {
+    err('economy.missions.kinds: 모르는 미션 종류가 있어요 (oneTop, bothTop, qualiTop, gain, bothFinish, beatRival)');
+  }
+  for (const k of ['pole', 'fastestLap', 'mover', 'driverOfDay']) {
+    if (!isNum(eco?.bonuses?.[k]) || eco.bonuses[k] < 0) err(`economy.bonuses.${k}: 0 이상의 숫자가 필요해요`);
+  }
   for (const k of ['reserve', 'paceRounds', 'strongLateSkip', 'reliabilityWeight']) {
     if (!isNum(eco?.ai?.[k]) || eco.ai[k] < 0) err(`economy.ai.${k}: 0 이상의 숫자가 필요해요`);
   }

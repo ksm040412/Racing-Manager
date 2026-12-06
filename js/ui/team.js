@@ -102,14 +102,19 @@ function moneyPanel(ctx, team) {
   }
   line('시즌 시작 스폰서 수입', f.sponsor);
   line('레이스 상금', f.prize);
+  line(`스폰서 미션 (성공 ${f.missionWins || 0}번)`, f.mission || 0);
+  line('특별 보너스', f.bonus || 0);
   line('드라이버 연봉', -f.salary);
   line('차량 개발', -f.development);
   line('스태프·시설', -(f.staff || 0));
   panel.appendChild(flow);
   if (save.round > 0) {
-    panel.appendChild(el('p', 'hint', `지난 레이스: 상금 +${formatMoney(f.lastPrize)}, 연봉 −${formatMoney(f.lastSalary)}`));
+    const extra = [];
+    if (f.lastMission) extra.push(`스폰서 미션 +${formatMoney(f.lastMission)}`);
+    if (f.lastBonus) extra.push(`특별 보너스 +${formatMoney(f.lastBonus)}`);
+    panel.appendChild(el('p', 'hint', `지난 레이스: 상금 +${formatMoney(f.lastPrize)}${extra.map((x) => `, ${x}`).join('')}, 연봉 −${formatMoney(f.lastSalary)}`));
   }
-  panel.appendChild(el('p', 'hint', '상금은 레이스마다 두 드라이버 순위에 따라 들어와요(실격은 0). 연봉은 레이스마다 나가요.'));
+  panel.appendChild(el('p', 'hint', '상금은 레이스마다 두 드라이버 순위에 따라 들어와요(실격은 0). 스폰서 미션은 레이스 주말 예선 전에 하나 골라 성공하면, 특별 보너스는 폴포지션·최고 랩·가장 많이 올라온 드라이버·오늘의 드라이버에게 들어와요. 연봉은 레이스마다 나가요.'));
   return panel;
 }
 

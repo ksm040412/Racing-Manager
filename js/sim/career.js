@@ -13,7 +13,7 @@
 
 import { createRng } from './random.js';
 import { seasonStandings, seasonSeed } from './season.js';
-import { DEV_AREAS, round1, staffSeasonSalary } from './economy.js';
+import { DEV_AREAS, round1, staffSeasonSalary, emptySponsorFinance } from './economy.js';
 import { boardVerdict, seasonGoal } from './board.js';
 
 export const DRIVER_FIELDS = ['id', 'name', 'nationality', 'age', 'speed', 'consistency', 'overtaking', 'defending', 'tyreManagement', 'salary', 'contractEnd', 'trait'];
@@ -561,7 +561,7 @@ export function startNextSeason(world, save, options = {}) {
     const base = world.cars.find((x) => x.id === team.carId);
     for (const area of DEV_AREAS) car[area] = round1(base[area] + (car[area] - base[area]) * c.carCarry);
     if (t.id === myId) {
-      save.finance = { sponsor, prize: 0, salary: 0, development: 0, staff: staffCost, lastPrize: 0, lastSalary: 0, carry, base: t.budget };
+      save.finance = { sponsor, prize: 0, salary: 0, development: 0, staff: staffCost, lastPrize: 0, lastSalary: 0, carry, base: t.budget, ...emptySponsorFinance() };
     }
   }
   save.seasonYear = next;

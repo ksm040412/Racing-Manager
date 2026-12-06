@@ -106,3 +106,26 @@ export function weatherNowLabel(now, sky) {
 
 /** 노면에 맞는 타이어 종류 이름 */
 export const TYRE_KIND_NAME = { dry: '마른 타이어', intermediate: '인터미디어트', wet: '웨트' };
+
+/** 스폰서 미션 난이도 이름 */
+export const MISSION_TIER_NAME = { easy: '쉬움', medium: '보통', hard: '어려움' };
+
+/** 특별 보너스 이름 */
+export const BONUS_NAME = { pole: '폴포지션', fastestLap: '최고 랩', mover: '가장 많이 올라온 드라이버', driverOfDay: '오늘의 드라이버 (팬 투표)' };
+
+/** 스폰서 미션 설명 한 줄 (sim/sponsor.js weekendMissions 결과) */
+export function missionText(world, m) {
+  switch (m.kind) {
+    case 'oneTop': return m.n === 1 ? '한 명이 우승하기' : `한 명 이상 ${m.n}위 안에 완주하기`;
+    case 'bothTop': return `두 명 모두 ${m.n}위 안에 완주하기`;
+    case 'qualiTop': return m.n === 1 ? '예선에서 폴포지션 잡기' : `예선에서 한 명 이상 ${m.n}위 안에 들기`;
+    case 'gain': return `한 명이 출발 순위보다 ${m.n}계단 이상 올라와서 완주하기`;
+    case 'bothFinish': return '두 명 모두 완주하기 (리타이어·실격 없이)';
+    case 'beatRival': {
+      const rival = teamById(world, m.rival);
+      const name = rival ? rival.name : '라이벌 팀';
+      return m.tier === 'hard' ? `두 명 모두 ${name} 두 차보다 앞에서 완주하기` : `한 명 이상 ${name} 두 차보다 앞에서 완주하기`;
+    }
+    default: return '';
+  }
+}

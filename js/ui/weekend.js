@@ -1,7 +1,7 @@
 // 레이스 주말(전략) 화면: 서킷 정보, 그리고 단계 ① 예선 → ② 전략·레이스 시작 (위쪽 단계 표시로 오간다).
 // 계산은 모두 js/sim/ 함수를 불러서 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
-import { teamById, teamView, overtakingLabel, circuitNote, forecastText } from './format.js';
+import { teamById, teamView, overtakingLabel, circuitNote, forecastText, formatMoney, missionText, MISSION_TIER_NAME } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { qualiPanel } from './quali-panel.js';
 import { DRY_COMPOUNDS, checkStrategy, recommendStrategy, stintInfo, withExtraStop } from '../sim/strategy.js';
@@ -46,11 +46,12 @@ export function renderWeekend(ctx) {
   }
   root.appendChild(stepBar);
 
-  // ① 예선
+  // ① 예선 (위에 스폰서 미션 고르기)
+  const missionHolder = el('div');
   const quali = el('div');
   const nextBtn = button('다음: ② 레이스 전략 →', () => { wk.step = 'strategy'; drawStep(); window.scrollTo(0, 0); }, 'primary');
   nextBtn.classList.add('btn-big', 'step-next');
-  const qualiStep = box('step-page', quali, nextBtn);
+  const qualiStep = box('step-page', missionHolder, quali, nextBtn);
   root.appendChild(qualiStep);
 
   // ② 전략 카드 (드라이버 2명) + 레이스 시작
@@ -89,8 +90,10 @@ export function renderWeekend(ctx) {
   });
   const drawCards = () => cardHolders.forEach(([driver, holder]) => drawCard(driver, holder));
 
+  const drawMission = () => setChildren(missionHolder, missionPanel(ctx, drawMission));
   const drawQuali = () => setChildren(quali, qualiPanel(ctx, circuit, team, () => {
     drawQuali();
+    drawMission();
     drawCards();
     drawStart();
     drawStep();
@@ -107,16 +110,57 @@ export function renderWeekend(ctx) {
       return;
     }
     let note;
+    const missionLine = el('p', 'hint mission-line', wk.mission
+      ? `스폰서 미션 (${MISSION_TIER_NAME[wk.mission.tier]}, +${formatMoney(wk.mission.reward)}): ${missionText(world, wk.mission)}`
+      : '스폰서 미션: 고르지 않았어요');
     if (problems) note = el('p', 'warning-text', '전략에 문제가 있어요. 그대로 시작하면 실격될 수 있어요.');
     else note = el('p', 'hint', '레이스 진행 화면에서 한 랩씩 보며 피트인과 페이스를 지시할 수 있어요.');
-    setChildren(startArea, note, startBtn);
+    setChildren(startArea, missionLine, note, startBtn);
   };
 
+  drawMission();
   drawQuali();
   drawCards();
   drawStart();
   drawStep();
   return root;
+}
+
+/** 스폰서 미션 3개 중 하나 고르기 (예선을 시작하면 바꿀 수 없다) */
+function missionPanel(ctx, redraw) {
+  const { world } = ctx;
+  const wk = ctx.weekend;
+  const panel = el('section', 'panel mission-panel');
+  panel.appendChild(el('h2', 'panel-title', '스폰서 미션'));
+  const locked = wk.quali.sessions.length > 0;
+  if (locked) {
+    panel.appendChild(el('p', 'hint', wk.mission
+      ? `고른 미션 (${MISSION_TIER_NAME[wk.mission.tier]}, 성공하면 +${formatMoney(wk.mission.reward)}): ${missionText(world, wk.mission)}`
+      : '이번 주말은 미션을 고르지 않았어요 (예선을 시작하면 고를 수 없어요).'));
+    return panel;
+  }
+  panel.appendChild(el('p', 'hint', '예선 전에 하나 골라요. 성공하면 레이스가 끝난 뒤 돈이 들어와요. 어려울수록 보상이 커요. 예선을 시작하면 바꿀 수 없어요.'));
+  const list = box('mission-list');
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', '스폰서 미션 고르기');
+  for (const m of wk.missions || []) {
+    const on = wk.mission === m;
+    const b = el('button', `mission-card mission-${m.tier}${on ? ' mission-on' : ''}`);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.appendChild(box('mission-head',
+      el('span', 'mission-tier', MISSION_TIER_NAME[m.tier]),
+      el('span', 'mission-reward', `+${formatMoney(m.reward)}`)));
+    b.appendChild(el('span', 'mission-text', missionText(world, m)));
+    b.addEventListener('click', () => {
+      wk.mission = on ? null : m;
+      redraw();
+    });
+    list.appendChild(b);
+  }
+  panel.appendChild(list);
+  panel.appendChild(el('p', 'hint', wk.mission ? '다시 누르면 고르기를 취소해요.' : '아직 고르지 않았어요.'));
+  return panel;
 }
 
 function circuitPanel(world, circuit, forecast) {
