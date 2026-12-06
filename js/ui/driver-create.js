@@ -7,12 +7,14 @@ import {
   creationRules, startingStats, statPoints, setCreationStat, spreadCreationStats, creationProblems,
   rollTalent, previewStars, createDriver, generateOffers, NAME_MAX,
 } from '../sim/career.js';
-import { randomSeed } from '../state.js';
+import { randomSeed, loadLegacy } from '../state.js';
+import { legacyWorld, emptyBoost, boostCost, legacyBalance } from '../sim/legacy.js';
+import { boostPanel } from './legacy.js';
 
-/** 새 초안 (시드는 새로) */
+/** 새 초안 (시드는 새로). boost: 코인 "이번만 강화" 단계 (5단계-7) */
 export function newDriverDraft(world) {
   const seed = randomSeed();
-  return { seed, name: '', nationality: '', stats: startingStats(world), talent: rollTalent(world, seed), offers: null, picked: null };
+  return { seed, name: '', nationality: '', stats: startingStats(world), boost: emptyBoost(), offers: null, picked: null };
 }
 
 function statBar(label, value, color) {
@@ -23,10 +25,19 @@ function statBar(label, value, color) {
 }
 
 export function renderDriverCreate(ctx) {
-  const world = ctx.baseWorld;
-  if (!ctx.driverDraft) ctx.driverDraft = newDriverDraft(world);
+  if (!ctx.driverDraft) ctx.driverDraft = newDriverDraft(ctx.baseWorld);
   const draft = ctx.driverDraft;
+  // 코인 강화(영구 + 이번만)를 넣은 만들기 규칙 (sim/legacy.js legacyWorld)
+  const legacy = loadLegacy(ctx.baseWorld);
+  const world = legacyWorld(ctx.baseWorld, legacy.p, draft.boost);
   const rules = creationRules(world);
+  // 강화를 줄여 범위를 벗어났으면 능력치를 처음부터
+  if (statPoints(world, draft.stats).left < 0 || Object.values(draft.stats).some((v) => v > rules.max)) draft.stats = startingStats(world);
+  const talent = rollTalent(world, draft.seed);
+  const coinProblem = () => {
+    const cost = boostCost(ctx.baseWorld, draft.boost);
+    return cost > legacyBalance(ctx.baseWorld, legacy).balance ? [`코인이 모자라요 (이번만 강화 ${cost}코인). 이번만 강화를 줄여 주세요`] : [];
+  };
   const root = el('div', 'screen driver-create');
   root.append(
     box('screen-header', button('← 뒤로', () => ctx.go('modeSelect'), 'ghost'), el('h1', 'screen-title', '드라이버 만들기')),
@@ -101,7 +112,7 @@ export function renderDriverCreate(ctx) {
   const problems = el('p', 'warning-text');
   problems.setAttribute('aria-live', 'polite');
   const next = button('다음: 팀 제안 보기 →', () => {
-    if (creationProblems(world, draft).length) return paint(true);
+    if (creationProblems(world, draft).length || coinProblem().length) return paint(true);
     const driver = createDriver(world, draft, draft.seed);
     draft.offers = generateOffers(world, driver, draft.seed);
     draft.picked = null;
@@ -109,7 +120,13 @@ export function renderDriverCreate(ctx) {
   }, 'primary');
   next.classList.add('drv-next');
 
-  root.append(who, statsPanel, potPanel, problems, next);
+  // 코인 강화: 바꾸면 규칙이 바뀌므로 화면을 다시 그린다 (스크롤 위치는 그대로)
+  const boost = boostPanel(ctx, draft, () => {
+    const y = window.scrollY;
+    ctx.go('driverCreate');
+    window.scrollTo(0, y);
+  });
+  root.append(who, boost, statsPanel, potPanel, problems, next);
 
   function change(key, v) {
     draft.stats = setCreationStat(world, draft.stats, key, v);
@@ -127,10 +144,10 @@ export function renderDriverCreate(ctx) {
       r.minus.disabled = v <= rules.min;
       r.plus.disabled = v >= rules.max || left <= 0;
     }
-    const n = previewStars(world, draft.talent);
+    const n = previewStars(world, talent);
     stars.textContent = starText(n);
     stars.setAttribute('aria-label', `잠재력 별 ${n}개 (5개 중)`);
-    const list = creationProblems(world, draft);
+    const list = [...creationProblems(world, draft), ...coinProblem()];
     problems.textContent = showProblems || problems.textContent ? list.join(' · ') : '';
     problems.hidden = !problems.textContent;
     next.classList.toggle('btn-soft-disabled', list.length > 0);
