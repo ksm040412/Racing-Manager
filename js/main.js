@@ -8,6 +8,7 @@ import { createQualifying } from './sim/qualifying.js';
 import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
 import { worldForSave, startNextSeason, makeOffer, cancelSigning, renameTeam, resetTeamName, renameDriver } from './sim/career.js';
 import { autoWeekend } from './sim/weekend.js';
+import { weekendMissions } from './sim/sponsor.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
@@ -22,7 +23,7 @@ import { renderRace } from './ui/race.js';
 import { renderStandings } from './ui/standings.js';
 import { renderSeasonEnd } from './ui/season-end.js';
 import { renderMarket } from './ui/market.js';
-import { teamView, formatMoney } from './ui/format.js';
+import { teamView, formatMoney, missionText } from './ui/format.js';
 
 const root = document.getElementById('app');
 
@@ -83,7 +84,8 @@ const ctx = {
       for (const d of team.drivers) strategies[d.id] = recommendStrategy(world, circuit, d);
       const seed = weekendSeed(sSeed, round);
       const quali = createQualifying(world, { circuitId: circuit.id, seed, playerDriverIds: team.drivers.map((d) => d.id), cars: save.cars });
-      ctx.weekend = { round, saveSeed: sSeed, circuitId: circuit.id, seed, quali, qualiOrders: {}, grid: null, strategies };
+      const missions = weekendMissions(world, save.cars, save.playerTeamId, seed);
+      ctx.weekend = { round, saveSeed: sSeed, circuitId: circuit.id, seed, quali, qualiOrders: {}, grid: null, strategies, missions, mission: null };
     }
     ctx.go('weekend');
   },
@@ -103,7 +105,7 @@ const ctx = {
       cars: save.cars,
       pitCrew: pitCrewOf(world, save),
     });
-    ctx.race = { state, round: wk.round, speed: 'normal', paused: true, saved: false };
+    ctx.race = { state, round: wk.round, speed: 'normal', paused: true, saved: false, mission: wk.mission || null };
     ctx.go('race');
   },
 
@@ -111,7 +113,7 @@ const ctx = {
   showRaceResult() {
     const live = ctx.race;
     if (!live || !live.state.finished) return;
-    ctx.lastRace = { result: getRaceResult(live.state), round: live.round, applied: false };
+    ctx.lastRace = { result: getRaceResult(live.state), round: live.round, applied: false, mission: live.mission || null };
     ctx.race = null;
     ctx.go('raceResult');
   },
@@ -121,7 +123,7 @@ const ctx = {
     const last = ctx.lastRace;
     let settle = null;
     if (last && !last.applied) {
-      settle = finishRound(ctx.world, ctx.save, last.result);
+      settle = finishRound(ctx.world, ctx.save, last.result, last.mission);
       ctx.commit(ctx.save);
       last.applied = true;
       ctx.weekend = null;
@@ -136,8 +138,10 @@ const ctx = {
     const { world, save } = ctx;
     if (isSeasonOver(world, save)) return ctx.go('seasonEnd');
     const round = save.round + 1;
+    // 테스트 모드는 스폰서 미션 "보통"을 고른 것으로 친다
+    const missions = weekendMissions(world, save.cars, save.playerTeamId, weekendSeed(seasonSeed(save), round));
     const result = autoWeekend(world, save);
-    const settle = finishRound(world, save, result);
+    const settle = finishRound(world, save, result, missions[1]);
     ctx.commit(save);
     ctx.weekend = null;
     ctx.race = null;
@@ -275,6 +279,8 @@ function useSave(save) {
 /** 레이스 정산 알림 문구: 상금·연봉, 끝난 개발 */
 function settleText(world, settle) {
   const parts = [`상금 +${formatMoney(settle.prize)} · 연봉 −${formatMoney(settle.salary)}`];
+  if (settle.bonus) parts.push(`특별 보너스 +${formatMoney(settle.bonus)}`);
+  if (settle.mission) parts.push(settle.mission.done ? `스폰서 미션 성공 +${formatMoney(settle.mission.paid)}` : `스폰서 미션 실패 (${missionText(world, settle.mission)})`);
   for (const c of settle.completed) parts.push(`${world.economy.development.areas[c.area].name} 개발 완료 +${c.gain.toFixed(1)}`);
   return parts.join(' · ');
 }

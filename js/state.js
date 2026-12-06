@@ -3,13 +3,13 @@
 
 import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
-import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1 } from './sim/economy.js';
+import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
 import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor } from './sim/career.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
 // 3: 4단계-1에서 시즌 넘기기와 드라이버 시장을 넣으며 올림 (drivers, seasonNo, history, signings, offers, news)
 // 4: 4단계-2에서 이사회·스태프·시설·이름 편집기를 넣으며 올림 (board, teams[].staff, finance.staff, teamNames)
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const STORAGE_KEY = 'racingManager.save';
 const CODE_PREFIX = 'RM';
 
@@ -126,6 +126,11 @@ export function migrateSave(world, save) {
     if (s.finance) s.finance.staff = 0;
     s.teamNames = {};
     s.version = 4;
+  }
+  if (s.version === 4) {
+    // 4 → 5: 스폰서 미션·특별 보너스 돈 기록 (지금까지는 0)
+    if (s.finance) Object.assign(s.finance, emptySponsorFinance());
+    s.version = 5;
   }
   return s;
 }
@@ -349,15 +354,15 @@ export function importSaveCode(world, input) {
 /**
  * 끝난 레이스 결과를 세이브에 넣고 다음 라운드로 넘어간다. 상금·연봉, 끝난 개발, AI 개발도 여기서.
  * 결과는 짧은 형태(compactResult)로 저장한다. 저장(saveGame)은 부른 쪽에서 한다.
- * 돌려주는 값: 내 팀 정산 { prize, salary, completed: [{ area, gain }] }
+ * mission: 고른 스폰서 미션(없으면 null). 돌려주는 값: 내 팀 정산 { prize, salary, bonus, mission, completed: [{ area, gain }] }
  */
-export function finishRound(world, save, result) {
+export function finishRound(world, save, result, mission = null) {
   const circuit = world.circuits[save.round];
   if (!circuit || circuit.id !== result.circuitId) throw new Error('이번 라운드의 레이스 결과가 아니에요');
   const live = worldForSave(world, save); // 결과 번호와 연봉은 세이브의 드라이버 목록 기준
   save.results.push(compactResult(live, result, save.round + 1));
   save.round += 1;
-  return settleRace(live, save, result);
+  return settleRace(live, save, result, mission);
 }
 
 /** finishRound와 같지만 세이브를 돌려준다 (예전부터 쓰던 모양) */

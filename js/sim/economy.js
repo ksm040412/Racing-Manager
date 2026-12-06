@@ -10,9 +10,12 @@
 //   save.devLog               내 팀 끝난 개발 [{ r: 완료 라운드, a: 부문, g: 실제 상승 }]
 //   save.teams[팀].staff      (세이브 버전 4) [기술감독 레벨, 레이스 엔지니어 레벨, 시설 레벨]. 0이 기본 (AI 팀은 늘 0)
 //   save.finance.staff        (세이브 버전 4) 내 팀 이번 시즌 스태프·시설에 쓴 돈
+//   save.finance.mission      (세이브 버전 5) 내 팀 이번 시즌 스폰서 미션 보상, missionWins 성공 횟수
+//   save.finance.bonus        (세이브 버전 5) 내 팀 이번 시즌 특별 보너스 (lastMission, lastBonus: 지난 레이스)
 
 import { createRng } from './random.js';
 import { seasonSeed } from './season.js';
+import { raceBonuses, bonusByTeam, missionDone } from './sponsor.js';
 
 export const DEV_AREAS = ['powerUnit', 'aero', 'chassis', 'reliability'];
 export const DEV_PACKAGES = ['small', 'medium', 'large'];
@@ -75,7 +78,7 @@ export function initialTeamState(world, team) {
 
 /** 새 게임용 내 팀 돈 기록 */
 export function initialFinance(world, teamId) {
-  return { sponsor: sponsorIncome(world, teamId), prize: 0, salary: 0, development: 0, staff: 0, lastPrize: 0, lastSalary: 0 };
+  return { sponsor: sponsorIncome(world, teamId), prize: 0, salary: 0, development: 0, staff: 0, lastPrize: 0, lastSalary: 0, ...emptySponsorFinance() };
 }
 
 // ---------- 스태프와 시설 ----------
@@ -267,21 +270,47 @@ export function aiDevelop(world, save, teamId) {
   return started;
 }
 
+/** 세이브 버전 5에서 더한 돈 기록 (스폰서 미션·특별 보너스) */
+export function emptySponsorFinance() {
+  return { mission: 0, missionWins: 0, bonus: 0, lastMission: 0, lastBonus: 0 };
+}
+
 /**
- * 레이스 하나가 끝나 save.round가 오른 뒤 부른다: 상금, 연봉, 끝난 개발 반영, AI 개발.
- * result: getRaceResult 결과. 돌려주는 값: { prize, salary, completed: [{ area, gain }] } (내 팀 기준)
+ * 레이스 하나가 끝났을 때 내 팀이 받을 미션 보상과 특별 보너스 (상태를 바꾸지 않는다. 결과 화면 미리보기용)
+ * 돌려주는 값: { mission: { ...미션, done, reward(받은 돈) } 또는 null, bonuses: [모든 특별 보너스], myBonus: 내 팀 합 }
  */
-export function settleRace(world, save, result) {
+export function sponsorPayout(world, save, result, mission) {
+  const ids = save.teams[save.playerTeamId].driverIds;
+  const bonuses = raceBonuses(world, result);
+  const myBonus = round1(bonusByTeam(bonuses)[save.playerTeamId] || 0);
+  let m = null;
+  if (mission) {
+    const done = missionDone(mission, result, ids);
+    m = { ...mission, done, paid: done ? mission.reward : 0 };
+  }
+  return { mission: m, bonuses, myBonus };
+}
+
+/**
+ * 레이스 하나가 끝나 save.round가 오른 뒤 부른다: 상금, 특별 보너스(모든 팀), 스폰서 미션(내 팀), 연봉, 끝난 개발 반영, AI 개발.
+ * result: getRaceResult 결과, mission: 고른 스폰서 미션(없으면 null).
+ * 돌려주는 값: { prize, salary, bonus, mission(sponsorPayout의 mission), completed: [{ area, gain }] } (내 팀 기준)
+ */
+export function settleRace(world, save, result, mission = null) {
   const prizes = {};
   for (const row of result.rows) prizes[row.teamId] = (prizes[row.teamId] || 0) + prizeFor(world, row.position, row.status);
-  let mine = { prize: 0, salary: 0, completed: [] };
+  const pay = sponsorPayout(world, save, result, mission);
+  const bonusOf = bonusByTeam(pay.bonuses);
+  let mine = { prize: 0, salary: 0, bonus: 0, mission: null, completed: [] };
   for (const t of world.teams) {
     const team = save.teams[t.id];
     const prize = round1(prizes[t.id] || 0);
+    const bonus = round1(bonusOf[t.id] || 0);
+    const paid = t.id === save.playerTeamId && pay.mission ? pay.mission.paid : 0;
     const salary = round1(salaryPerRace(world, save, t.id));
-    team.budget = round1(team.budget + prize - salary);
+    team.budget = round1(team.budget + prize + bonus + paid - salary);
     const completed = completeProjects(world, save, t.id);
-    if (t.id === save.playerTeamId) mine = { prize, salary, completed };
+    if (t.id === save.playerTeamId) mine = { prize, salary, bonus, mission: pay.mission, completed };
   }
   for (const t of world.teams) {
     if (t.id !== save.playerTeamId) aiDevelop(world, save, t.id);
@@ -292,6 +321,12 @@ export function settleRace(world, save, result) {
     f.salary = round1(f.salary + mine.salary);
     f.lastPrize = mine.prize;
     f.lastSalary = mine.salary;
+    const paid = mine.mission ? mine.mission.paid : 0;
+    f.mission = round1((f.mission || 0) + paid);
+    f.missionWins = (f.missionWins || 0) + (paid > 0 ? 1 : 0);
+    f.bonus = round1((f.bonus || 0) + mine.bonus);
+    f.lastMission = paid;
+    f.lastBonus = mine.bonus;
   }
   if (save.devLog) for (const c of mine.completed) save.devLog.push({ r: save.round, a: c.area, g: c.gain });
   return mine;

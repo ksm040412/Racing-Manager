@@ -1,15 +1,16 @@
 // 레이스 결과: 최종 순위, 획득 포인트, 최고 랩, 완주·리타이어·실격, 날씨·세이프티카, 내 팀 요약.
 // "계속"을 누르면 결과를 시즌에 반영하고 자동 저장한 뒤 홈(마지막 라운드면 시즌 종료)으로.
 import { el, box, button } from './dom.js';
-import { teamById, driverById, formatTime, RETIRE_REASON, SKY } from './format.js';
+import { teamById, driverById, formatTime, formatMoney, missionText, MISSION_TIER_NAME, BONUS_NAME, RETIRE_REASON, SKY } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { raceSummary } from '../sim/season.js';
+import { sponsorPayout } from '../sim/economy.js';
 
 const STATUS_LABEL = { finished: '완주', dnf: '리타이어', dsq: '실격' };
 
 export function renderRaceResult(ctx) {
   const { world, save } = ctx;
-  const { result, round } = ctx.lastRace;
+  const { result, round, mission } = ctx.lastRace;
   const circuit = world.circuits.find((c) => c.id === result.circuitId);
   const summary = raceSummary(world, result, save.playerTeamId);
   const fl = result.fastestLap;
@@ -48,6 +49,7 @@ export function renderRaceResult(ctx) {
   });
   top.appendChild(mine);
   root.appendChild(top);
+  root.appendChild(moneyCard(world, save, result, mission));
 
   // 전체 결과 표
   const table = el('table', 'data-table');
@@ -103,6 +105,36 @@ export function renderRaceResult(ctx) {
   next.classList.add('btn-big');
   root.appendChild(box('row', next));
   return root;
+}
+
+/** 스폰서 미션 결과와 특별 보너스 (돈은 "계속"을 누를 때 들어온다) */
+function moneyCard(world, save, result, mission) {
+  const pay = sponsorPayout(world, save, result, mission);
+  const panel = box('panel sponsor-result');
+  panel.appendChild(el('h2', 'panel-title', '스폰서 미션 · 특별 보너스'));
+  const m = pay.mission;
+  if (m) {
+    const line = box(`mission-result ${m.done ? 'mission-ok' : 'mission-fail'}`,
+      el('span', 'mission-mark', m.done ? '✓ 성공' : '✗ 실패'),
+      el('span', 'mission-text', `${MISSION_TIER_NAME[m.tier]} · ${missionText(world, m)}`),
+      el('span', 'mission-reward', m.done ? `+${formatMoney(m.paid)}` : '0'));
+    panel.appendChild(line);
+  } else {
+    panel.appendChild(el('p', 'hint', '이번 주말에는 스폰서 미션을 고르지 않았어요. 다음엔 레이스 주말 ① 예선 단계에서 골라 보세요.'));
+  }
+  const list = el('div', 'mini-list');
+  for (const b of pay.bonuses) {
+    const mineRow = b.teamId === save.playerTeamId;
+    list.appendChild(box(`mini-row${mineRow ? ' mine' : ''}`,
+      el('span', 'mini-label', BONUS_NAME[b.kind]),
+      teamTag(teamById(world, b.teamId), driverById(world, b.driverId).name),
+      el('span', `mini-value${mineRow ? ' money-in' : ''}`, `+${formatMoney(b.amount)}`)));
+  }
+  panel.appendChild(list);
+  panel.appendChild(el('p', 'hint', pay.myBonus
+    ? `내 팀 특별 보너스 +${formatMoney(pay.myBonus)}. 돈은 "계속"을 누르면 들어와요.`
+    : '특별 보너스는 받은 팀에 들어가요 (이번엔 내 팀 없음). 돈은 "계속"을 누르면 들어와요.'));
+  return panel;
 }
 
 /** 날씨·세이프티카·리타이어 한 줄 요약 */
