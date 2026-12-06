@@ -1005,3 +1005,40 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .goal-ok-text { color: var(--ok); font-weight: 700; }
 .goal-fail-text { color: var(--danger); font-weight: 700; }
 .contract-note { border-left: 4px solid var(--team); }
+
+/* ---------- 레이스 자동 멈춤 판단 칸 ---------- */
+.auto-pause-btn.auto-on { border-color: var(--warn); color: var(--warn); }
+.decision-sheet:empty { display: none; }
+.decision-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  max-height: 60vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px max(14px, env(safe-area-inset-bottom));
+  background: rgba(20, 24, 31, 0.98);
+  border-top: 3px solid var(--warn);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
+}
+.race-screen.has-decision { padding-bottom: 62vh; }
+.decision-head { display: grid; gap: 4px; }
+.decision-title { color: var(--warn); font-size: 1.05rem; }
+.decision-sub { color: var(--text-dim); font-size: 0.88rem; }
+.decision-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.decision-info { display: grid; gap: 4px; flex: 1 1 260px; min-width: 0; }
+.decision-now { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 0.88rem; }
+.decision-advice { font-size: 0.9rem; }
+.decision-advice.advice-pit { color: var(--warn); font-weight: 700; }
+.decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.decision-btn { gap: 6px; }
+.decision-chosen { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: 0.82rem; }
+.decision-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.decision-go { min-width: 160px; min-height: 52px; font-size: 1.05rem; }
+@media (min-width: 900px) {
+  .decision-sheet { left: 50%; right: auto; width: min(900px, 100%); transform: translateX(-50%); border-radius: 14px 14px 0 0; }
+}

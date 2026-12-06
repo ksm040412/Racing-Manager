@@ -1,4 +1,5 @@
 // 레이스 진행 화면: 한 랩씩 진행, 일시정지·배속·건너뛰기, 날씨·세이프티카 표시, 알림, 2D 진행 막대, 순위표, 사건 기록, 내 드라이버 조작.
+// 세이프티카·비·노면 변화 때는 자동으로 멈추고 아래쪽 판단 칸에서 피트인 여부를 고르게 한다 (설정으로 끌 수 있음).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
 import { teamById, teamView, formatTime, weatherNowLabel, RETIRE_REASON, TYRE_KIND_NAME } from './format.js';
@@ -17,6 +18,8 @@ import {
   setPlayerAuto,
   getTrackMap,
   raceAlerts,
+  raceDecision,
+  callDecisionPit,
 } from '../sim/race.js';
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
@@ -55,9 +58,19 @@ export function renderRace(ctx) {
 
   const pauseBtn = button('', () => {
     live.paused = !live.paused;
+    if (!live.paused) live.decision = null;
     refreshControls();
+    refreshDecision();
     if (!live.paused) schedule(0);
   }, 'primary');
+  // 이슈 때 자동 멈춤 켜기/끄기 (설정에 저장)
+  const autoBtn = button('', () => {
+    ctx.setAutoPause(!autoPauseOn());
+    refreshControls();
+    refreshDecision();
+  }, 'ghost');
+  autoBtn.classList.add('auto-pause-btn');
+  const autoPauseOn = () => !ctx.settings || ctx.settings.autoPause !== false;
   const speedBtns = {};
   const speedSeg = box('seg');
   [['normal', '보통'], ['fast', '빠르게']].forEach(([id, label]) => {
@@ -83,6 +96,7 @@ export function renderRace(ctx) {
       return;
     }
     setPlayerAuto(race, true);
+    live.decision = null;
     runToEnd(world, race);
     afterLap();
   }, 'ghost');
@@ -110,6 +124,10 @@ export function renderRace(ctx) {
 
   root.appendChild(box('race-layout', standingsPanel, controlPanel));
 
+  // 판단 칸 (자동 멈춤 때 화면 아래쪽에 고정)
+  const decisionBox = box('decision-sheet');
+  root.appendChild(decisionBox);
+
   // ---------- 화면 갱신 ----------
   let shownEvents = -1;
 
@@ -130,11 +148,14 @@ export function renderRace(ctx) {
       return;
     }
     pauseBtn.textContent = live.paused ? (race.lap === 0 ? '▶ 출발' : '▶ 계속') : '❚❚ 일시정지';
+    autoBtn.textContent = autoPauseOn() ? '자동 멈춤 켬' : '자동 멈춤 끔';
+    autoBtn.setAttribute('aria-pressed', autoPauseOn() ? 'true' : 'false');
+    autoBtn.classList.toggle('auto-on', autoPauseOn());
     for (const id of Object.keys(speedBtns)) {
       speedBtns[id].className = `seg-btn${live.speed === id ? ' seg-on' : ''}`;
       speedBtns[id].setAttribute('aria-pressed', live.speed === id ? 'true' : 'false');
     }
-    if (controls.firstChild !== pauseBtn) setChildren(controls, pauseBtn, speedSeg, skipBtn);
+    if (controls.firstChild !== pauseBtn) setChildren(controls, pauseBtn, speedSeg, autoBtn, skipBtn);
   }
 
   function refreshTable() {
@@ -185,7 +206,59 @@ export function renderRace(ctx) {
     setChildren(alertBox, ...list.map((a) => alertItem(world, names, a)));
   }
 
+  /** 판단 칸: 왜 멈췄는지, 내 드라이버마다 추천과 피트인/그대로 버튼, 계속 버튼 */
+  function refreshDecision() {
+    const dp = live.decision;
+    const show = !!dp && live.paused && !race.finished;
+    root.classList.toggle('has-decision', show);
+    if (!show) {
+      setChildren(decisionBox);
+      return;
+    }
+    const parts = [];
+    parts.push(box('decision-head',
+      el('strong', 'decision-title', decisionTitle(world, dp)),
+      el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 피트인할지 고른 뒤 ▶ 계속을 누르세요. (지금 고르면 다음 랩 끝(랩 ${dp.lap + 1})에 들어가요)`)));
+    for (const d of dp.drivers) {
+      const car = race.cars.find((c) => c.driverId === d.driverId);
+      if (!car || car.status !== 'running') continue;
+      const t = teamById(world, car.teamId);
+      const chosen = car.pendingPit ? car.pendingPit.tyre : null;
+      const row = box('decision-row');
+      const info = box('decision-info',
+        teamTag(t, names.get(d.driverId)),
+        box('decision-now', el('span', null, '지금 '), tyreTag(world, car.tyre), el('span', null, ` 마모 ${Math.round(car.wear)}%`)),
+        el('span', `decision-advice${d.pit ? ' advice-pit' : ''}`, adviceText(world, d)));
+      row.appendChild(info);
+      const pitBtn = el('button', `btn ${chosen === d.suggest ? 'btn-primary' : 'btn-ghost'} decision-btn`);
+      pitBtn.type = 'button';
+      pitBtn.appendChild(el('span', null, '피트인 '));
+      pitBtn.appendChild(tyreTag(world, d.suggest));
+      pitBtn.appendChild(el('span', null, ` ${world.tyres.compounds[d.suggest].name}`));
+      pitBtn.addEventListener('click', () => { callDecisionPit(world, race, d); onCommand(); });
+      const stayBtn = button('그대로', () => { cancelPit(race, d.driverId); onCommand(); }, chosen ? 'ghost' : 'primary');
+      stayBtn.classList.add('decision-btn');
+      row.appendChild(box('decision-actions', pitBtn, stayBtn));
+      row.appendChild(el('p', 'decision-chosen', chosen
+        ? `선택: 피트인 → ${world.tyres.compounds[chosen].name}${chosen !== d.suggest ? ' (조작 패널에서 고름)' : car.pendingPit.keepPlan ? ' · 남은 피트 계획도 새로 세웠어요' : ''}`
+        : '선택: 그대로 (다른 타이어는 아래 조작 패널의 "이번 랩 끝에 피트인")'));
+      parts.push(row);
+    }
+    const go = button('▶ 계속', () => {
+      live.paused = false;
+      live.decision = null;
+      refreshControls();
+      refreshDecision();
+      schedule(0);
+    }, 'primary');
+    go.classList.add('decision-go');
+    parts.push(box('decision-foot', go,
+      el('span', 'hint', autoPauseOn() ? '이런 순간마다 자동으로 멈춰요. 위쪽 "자동 멈춤" 버튼으로 끌 수 있어요.' : '자동 멈춤이 꺼져 있어요.')));
+    setChildren(decisionBox, ...parts);
+  }
+
   function refreshAll() {
+    refreshDecision();
     refreshControls();
     refreshAlerts();
     track.refresh(race);
@@ -200,6 +273,7 @@ export function renderRace(ctx) {
 
   // 사용자가 지시를 내리면 바로 다시 그린다
   function onCommand() {
+    refreshDecision();
     refreshAlerts();
     refreshTable();
     cards.forEach((c) => c.refresh());
@@ -214,17 +288,52 @@ export function renderRace(ctx) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(tick, delay === undefined ? SPEEDS[live.speed] : delay);
   }
+  let checkedLap = race.lap; // 판단이 필요한 사건을 이 랩 뒤부터 찾는다
   function tick() {
     timer = null;
     if (!stillHere() || live.paused || race.finished) return;
     stepLap(world, race);
+    const dp = autoPauseOn() ? raceDecision(world, race, myIds, checkedLap) : null;
+    checkedLap = race.lap;
+    if (dp) {
+      live.paused = true;
+      live.decision = dp;
+    }
     afterLap();
-    if (!race.finished) schedule();
+    if (!race.finished && !live.paused) schedule();
   }
 
   refreshAll();
   if (!live.paused && !race.finished) schedule();
   return root;
+}
+
+/** 판단 칸 제목: 왜 멈췄는지 */
+function decisionTitle(world, dp) {
+  const texts = [];
+  for (const e of dp.reasons) {
+    if (e.type === 'safetyCar') texts.push(`🚨 세이프티카 출동! 피트 손실 약 ${e.normalPitLoss}초 → ${e.pitLoss}초`);
+    else if (e.type === 'trackSoon') {
+      let sky;
+      if (e.rainNext > e.rainNow) sky = e.rainNow === 0 ? '🌧 비가 오기 시작해요' : '🌧 비가 강해지고 있어요';
+      else if (e.rainNext === 0) sky = e.rainNow === 0 ? '☁ 노면이 마르고 있어요' : '☁ 비가 그치고 노면이 마르고 있어요';
+      else if (e.rainNext === e.rainNow) sky = '🌧 비가 계속 와서 노면이 젖고 있어요';
+      else sky = '🌦 비가 약해지고 있어요';
+      texts.push(`📻 팀 무전: ${sky}. 다음 랩부터 ${TYRE_KIND_NAME[e.kind]}가 맞을 거예요`);
+    }
+  }
+  return [...new Set(texts)].join(' · ');
+}
+
+/** 판단 칸 추천 문구 */
+function adviceText(world, d) {
+  const name = world.tyres.compounds[d.suggest].name;
+  if (d.why === 'wrongTyre') return `추천: 피트인 → ${name} (지금 타이어는 곧 노면에 안 맞아요)`;
+  if (d.why === 'scPlanned') return `추천: 피트인 → ${name} (곧 들어올 계획이었어요. 지금 들어가면 싸요)`;
+  if (d.why === 'scWorn') return `추천: 피트인 → ${name} (타이어가 많이 닳았어요)`;
+  if (d.why === 'late') return '추천: 그대로 (남은 랩이 적어요)';
+  if (d.why === 'worn') return '추천: 그대로 (타이어가 닳았지만 피트 계획대로 가요)';
+  return '추천: 그대로 (타이어가 아직 괜찮아요)';
 }
 
 // 모두에게 중요한 사건 (사건 기록에서 눈에 띄게)

@@ -144,10 +144,36 @@ export function callPit(race, driverId, tyre) {
   return true;
 }
 
-/** 지시 취소 */
+/** 지시 취소 (판단 칸에서 계획을 바꿨으면 원래 계획으로 되돌린다) */
 export function cancelPit(race, driverId) {
   const car = findCar(race, driverId);
-  if (car) car.pendingPit = null;
+  if (!car) return;
+  if (car.pendingPit && car.pendingPit.prevPlan) car.plan = car.pendingPit.prevPlan;
+  car.pendingPit = null;
+}
+
+/**
+ * 판단 칸의 "피트인": raceDecision 추천(d)대로 피트인을 부른다.
+ * 곧 들어올 계획 피트를 당기는 경우가 아니면, 남은 피트 계획도 새 타이어에 맞게 다시 세운다
+ * (젖은 노면이면 계획 없음, 마른 노면이면 끝까지 가는 계획). 취소하면 원래 계획으로 돌아간다.
+ */
+export function callDecisionPit(world, race, d) {
+  const car = findCar(race, d.driverId);
+  if (!car) return false;
+  cancelPit(race, d.driverId);
+  if (!callPit(race, d.driverId, d.suggest)) return false;
+  if (d.why === 'scPlanned') return true;
+  const prevPlan = car.plan.map((s) => ({ ...s }));
+  const lapNo = race.lap + 1;
+  let plan = [];
+  if (tyreKind(world, d.suggest) === 'dry' && race.weather.wetRace) {
+    const circuit = findCircuit(world, race.circuitId);
+    const fresh = planDryFinish(world, circuit, lapNo, tyreManagementFactor(world, driverTm(world, car)));
+    if (fresh.startTyre === d.suggest) plan = fresh.stops;
+  }
+  car.plan = plan;
+  car.pendingPit = { tyre: d.suggest, keepPlan: true, prevPlan };
+  return true;
 }
 
 /** 플레이어 지시: 페이스 모드 attack(공격) / normal(보통) / save(절약) */
@@ -393,10 +419,10 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   if (lapNo >= race.totalLaps) return null;
 
   if (car.pendingPit) {
-    const tyre = car.pendingPit.tyre;
+    const { tyre, keepPlan } = car.pendingPit;
     car.pendingPit = null;
-    // 플레이어가 직접 부른 피트는 다음 계획 피트 하나를 대신한다
-    if (car.plan.length) car.plan.shift();
+    // 플레이어가 직접 부른 피트는 다음 계획 피트 하나를 대신한다 (판단 칸에서 남은 계획을 새로 세웠으면 그대로)
+    if (!keepPlan && car.plan.length) car.plan.shift();
     return tyre;
   }
 
@@ -463,6 +489,11 @@ function fitTyre(world, race, circuit, car, lapNo, want, planned) {
 function emergencyTyre(world, race, circuit, car, lapNo, want) {
   if (want !== 'dry') return want;
   if (race.weather.wetRace) return switchForConditions(world, race, circuit, car, lapNo, want);
+  return bestDryTyre(world, race, car, lapNo);
+}
+
+/** 남은 랩을 버틸 마른 타이어 (규정을 못 채웠으면 안 쓴 컴파운드 중에서). 상태를 바꾸지 않는다 */
+function bestDryTyre(world, race, car, lapNo) {
   const lapsLeft = race.totalLaps - lapNo;
   const compounds = world.tyres.compounds;
   const usedDry = car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
@@ -701,4 +732,66 @@ export function raceAlerts(world, race, driverIds) {
     if (loss >= 1) alerts.push({ type: 'wrongTyre', driverId: id, want, loss: Math.round(loss * 10) / 10 });
   }
   return alerts;
+}
+
+// 레이스 중 판단이 필요한 순간 (세이프티카 출동, 다음 랩에 노면이 바뀜). 화면은 이때 자동으로 멈추고 피트인 여부를 묻는다.
+// 노면 변화는 한 랩 먼저 알려 준다 (팀 무전). 지금 피트인을 부르면 다음 랩 끝에 들어가서, 노면이 바뀐 랩에 바로 타이어를 바꾼다
+// (AI도 노면이 바뀐 그 랩 끝에 들어온다). 비 계획은 레이스 시작 때 정해져 있어서 예상이 틀리지 않는다.
+const DECISION_EVENTS = ['safetyCar'];
+
+/**
+ * sinceLap 다음 랩부터 지금 랩까지 판단이 필요한 사건이 있었으면 내 드라이버별 추천을 돌려준다. 없으면 null.
+ * 상태를 바꾸지 않는다.
+ * 돌려주는 값: { lap, reasons: [사건], drivers: [{ driverId, tyre, wear, suggest: 타이어, pit: 추천 여부, why }] }
+ *   reasons: 사건 목록 (세이프티카 사건, 또는 { type: 'trackSoon', kind: 다음 랩에 맞는 타이어 종류, rainNow, rainNext })
+ *   why: 'wrongTyre' (다음 랩) 노면에 안 맞음 / 'scPlanned' 곧 계획 피트 / 'scWorn' 세이프티카 + 타이어가 닳음 / 'worn' 닳았지만 계획대로
+ *        / 'ok' 그대로 가도 됨 / 'late' 남은 랩이 적음
+ */
+export function raceDecision(world, race, driverIds, sinceLap) {
+  if (race.finished) return null;
+  const reasons = race.events.filter((e) => e.lap > sinceLap && e.lap <= race.lap && DECISION_EVENTS.includes(e.type));
+  const lapNo = race.lap + 1; // 지금 피트인을 부르면 들어오는 랩
+  const lapsLeft = race.totalLaps - lapNo;
+  if (lapsLeft < 1) return null;
+  // 다음 랩 노면 예상
+  const wx = race.weather;
+  const nowKind = conditionTyre(world, wx.wetness);
+  const nextRain = wx.rainByLap[race.lap] || 0;
+  const nextKind = conditionTyre(world, Math.round(nextWetness(world, wx.wetness, nextRain) * 10) / 10);
+  if (nextKind !== nowKind && race.lap > sinceLap) {
+    reasons.unshift({ lap: race.lap, type: 'trackSoon', kind: nextKind, rainNow: wx.rain, rainNext: nextRain });
+  }
+  if (!reasons.length) return null;
+  const circuit = findCircuit(world, race.circuitId);
+  const want = nextKind;
+  const underSC = race.safetyCar.lapsLeft > 0;
+  const drivers = [];
+  for (const id of driverIds) {
+    const car = findCar(race, id);
+    if (!car || car.status !== 'running') continue;
+    let suggest;
+    if (want !== 'dry') suggest = want;
+    else if (race.weather.wetRace) suggest = planDryFinish(world, circuit, lapNo, tyreManagementFactor(world, driverTm(world, car))).startTyre;
+    else suggest = bestDryTyre(world, race, car, lapNo);
+    let pit = false;
+    let why = 'ok';
+    const next = car.plan[0];
+    if (lapsLeft < 2) why = 'late';
+    else if (tyreKind(world, car.tyre) !== want) {
+      pit = true;
+      why = 'wrongTyre';
+    } else if (underSC && lapsLeft > 3 && next && next.lap - lapNo <= world.balance.incidents.aiScPitWindow) {
+      pit = true;
+      why = 'scPlanned';
+      if (tyreKind(world, next.tyre) === want) suggest = next.tyre;
+    } else if (underSC && lapsLeft >= 3 && ((car.wear >= 45 && lapsLeft >= 6) || car.wear >= 70)) {
+      pit = true;
+      why = 'scWorn';
+    } else if (car.wear >= 70) {
+      why = 'worn';
+    }
+    drivers.push({ driverId: id, tyre: car.tyre, wear: Math.round(car.wear), suggest, pit, why, pending: car.pendingPit ? car.pendingPit.tyre : null });
+  }
+  if (!drivers.length) return null;
+  return { lap: race.lap, reasons, drivers };
 }
