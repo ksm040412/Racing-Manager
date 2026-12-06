@@ -1644,3 +1644,21 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .drv-recent li.drv-row-me { border-left: 4px solid var(--accent); font-weight: 700; background: rgba(255, 212, 0, 0.09); }
 .drv-recent li.drv-row-mate { border-left: 4px solid var(--team); }
 .driver-weekend .panel, .driver-result .panel { margin-top: 12px; }
+
+/* ---------- 드라이버 모드 성장과 신뢰도 (5단계-4) ---------- */
+.drv-meter { height: 10px; border-radius: 5px; }
+.drv-growth { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
+.drv-growth-item { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: var(--bg); }
+.drv-growth-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.drv-tp { color: var(--accent); font-size: 1.1rem; }
+.drv-goal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.drv-goal-bar { height: 14px; border-radius: 7px; }
+.drv-goal-vs { position: relative; }
+.drv-goal-mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
+.drv-train-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.drv-train-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.drv-train-btn { flex: none; min-width: 112px; min-height: 52px; }
+.drv-train-note { min-height: 1.2em; }
+.drv-vs .drv-better { color: var(--accent); font-weight: 800; }
+.drv-why { margin: 4px 0 0; padding-left: 18px; color: var(--text-dim); font-size: 0.9rem; }
+.driver-home .panel, .driver-training .panel, .driver-team .panel { margin-top: 12px; }

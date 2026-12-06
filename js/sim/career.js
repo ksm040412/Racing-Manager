@@ -15,6 +15,7 @@ import { createRng } from './random.js';
 import { seasonStandings, seasonSeed, expandResult, pointsFor } from './season.js';
 import { DEV_AREAS, round1, staffSeasonSalary, emptySponsorFinance } from './economy.js';
 import { boardVerdict, seasonGoal, expectedRanks } from './board.js';
+import { carScore } from './pace.js';
 
 export const DRIVER_FIELDS = ['id', 'name', 'nationality', 'age', 'speed', 'consistency', 'overtaking', 'defending', 'tyreManagement', 'salary', 'contractEnd', 'trait'];
 export const DRIVER_STATS = ['speed', 'consistency', 'overtaking', 'defending', 'tyreManagement'];
@@ -796,6 +797,8 @@ export function signFirstContract(world, save, driver, offer) {
     untilYear: save.seasonYear + offer.years - 1,
     goal: { ...offer.goal },
   };
+  // 이번 시즌 목표 (세이브 버전 8): 첫 시즌은 계약할 때 들은 팀 목표. done: 이미 달성해서 신뢰도를 받았는지
+  pd.seasonGoal = { ...offer.goal, year: save.seasonYear, done: false };
   save.mode = 'driver';
   save.playerDriver = pd;
   save.playerTeamId = offer.teamId;
@@ -819,6 +822,10 @@ export function checkPlayerDriver(world, save) {
     throw new Error('세이브의 내 드라이버 계약 정보가 망가졌어요');
   }
   if (save.playerTeamId !== c.teamId || !save.teams[c.teamId].driverIds.includes(pd.id)) throw new Error('세이브의 내 드라이버 팀 정보가 맞지 않아요');
+  const g = pd.seasonGoal;
+  if (!g || !GOAL_TYPES.includes(g.type) || !Number.isInteger(g.target) || typeof g.text !== 'string' || !Number.isInteger(g.year) || typeof g.done !== 'boolean') {
+    throw new Error('세이브의 내 드라이버 시즌 목표가 망가졌어요');
+  }
   const tuple = save.drivers.find((d) => d[0] === pd.id);
   if (!tuple || JSON.stringify(tuple) !== JSON.stringify(playerTuple(pd))) throw new Error(BAD);
 }
@@ -835,9 +842,20 @@ export function playerDriverView(world, save) {
 
 // ---- 드라이버 모드 레이스 주말 화면용 요약 (5단계-3) ----
 
-/** 레이스 주말에 팀이 믿어 주는 정도 (피트 요청·출발 타이어 희망 수락 확률). 신뢰도 계산 전이라 임시 값 */
-export function weekendTeamTrust(world) {
-  return world.driverMode.tempTeamTrust;
+/**
+ * 팀이 내 요청(피트 요청·출발 타이어 희망)을 받아줄 확률(%): 팀 신뢰도에 비례.
+ * world.json driverMode.trust.accept의 두 점(예: 신뢰도 20 → 30%, 80 → 85%)을 이은 직선, acceptMin~acceptMax로 자른다
+ */
+export function acceptChance(world, trust) {
+  const t = world.driverMode.trust;
+  const [[x1, y1], [x2, y2]] = t.accept;
+  const p = y1 + ((trust - x1) * (y2 - y1)) / (x2 - x1);
+  return Math.round(Math.max(t.acceptMin, Math.min(t.acceptMax, p)));
+}
+
+/** 이번 레이스 주말 수락 확률(%) (race.js createRace의 teamTrust로 넘긴다) */
+export function weekendTeamTrust(world, save) {
+  return acceptChance(world, save.playerDriver.trust);
 }
 
 /** 내 드라이버의 팀메이트 id (없으면 null). world: 세이브에 맞춘 세계 */
@@ -913,14 +931,145 @@ export function driverRaceView(world, result, myId, mateId) {
 
 // ---- 아직 틀 (다음 단계에서 채운다) ----
 
-/** 레이스 결과를 내 드라이버에 반영 (포인트, 경험치, 팀 신뢰도, 평판). 돌려주는 값: 바뀐 양 { xp, trust, reputation }. 아직 틀 */
-export function applyRaceResult(world, save, result) {
-  return { xp: 0, trust: 0, reputation: 0 };
+// ---- 성장과 신뢰도 (5단계-4). 규칙 숫자는 world.json driverMode.growth / driverMode.trust ----
+
+/**
+ * 차량 성능으로 기대되는 순위: 이 서킷에서 팀 차량 점수 순위(1~팀 수) × 2 − 0.5 (드라이버 두 명의 가운데).
+ * cars: save.cars (개발 반영)
+ */
+export function carExpectedPosition(world, cars, teamId, circuitId) {
+  const circuit = world.circuits.find((c) => c.id === circuitId);
+  const score = (t) => carScore(cars[t.carId] || world.cars.find((c) => c.id === t.carId), circuit);
+  const order = [...world.teams].sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id));
+  const rank = order.findIndex((t) => t.id === teamId) + 1;
+  return rank * 2 - 0.5;
 }
 
-/** 훈련 포인트 1점을 능력치 하나에 쓴다 (올릴수록 비용 증가, 잠재력 한도까지). 아직 틀: 늘 false */
+/** 시즌 목표 진행: { text, type, target, value, ratio(0~1), achieved, mine?, mate? }. world: 세이브에 맞춘 세계 */
+export function goalProgress(world, save) {
+  const pd = save.playerDriver;
+  const g = pd.seasonGoal;
+  const mate = teammateId(world, save);
+  let podiums = 0;
+  let pointsFinishes = 0;
+  let mine = 0;
+  let mates = 0;
+  for (const compact of save.results) {
+    const res = expandResult(world, compact);
+    for (const r of res.rows) {
+      const pts = pointsFor(world, r.position, r.status);
+      if (r.driverId === pd.id) {
+        mine += pts;
+        if (pts > 0) pointsFinishes += 1;
+        if (r.status === 'finished' && r.position <= 3) podiums += 1;
+      } else if (r.driverId === mate) mates += pts;
+    }
+  }
+  const over = save.round >= world.circuits.length;
+  if (g.type === 'beatTeammate') {
+    const total = mine + mates;
+    return { text: g.text, type: g.type, target: g.target, value: mine, mine, mate: mates, ratio: total ? mine / total : 0.5, achieved: g.done || (over && mine > mates), ahead: mine > mates };
+  }
+  const value = g.type === 'podiums' ? podiums : pointsFinishes;
+  return { text: g.text, type: g.type, target: g.target, value, ratio: Math.min(1, value / g.target), achieved: g.done || value >= g.target };
+}
+
+/** 경험치 몇이면 훈련 포인트 1점인지, 다음 1점까지 남은 경험치 */
+export function xpStatus(world, driver) {
+  const per = world.driverMode.growth.xpPerTrainingPoint;
+  const into = driver.xp % per;
+  return { per, into, left: per - into };
+}
+
+/**
+ * 레이스 결과를 내 드라이버에 반영한다 (finishRound로 결과를 시즌에 넣은 뒤에 부른다).
+ * - 경험치: 기본 + (차량으로 기대되는 순위 − 실제 순위) × 계단당 보너스 (완주했을 때만, 잘 달렸을 때만). 리타이어·실격은 기본만
+ * - 훈련 포인트: 주말마다 trainingPerWeekend점 + 경험치 xpPerTrainingPoint마다 1점
+ * - 팀 신뢰도: 팀메이트보다 앞(+)/뒤(−), 기대보다 3계단 이상 잘 달림(+), 사고 리타이어·실격·고장(−), 큰 실수(−), 시즌 목표 달성(+).
+ *   100·0 가까이(softZone 안)에서는 그쪽으로 가는 양이 줄고, 50 쪽으로 조금씩(drift). 합쳐서 ±maxChange까지, 0~100
+ * world: 세이브에 맞춘 세계, result: race.js getRaceResult 결과, events: race.events (실수 찾기용, 없으면 실수는 안 센다)
+ * 돌려주는 값: { xp, xpBase, xpBonus, expected, trainingPoints, trust, trustParts: [{ why, value }], goalDone, reputation }
+ */
+export function applyRaceResult(world, save, result, events = []) {
+  const pd = save.playerDriver;
+  const gr = world.driverMode.growth;
+  const tr = world.driverMode.trust;
+  const me = result.rows.find((r) => r.driverId === pd.id);
+  const mateId = teammateId(world, save);
+  const mate = result.rows.find((r) => r.driverId === mateId) || null;
+  const expected = carExpectedPosition(world, save.cars, pd.contract.teamId, result.circuitId);
+  const finished = !!me && me.status === 'finished';
+
+  // 경험치와 훈련 포인트
+  const xpBonus = finished ? Math.max(0, Math.round((expected - me.position) * gr.xpPerPlace)) : 0;
+  const xp = gr.xpBase + xpBonus;
+  const before = Math.floor(pd.xp / gr.xpPerTrainingPoint);
+  pd.xp += xp;
+  const fromXp = Math.floor(pd.xp / gr.xpPerTrainingPoint) - before;
+  const trainingPoints = gr.trainingPerWeekend + fromXp;
+  pd.trainingPoints += trainingPoints;
+
+  // 팀 신뢰도
+  const parts = [];
+  const add = (why, value) => { if (value) parts.push({ why, value }); };
+  if (me && me.status === 'dnf') add(me.retireReason === 'crash' ? 'crash' : 'mechanical', me.retireReason === 'crash' ? tr.crash : tr.mechanical);
+  else if (me && me.status === 'dsq') add('dsq', tr.dsq);
+  else if (finished) {
+    if (mate && mate.status === 'finished') add(me.position < mate.position ? 'beatMate' : 'loseMate', me.position < mate.position ? tr.beatMate : tr.loseMate);
+    else if (mate) add('mateOut', tr.mateOut);
+    if (expected - me.position >= 3) add('aboveExpected', tr.aboveExpected);
+  }
+  const mistakes = events.filter((e) => e.type === 'mistake' && e.driverId === pd.id).length;
+  if (mistakes) add('mistake', Math.max(tr.mistakeMax, mistakes * tr.mistake));
+  const goal = goalProgress(world, save);
+  let goalDone = false;
+  if (!pd.seasonGoal.done && goal.achieved) {
+    pd.seasonGoal.done = true;
+    goalDone = true;
+    add('goalDone', tr.goalDone);
+  }
+  // 끝에 붙지 않게: 100에 가까울수록 오르는 양이, 0에 가까울수록 내리는 양이 줄어든다 (softZone 안에서)
+  const up = parts.filter((x) => x.value > 0).reduce((sum, x) => sum + x.value, 0) * Math.min(1, (100 - pd.trust) / tr.softZone);
+  const down = parts.filter((x) => x.value < 0).reduce((sum, x) => sum + x.value, 0) * Math.min(1, pd.trust / tr.softZone);
+  const drift = Math.round((50 - pd.trust) * tr.drift);
+  add('drift', drift);
+  const raw = Math.round(up + down) + drift;
+  const capped = Math.max(-tr.maxChange, Math.min(tr.maxChange, raw));
+  const next = Math.max(0, Math.min(100, pd.trust + capped));
+  const trust = next - pd.trust;
+  pd.trust = next;
+
+  pd.records.push({ y: save.seasonYear, r: save.round, p: me && me.status === 'finished' ? me.position : null, s: me ? me.status : 'dnf', xp, t: trust });
+  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation: 0 };
+}
+
+/** 능력치 한 칸 올리는 비용 (지금 값이 높을수록 비싸다) */
+export function trainingCost(world, driver, stat) {
+  const gr = world.driverMode.growth;
+  return Math.max(1, Math.round(gr.costBase + (driver.stats[stat] - gr.costFrom) * gr.costPerPoint));
+}
+
+/** 훈련 화면용: 능력치마다 { stat, value, cost, atLimit(잠재력 한도), canAfford } */
+export function trainingView(world, driver) {
+  return DRIVER_STATS.map((stat) => {
+    const cost = trainingCost(world, driver, stat);
+    const atLimit = driver.stats[stat] >= driver.potential[stat];
+    return { stat, value: driver.stats[stat], cost, atLimit, canAfford: !atLimit && driver.trainingPoints >= cost };
+  });
+}
+
+/**
+ * 훈련 포인트로 능력치 하나를 1 올린다 (비용은 trainingCost, 잠재력 한도까지). 남은 포인트는 그대로 다음 주말로.
+ * driver: save.playerDriver (바꾼다. 세이브의 drivers 목록은 부른 쪽에서 syncPlayerDriver). 돌려주는 값: 올렸으면 true
+ */
 export function spendTrainingPoint(world, driver, stat) {
-  return false;
+  if (!DRIVER_STATS.includes(stat)) return false;
+  if (driver.stats[stat] >= driver.potential[stat] || driver.stats[stat] >= 100) return false;
+  const cost = trainingCost(world, driver, stat);
+  if (driver.trainingPoints < cost) return false;
+  driver.trainingPoints -= cost;
+  driver.stats[stat] += 1;
+  return true;
 }
 
 /** 시즌 끝 평가 (시즌 목표, 나이 변화, 계약 만료 시 제안). 아직 틀 */

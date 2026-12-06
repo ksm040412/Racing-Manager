@@ -8,6 +8,18 @@ import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
 import { isSeasonOver } from '../sim/season.js';
 
 const STEPS = ['① 예선', '② 레이스 전', '③ 레이스'];
+const TRUST_WHY = {
+  beatMate: '팀메이트보다 앞',
+  loseMate: '팀메이트보다 뒤',
+  mateOut: '팀메이트 리타이어, 나는 완주',
+  aboveExpected: '기대보다 잘 달림',
+  crash: '사고로 리타이어',
+  mechanical: '고장으로 리타이어',
+  dsq: '실격',
+  mistake: '큰 실수',
+  goalDone: '시즌 목표 달성',
+  drift: '팀 분위기',
+};
 
 function steps(on) {
   return box('drv-steps', ...STEPS.map((t, i) => el('span', `drv-step${i === on ? ' drv-step-on' : ''}`, t)));
@@ -153,6 +165,36 @@ export function renderDriverResult(ctx) {
     el('p', 'hint', v.beat ? '팀메이트를 이겼어요!' : '이번엔 팀메이트가 앞섰어요.'),
   );
   root.appendChild(panel);
+
+  // 성장과 신뢰도 (5단계-4)
+  const g = last.growth;
+  if (g) {
+    const pd = save.playerDriver;
+    const gp = box('panel drv-growth-result');
+    const exp = Math.round(g.expected);
+    gp.append(
+      el('h2', 'panel-title', '성장과 신뢰도'),
+      box('team-card-meta',
+        box('meta-item', el('span', 'meta-label', '경험치'), el('span', 'meta-value', `+${g.xp}`)),
+        box('meta-item', el('span', 'meta-label', '훈련 포인트'), el('span', 'meta-value', `+${g.trainingPoints}점 (지금 ${pd.trainingPoints}점)`)),
+        box('meta-item', el('span', 'meta-label', '팀 신뢰도'), el('span', `meta-value ${g.trust > 0 ? 'ok-text' : g.trust < 0 ? 'warning-text' : ''}`, `${g.trust > 0 ? '+' : ''}${g.trust} → ${pd.trust}`)),
+      ),
+      el('p', 'hint', `경험치: 기본 ${g.xpBase}${g.xpBonus ? ` + 보너스 ${g.xpBonus} (차량으로 기대되는 순위 약 ${exp}위보다 잘 달림)` : ` (차량으로 기대되는 순위 약 ${exp}위${v.me && v.me.status === 'finished' ? '보다 잘 달리면 보너스' : ' · 리타이어는 기본만'})`}`),
+    );
+    const why = g.trustParts.filter((x) => x.why !== 'drift' || x.value !== 0);
+    if (why.length) {
+      const ul = el('ul', 'drv-why');
+      for (const x of why) ul.appendChild(el('li', null, `${TRUST_WHY[x.why] || x.why} ${x.value > 0 ? '+' : ''}${x.value}`));
+      gp.append(el('p', 'field-label', '신뢰도가 바뀐 이유 (끝 쪽에서는 변화가 줄고, 한 번에 ±8까지)'), ul);
+    }
+    if (g.goalDone) gp.appendChild(el('p', 'ok-text drv-wish-answer', `🎯 시즌 목표 달성! (${pd.seasonGoal.text})`));
+    if (pd.trainingPoints > 0) {
+      const t = button(`훈련하러 가기 (${pd.trainingPoints}점) →`, () => { ctx.lastRace = null; ctx.go('driverTraining'); }, 'ghost');
+      t.classList.add('drv-next');
+      gp.appendChild(t);
+    }
+    root.appendChild(gp);
+  }
 
   // 상위 10위 (내 드라이버·팀메이트 강조)
   const top = box('panel');

@@ -279,7 +279,35 @@
       ]
     },
     "start": { "trust": 50, "reputation": 0 },
-    "tempTeamTrust": 70,
+    "growth": {
+      "_설명": "경험치: 레이스마다 기본 + (차량으로 기대되는 순위 - 실제 순위) × 계단당 보너스. 경험치 100마다 훈련 포인트 +1. 훈련: 능력치 한 칸 비용 = costBase + (지금 값 - costFrom) × costPerPoint (반올림, 최소 1)",
+      "xpBase": 20,
+      "xpPerPlace": 6,
+      "xpPerTrainingPoint": 100,
+      "trainingPerWeekend": 3,
+      "costBase": 2,
+      "costFrom": 60,
+      "costPerPoint": 0.35
+    },
+    "trust": {
+      "_설명": "팀 신뢰도 변화 (레이스 한 번에 ±maxChange까지). drift: 50에서 멀수록 조금씩 50 쪽으로. softZone: 0·100에서 이만큼 안쪽부터 그쪽으로 가는 변화가 줄어든다. accept: [신뢰도, 수락 확률%] 두 점을 이은 직선 (acceptMin~acceptMax)",
+      "beatMate": 4,
+      "loseMate": -2,
+      "mateOut": 1,
+      "aboveExpected": 1,
+      "crash": -6,
+      "mechanical": -1,
+      "dsq": -4,
+      "mistake": -2,
+      "mistakeMax": -4,
+      "goalDone": 5,
+      "drift": 0.06,
+      "softZone": 40,
+      "maxChange": 8,
+      "accept": [[20, 30], [80, 85]],
+      "acceptMin": 10,
+      "acceptMax": 95
+    },
     "nationalities": ["대한민국", "일본", "중국", "태국", "호주", "뉴질랜드", "영국", "프랑스", "독일", "이탈리아", "스페인", "네덜란드", "핀란드", "덴마크", "모나코", "미국", "캐나다", "멕시코", "브라질", "아르헨티나"]
   },
   "staff": {

@@ -11,7 +11,8 @@ import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isCol
 // 4: 4단계-2에서 이사회·스태프·시설·이름 편집기를 넣으며 올림 (board, teams[].staff, finance.staff, teamNames)
 // 6: 5단계-1에서 게임 모드(mode)를 넣으며 올림
 // 7: 5단계-2에서 드라이버 모드의 내 드라이버(playerDriver)를 넣으며 올림
-export const SAVE_VERSION = 7;
+// 8: 5단계-4에서 내 드라이버 시즌 목표(playerDriver.seasonGoal)를 넣으며 올림
+export const SAVE_VERSION = 8;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -159,6 +160,13 @@ export function migrateSave(world, save) {
       delete s.playerDriver;
     }
     s.version = 7;
+  }
+  if (s.version === 7) {
+    // 7 → 8: 드라이버 모드 시즌 목표. 첫 시즌 목표는 계약 때 들은 팀 목표
+    if (s.mode === 'driver' && s.playerDriver && s.playerDriver.contract && s.playerDriver.contract.goal && !s.playerDriver.seasonGoal) {
+      s.playerDriver.seasonGoal = { ...s.playerDriver.contract.goal, year: s.seasonYear, done: false };
+    }
+    s.version = 8;
   }
   return s;
 }

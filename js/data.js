@@ -248,7 +248,17 @@ export function validateWorld(world) {
     err('driverMode.offers: count, minRank, salaryNoiseMin, salaryNoiseMax, goals가 필요해요 (마지막 goal의 maxRank는 팀 수 이상)');
   }
   if (!isNum(dm?.start?.trust) || !isNum(dm?.start?.reputation)) err('driverMode.start: trust, reputation이 필요해요');
-  if (!isNum(dm?.tempTeamTrust) || dm.tempTeamTrust < 0 || dm.tempTeamTrust > 100) err('driverMode.tempTeamTrust: 0~100 숫자가 필요해요');
+  for (const k of ['xpBase', 'xpPerPlace', 'xpPerTrainingPoint', 'trainingPerWeekend', 'costBase', 'costFrom', 'costPerPoint']) {
+    if (!isNum(dm?.growth?.[k]) || dm.growth[k] < 0) err(`driverMode.growth.${k}: 0 이상의 숫자가 필요해요`);
+  }
+  if (!(dm?.growth?.xpPerTrainingPoint > 0)) err('driverMode.growth.xpPerTrainingPoint: 0보다 커야 해요');
+  const tr = dm?.trust;
+  for (const k of ['beatMate', 'loseMate', 'mateOut', 'aboveExpected', 'crash', 'mechanical', 'dsq', 'mistake', 'mistakeMax', 'goalDone', 'drift', 'softZone', 'maxChange', 'acceptMin', 'acceptMax']) {
+    if (!isNum(tr?.[k])) err(`driverMode.trust.${k}: 숫자가 필요해요`);
+  }
+  if (!Array.isArray(tr?.accept) || tr.accept.length !== 2 || !tr.accept.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum)) || tr.accept[0][0] === tr.accept[1][0]) {
+    err('driverMode.trust.accept: [[신뢰도, 확률], [신뢰도, 확률]]가 필요해요');
+  }
   if (!Array.isArray(dm?.nationalities) || dm.nationalities.length < 2 || !dm.nationalities.every(isText)) err('driverMode.nationalities: 국적 목록이 필요해요');
   const st = world.staff;
   const staffFields = { technicalDirector: ['salary', 'delayFactor'], raceEngineer: ['salary', 'pitSave'], facility: ['cost', 'gainBonus'] };
