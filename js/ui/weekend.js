@@ -1,7 +1,7 @@
 // 레이스 주말(전략) 화면: 서킷 정보, 예선, 드라이버별 타이어 전략, 레이스 시작.
 // 계산은 모두 js/sim/ 함수를 불러서 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
-import { teamById, teamView, overtakingLabel, CIRCUIT_TYPE_NOTE, forecastText } from './format.js';
+import { teamById, teamView, overtakingLabel, circuitNote, forecastText } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { qualiPanel } from './quali-panel.js';
 import { DRY_COMPOUNDS, checkStrategy, recommendStrategy, stintInfo, withExtraStop } from '../sim/strategy.js';
@@ -104,7 +104,7 @@ function circuitPanel(world, circuit, forecast) {
   rainBar.appendChild(rainFill);
   fact('날씨 예보', forecastText(forecast), rainBar);
   panel.appendChild(facts);
-  panel.appendChild(el('p', 'hint', CIRCUIT_TYPE_NOTE[circuit.type] || ''));
+  panel.appendChild(el('p', 'hint', circuitNote(circuit)));
   panel.appendChild(el('p', 'hint', forecast.chance > 0
     ? '비가 오면 레이스 중에 인터미디어트(조금 젖음)·웨트(많이 젖음) 타이어로 바꿀 수 있어요. 비가 온 레이스는 타이어 2종류 규정이 없어져요. 예보일 뿐이라 틀릴 수 있어요.'
     : '비 걱정은 없어요.'));
