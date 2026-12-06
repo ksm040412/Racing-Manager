@@ -189,7 +189,7 @@ export function isSeasonOver(world, save) {
  */
 export function boardGoalStatus(world, save, standings = seasonStandings(world, save)) {
   const team = world.teams.find((t) => t.id === save.playerTeamId);
-  const goal = team.boardGoal;
+  const goal = (save.board && save.board.goal) || team.boardGoal; // 2시즌부터는 시즌마다 정한 목표 (js/sim/board.js)
   let value;
   if (goal.type === 'constructorPosition') {
     value = standings.constructors.find((c) => c.teamId === team.id).position;

@@ -188,6 +188,18 @@ export function validateWorld(world) {
   for (const k of ['first', 'last', 'nationalities']) {
     if (!Array.isArray(cr?.names?.[k]) || cr.names[k].length < 5 || !cr.names[k].every(isText)) err(`career.names.${k}: 이름 목록(5개 이상)이 필요해요`);
   }
+  const st = world.staff;
+  const staffFields = { technicalDirector: ['salary', 'delayFactor'], raceEngineer: ['salary', 'pitSave'], facility: ['cost', 'gainBonus'] };
+  for (const kind of Object.keys(staffFields)) {
+    const s = st?.[kind];
+    if (!s || !isText(s.name) || !isText(s.note) || !Array.isArray(s.levels) || s.levels.length < 2 ||
+      !s.levels.every((lv) => isText(lv.name) && staffFields[kind].every((k) => isNum(lv[k]) && lv[k] >= 0))) {
+      err(`staff.${kind}: name, note, levels(name, ${staffFields[kind].join(', ')})가 필요해요`);
+    }
+  }
+  for (const k of ['badMissPlaces', 'fireAfter', 'pointsGoalFromRank', 'offers']) {
+    if (!isNum(world.board?.[k]) || world.board[k] < 1) err(`board.${k}: 1 이상의 숫자가 필요해요`);
+  }
   const tm = world.tyres?.model;
   if (!tm || !isNum(tm.wearPenaltyPer100) || !isNum(tm.cliffStart) || !isNum(tm.cliffFactor)) {
     err('tyres.model: wearPenaltyPer100, cliffStart, cliffFactor가 필요해요');

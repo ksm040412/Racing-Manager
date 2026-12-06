@@ -1,7 +1,8 @@
-// 설정 화면: 세이브 코드 복사·불러오기, 게임 초기화
+// 설정 화면: 세이브 코드 복사·불러오기, 이름 편집기, 게임 초기화
 import { el, box, button, confirmDialog } from './dom.js';
 import { saveCodeExport, saveCodeImport } from './save-code.js';
 import { isStandalone, getAppVersion } from '../pwa.js';
+import { nameEditor } from './name-editor.js';
 
 export function renderSettings(ctx) {
   const root = el('div', 'screen');
@@ -21,6 +22,8 @@ export function renderSettings(ctx) {
     });
     if (ok) ctx.loadFromCode(save);
   }));
+
+  root.appendChild(nameEditor(ctx));
 
   const reset = box(
     'panel panel-danger',

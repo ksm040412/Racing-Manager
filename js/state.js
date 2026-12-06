@@ -4,11 +4,12 @@
 import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1 } from './sim/economy.js';
-import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS } from './sim/career.js';
+import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor } from './sim/career.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
 // 3: 4단계-1에서 시즌 넘기기와 드라이버 시장을 넣으며 올림 (drivers, seasonNo, history, signings, offers, news)
-export const SAVE_VERSION = 3;
+// 4: 4단계-2에서 이사회·스태프·시설·이름 편집기를 넣으며 올림 (board, teams[].staff, finance.staff, teamNames)
+export const SAVE_VERSION = 4;
 const STORAGE_KEY = 'racingManager.save';
 const CODE_PREFIX = 'RM';
 
@@ -53,7 +54,15 @@ export function createNewGame(world, playerTeamId, seed = randomSeed()) {
     signings: [], // 다음 시즌 계약
     offers: {}, // 거절당한 제안
     news: [], // 시즌이 바뀔 때 생긴 소식
+    // 이사회 (세이브 버전 4, js/sim/board.js 참고). 첫 시즌 목표는 world.json 팀 목표
+    board: { goal: boardGoalOf(world, playerTeamId), warnings: 0 },
+    teamNames: {}, // 이름 편집기로 바꾼 팀 이름·색상
   };
+}
+
+function boardGoalOf(world, teamId) {
+  const g = world.teams.find((t) => t.id === teamId).boardGoal;
+  return { type: g.type, target: g.target, text: g.text };
 }
 
 // ---------- 검사와 버전 변환 ----------
@@ -110,6 +119,14 @@ export function migrateSave(world, save) {
     s.news = [];
     s.version = 3;
   }
+  if (s.version === 3) {
+    // 3 → 4: 이사회(목표·경고), 스태프·시설(모두 기본), 이름 편집기. 목표는 지금 팀의 world.json 목표로 시작
+    if (world.teams.some((t) => t.id === s.playerTeamId)) s.board = { goal: boardGoalOf(world, s.playerTeamId), warnings: 0 };
+    for (const t of world.teams) if (s.teams && s.teams[t.id]) s.teams[t.id].staff = [0, 0, 0];
+    if (s.finance) s.finance.staff = 0;
+    s.teamNames = {};
+    s.version = 4;
+  }
   return s;
 }
 
@@ -148,6 +165,7 @@ export function checkSave(world, raw) {
     }
   }
   if (!save.finance || typeof save.finance.prize !== 'number' || !Array.isArray(save.devLog)) throw new Error('세이브의 예산 기록이 빠져 있어요');
+  checkBoardStaff(world, save);
   return save;
 }
 
@@ -160,7 +178,7 @@ function checkCareer(world, save) {
   for (const d of save.drivers) {
     if (!Array.isArray(d) || d.length !== DRIVER_FIELDS.length) throw new Error(BAD);
     const [id, name] = d;
-    if (typeof id !== 'string' || !id || typeof name !== 'string' || ids.has(id)) throw new Error(BAD);
+    if (typeof id !== 'string' || !id || typeof name !== 'string' || !name.trim() || name.length > 40 || ids.has(id)) throw new Error(BAD);
     ids.add(id);
     const nums = d.slice(3, 11);
     if (!nums.every((v) => typeof v === 'number' && isFinite(v))) throw new Error(BAD);
@@ -179,6 +197,30 @@ function checkCareer(world, save) {
   if (!save.offers || typeof save.offers !== 'object') throw new Error('세이브의 커리어 기록이 빠져 있어요');
   if (!save.signings.every((s) => ids.has(s.d) && typeof s.s === 'number' && Number.isInteger(s.y))) throw new Error('세이브의 계약 정보가 망가졌어요');
   if (!save.history.every((h) => h && Number.isInteger(h.y) && Array.isArray(h.d) && Array.isArray(h.c) && h.m)) throw new Error('세이브의 지난 시즌 기록이 망가졌어요');
+}
+
+/** 세이브 버전 4의 이사회·스태프·이름 검사 */
+function checkBoardStaff(world, save) {
+  const g = save.board && save.board.goal;
+  if (!g || !['constructorPosition', 'pointsFinishes'].includes(g.type) || !Number.isInteger(g.target) || typeof g.text !== 'string' ||
+    !Number.isInteger(save.board.warnings) || save.board.warnings < 0) {
+    throw new Error('세이브의 이사회 정보가 망가졌어요');
+  }
+  const kinds = ['technicalDirector', 'raceEngineer', 'facility'];
+  for (const t of world.teams) {
+    const s = save.teams[t.id].staff;
+    if (!Array.isArray(s) || s.length !== 3 || !s.every((v, i) => Number.isInteger(v) && v >= 0 && v < world.staff[kinds[i]].levels.length)) {
+      throw new Error('세이브의 스태프 정보가 망가졌어요');
+    }
+  }
+  const names = save.teamNames;
+  if (!names || typeof names !== 'object') throw new Error('세이브의 팀 이름 정보가 망가졌어요');
+  for (const id of Object.keys(names)) {
+    const v = names[id];
+    if (!world.teams.some((t) => t.id === id) || !Array.isArray(v) || typeof v[0] !== 'string' || !v[0].trim() || v[0].length > 20 || !isColor(v[1])) {
+      throw new Error('세이브의 팀 이름 정보가 망가졌어요');
+    }
+  }
 }
 
 // ---------- 브라우저 저장 ----------

@@ -41,6 +41,7 @@ import {
  * options.strategies: { [driverId]: { startTyre, stops: [{lap, tyre}] } } 플레이어 전략. 없는 드라이버는 AI가 정한다
  * options.playerDriverIds: 플레이어가 조종하는 드라이버 (AI처럼 알아서 피트하지 않는다)
  * options.cars: 세이브의 차량 수치(save.cars, 개발 반영). 없으면 데이터 기본값
+ * options.pitCrew: { 팀 id: 초 } 레이스 엔지니어 덕분에 줄어드는 피트 정비 시간 (4단계-2)
  * options.playerAuto: true면 플레이어 차도 날씨·세이프티카·타이어 마모에 AI처럼 대응한다 (테스트 모드, 건너뛰기)
  */
 export function createRace(world, options) {
@@ -109,6 +110,7 @@ export function createRace(world, options) {
     rngState: rng.state,
     playerAuto,
     carStats: copyCarStats(options.cars),
+    pitCrew: options.pitCrew ? { ...options.pitCrew } : {},
     cars,
     fastestLap: null,
     events: [],
@@ -271,7 +273,7 @@ export function stepLap(world, race) {
     car.pitTime = 0;
     const pitTyre = decidePit(world, race, circuit, car, lapNo, { wetness, underSC }, rng);
     if (pitTyre) {
-      const service = rng.range(b.pitServiceMin, b.pitServiceMax);
+      const service = Math.max(1.5, rng.range(b.pitServiceMin, b.pitServiceMax) - ((race.pitCrew && race.pitCrew[car.teamId]) || 0));
       const duration = pitLoss + service;
       car.pitTime = duration;
       car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC });

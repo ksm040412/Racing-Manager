@@ -8,12 +8,16 @@
 //   save.teams[팀].projects   진행 중인 개발 [{ a: 부문, p: 패키지, g: 예상 상승, c: 비용, s: 시작 라운드, d: 완료 라운드 }]
 //   save.finance              내 팀 이번 시즌 돈 흐름 { sponsor, prize, salary, development, lastPrize, lastSalary }
 //   save.devLog               내 팀 끝난 개발 [{ r: 완료 라운드, a: 부문, g: 실제 상승 }]
+//   save.teams[팀].staff      (세이브 버전 4) [기술감독 레벨, 레이스 엔지니어 레벨, 시설 레벨]. 0이 기본 (AI 팀은 늘 0)
+//   save.finance.staff        (세이브 버전 4) 내 팀 이번 시즌 스태프·시설에 쓴 돈
 
 import { createRng } from './random.js';
 import { seasonSeed } from './season.js';
 
 export const DEV_AREAS = ['powerUnit', 'aero', 'chassis', 'reliability'];
 export const DEV_PACKAGES = ['small', 'medium', 'large'];
+/** 스태프·시설 종류 (save.teams[팀].staff 배열 순서) */
+export const STAFF_KINDS = ['technicalDirector', 'raceEngineer', 'facility'];
 
 export function round1(x) {
   return Math.round(x * 10) / 10;
@@ -65,12 +69,83 @@ export function initialTeamState(world, team) {
     carId: team.carId,
     dev: [0, 0, 0, 0],
     projects: [],
+    staff: [0, 0, 0],
   };
 }
 
 /** 새 게임용 내 팀 돈 기록 */
 export function initialFinance(world, teamId) {
-  return { sponsor: sponsorIncome(world, teamId), prize: 0, salary: 0, development: 0, lastPrize: 0, lastSalary: 0 };
+  return { sponsor: sponsorIncome(world, teamId), prize: 0, salary: 0, development: 0, staff: 0, lastPrize: 0, lastSalary: 0 };
+}
+
+// ---------- 스태프와 시설 ----------
+
+/** 이 팀의 스태프·시설 레벨 [기술감독, 레이스 엔지니어, 시설] */
+export function staffOf(save, teamId) {
+  const s = save.teams[teamId].staff;
+  return Array.isArray(s) ? s : [0, 0, 0];
+}
+
+/** 이 팀의 스태프·시설 효과 { delayFactor, pitSave, gainBonus } */
+export function staffEffects(world, save, teamId) {
+  const [td, re, fac] = staffOf(save, teamId);
+  const s = world.staff;
+  return {
+    delayFactor: s.technicalDirector.levels[td].delayFactor,
+    pitSave: s.raceEngineer.levels[re].pitSave,
+    gainBonus: s.facility.levels[fac].gainBonus,
+  };
+}
+
+/** 레이스에 넘길 피트 정비 시간 단축 { 팀 id: 초 } */
+export function pitCrewOf(world, save) {
+  const out = {};
+  for (const t of world.teams) {
+    const save1 = staffEffects(world, save, t.id).pitSave;
+    if (save1 > 0) out[t.id] = save1;
+  }
+  return out;
+}
+
+/** 한 시즌 스태프 연봉 합 (기술감독 + 레이스 엔지니어) */
+export function staffSeasonSalary(world, save, teamId) {
+  const [td, re] = staffOf(save, teamId);
+  return world.staff.technicalDirector.levels[td].salary + world.staff.raceEngineer.levels[re].salary;
+}
+
+/**
+ * 스태프를 이 레벨로 바꾸면 얼마인지. 연봉은 남은 레이스만큼 미리 낸다 (올릴 때는 차액만, 내릴 때는 돌려받지 않음).
+ * 시설은 다음 단계 건설비. 돌려주는 값: { kind, level, cost, ok, reason('same'|'max'|'money'|'order') }
+ */
+export function staffEstimate(world, save, teamId, kind, level) {
+  const idx = STAFF_KINDS.indexOf(kind);
+  const now = staffOf(save, teamId)[idx];
+  const levels = world.staff[kind].levels;
+  let cost = 0;
+  let reason = null;
+  if (level === now) reason = 'same';
+  else if (level < 0 || level >= levels.length) reason = 'max';
+  else if (kind === 'facility') {
+    if (level !== now + 1) reason = 'order';
+    else cost = levels[level].cost;
+  } else if (level > now) {
+    const left = Math.max(0, world.circuits.length - save.round) / world.circuits.length;
+    cost = round1((levels[level].salary - levels[now].salary) * left);
+  }
+  if (!reason && cost > spendable(world, save, teamId)) reason = 'money';
+  return { kind, level, now, cost, ok: !reason, reason };
+}
+
+/** 스태프 고용·교체 또는 시설 건설. 성공하면 estimate, 못 하면 null */
+export function changeStaff(world, save, teamId, kind, level) {
+  const est = staffEstimate(world, save, teamId, kind, level);
+  if (!est.ok) return null;
+  const team = save.teams[teamId];
+  if (!Array.isArray(team.staff)) team.staff = [0, 0, 0];
+  team.staff[STAFF_KINDS.indexOf(kind)] = level;
+  team.budget = round1(team.budget - est.cost);
+  if (teamId === save.playerTeamId && save.finance) save.finance.staff = round1((save.finance.staff || 0) + est.cost);
+  return est;
 }
 
 // ---------- 개발 ----------
@@ -92,8 +167,9 @@ export function devEstimate(world, save, teamId, area, pkg) {
   const headroom = Math.min(dv.headroomMax, Math.max(dv.headroomMin, (dv.maxStat - car[area]) / dv.headroomBase));
   const tier = worldTeam(world, teamId).tier;
   const late = save.round >= dv.lateSeasonRound && tier === 'backmarker' ? 1 + dv.backmarkerLateBonus : 1;
-  const gain = Math.min(round1(p.gain * headroom * repeat * late), round1(dv.maxStat - car[area]));
-  const delay = dv.areas[area].delay;
+  const fx = staffEffects(world, save, teamId); // 시설은 효과, 기술감독은 걸리는 레이스 수
+  const gain = Math.min(round1(p.gain * headroom * repeat * late * (1 + fx.gainBonus)), round1(dv.maxStat - car[area]));
+  const delay = Math.max(1, Math.round(dv.areas[area].delay * fx.delayFactor));
   const doneRound = save.round + delay;
   let reason = null;
   if ((team.projects || []).some((x) => x.a === area)) reason = 'busy';

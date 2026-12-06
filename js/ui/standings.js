@@ -102,11 +102,11 @@ function historyList(world, save) {
     return box('panel', el('p', 'hint', '아직 끝난 시즌이 없어요. 시즌을 마치고 "다음 시즌 시작"을 누르면 여기에 기록이 남아요.'));
   }
   const wrap = el('div', 'history-list');
-  const myTeam = teamById(world, save.playerTeamId);
   for (const h of [...list].reverse()) {
+    const myTeam = teamById(world, h.m.tm || save.playerTeamId);
     const card = box('panel history-card');
     card.appendChild(box('card-head', el('span', null, `${h.y} 시즌`),
-      el('span', h.m.g ? 'goal-ok-text' : 'goal-fail-text', h.m.g ? '✓ 목표 달성' : '✗ 목표 실패')));
+      el('span', h.m.g ? 'goal-ok-text' : 'goal-fail-text', h.m.g ? '✓ 목표 달성' : h.m.r === 'bad' ? '✗ 크게 못 채움(경고)' : '✗ 목표 실패')));
     const rows = el('div', 'mini-list');
     const champ = h.d[0];
     const cons = h.c[0];
@@ -114,7 +114,7 @@ function historyList(world, save) {
       box('mini-value', teamTag(teamById(world, champ[1]), `${champ[0]} · ${champ[2]}점`))));
     rows.appendChild(box('mini-row', el('span', 'mini-label', '컨스트럭터 챔피언'),
       box('mini-value', teamTag(teamById(world, cons[0]), `${teamById(world, cons[0]).name} · ${cons[1]}점`))));
-    rows.appendChild(box('mini-row mine', el('span', 'mini-label', `내 팀 (${h.m.t})`),
+    rows.appendChild(box('mini-row mine', el('span', 'mini-label', `내 팀 ${myTeam.name} (${h.m.t})`),
       box('mini-value', teamTag(myTeam, `${h.m.p}위 · ${h.m.pts}점`))));
     for (const [name, pos, pts] of h.m.dr) {
       rows.appendChild(box('mini-row', el('span', 'mini-label', '내 드라이버'),

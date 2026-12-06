@@ -1,4 +1,4 @@
-// 팀 탭: 예산(돈 흐름), 차량 4개 부문 수치와 리그 순위, 개발 투자, 드라이버 연봉.
+// 팀 탭: 예산(돈 흐름), 차량 4개 부문 수치와 리그 순위, 개발 투자, 스태프와 시설, 드라이버 연봉.
 // 계산은 js/sim/economy.js 함수를 불러서 한다.
 import { el, box, button, confirmDialog } from './dom.js';
 import { teamView, teamById, formatMoney } from './format.js';
@@ -12,6 +12,9 @@ import {
   spendable,
   remainingSalary,
   seasonSalary,
+  STAFF_KINDS,
+  staffOf,
+  staffEstimate,
 } from '../sim/economy.js';
 import { driverRating } from '../sim/career.js';
 
@@ -36,6 +39,7 @@ export function renderTeam(ctx) {
 
   root.appendChild(box('team-grid', moneyPanel(ctx, team), carPanel(ctx, team)));
   root.appendChild(devSection(ctx, team));
+  root.appendChild(staffSection(ctx, team));
   root.appendChild(driversPanel(ctx, team));
   return root;
 }
@@ -70,6 +74,7 @@ function moneyPanel(ctx, team) {
   line('레이스 상금', f.prize);
   line('드라이버 연봉', -f.salary);
   line('차량 개발', -f.development);
+  line('스태프·시설', -(f.staff || 0));
   panel.appendChild(flow);
   if (save.round > 0) {
     panel.appendChild(el('p', 'hint', `지난 레이스: 상금 +${formatMoney(f.lastPrize)}, 연봉 −${formatMoney(f.lastSalary)}`));
@@ -196,6 +201,64 @@ async function invest(ctx, area, pkg) {
     confirmLabel: '투자하기',
   });
   if (ok) ctx.invest(area, pkg);
+}
+
+/** 스태프와 시설: 기술감독, 레이스 엔지니어(연봉, 시즌마다), 개발 시설(한 번 지으면 계속) */
+function staffSection(ctx, team) {
+  const { world, save } = ctx;
+  const wrap = el('section');
+  wrap.appendChild(el('h2', 'section-title', '스태프와 시설'));
+  wrap.appendChild(el('p', 'hint', '스태프 연봉은 고용할 때 이번 시즌 남은 레이스만큼 미리 내요(다음 시즌부터는 시즌 시작 때 한 시즌 몫). 낮은 단계로 바꿔도 낸 돈은 돌려받지 못해요. 시설은 한 번 지으면 계속 남아요.'));
+  const grid = box('dev-grid staff-grid');
+  const levels = staffOf(save, team.id);
+  STAFF_KINDS.forEach((kind, idx) => {
+    const info = world.staff[kind];
+    const now = levels[idx];
+    const card = box('panel dev-card staff-card');
+    card.appendChild(box('card-head', el('span', 'dev-area', info.name), el('span', 'card-sub', `지금: ${info.levels[now].name}`)));
+    card.appendChild(el('p', 'hint', `${info.note}. ${effectText(kind, info.levels[now])}`));
+    info.levels.forEach((lv, level) => {
+      if (kind === 'facility' && level !== now + 1) return;
+      if (kind !== 'facility' && level === now) return;
+      const est = staffEstimate(world, save, team.id, kind, level);
+      const price = kind === 'facility'
+        ? `건설 ${formatMoney(est.cost)}`
+        : level > now ? `연 ${formatMoney(lv.salary)} · 지금 ${formatMoney(est.cost)}` : '추가 비용 없음';
+      const b = button(`${lv.name} · ${price}`, () => hire(ctx, kind, level, est), 'ghost');
+      b.classList.add('dev-btn');
+      b.disabled = !est.ok;
+      card.appendChild(b);
+      card.appendChild(el('p', 'staff-effect', effectText(kind, lv)));
+      if (!est.ok && est.reason === 'money') card.appendChild(el('p', 'hint', REASON.money));
+    });
+    if (kind === 'facility' && now === info.levels.length - 1) card.appendChild(el('p', 'dev-status', '최고 단계예요'));
+    grid.appendChild(card);
+  });
+  wrap.appendChild(grid);
+  return wrap;
+}
+
+function effectText(kind, lv) {
+  if (kind === 'technicalDirector') return lv.delayFactor < 1 ? `효과: 개발 기간 ×${lv.delayFactor} (예: 4레이스 → ${Math.max(1, Math.round(4 * lv.delayFactor))}레이스)` : '효과: 기본 개발 기간';
+  if (kind === 'raceEngineer') return lv.pitSave > 0 ? `효과: 피트 정비 −${lv.pitSave}초` : '효과: 기본 정비 시간';
+  return lv.gainBonus > 0 ? `효과: 개발 상승 +${Math.round(lv.gainBonus * 100)}%` : '효과: 기본 개발 효과';
+}
+
+async function hire(ctx, kind, level, est) {
+  const { world } = ctx;
+  const info = world.staff[kind];
+  const lv = info.levels[level];
+  const down = kind !== 'facility' && level < est.now;
+  const ok = await confirmDialog({
+    title: kind === 'facility' ? `개발 시설 짓기: ${lv.name}` : `${info.name} 바꾸기: ${lv.name}`,
+    message: kind === 'facility'
+      ? `건설비 ${formatMoney(est.cost)}. ${effectText(kind, lv)}. 한 번 지으면 계속 남아요.`
+      : down
+        ? `이미 낸 연봉은 돌려받지 못해요. ${effectText(kind, lv)}.`
+        : `이번 시즌 남은 레이스 연봉 ${formatMoney(est.cost)}를 지금 내요. 다음 시즌부터는 시즌 시작 때 연 ${formatMoney(lv.salary)}가 나가요.\n${effectText(kind, lv)}.`,
+    confirmLabel: kind === 'facility' ? '짓기' : '바꾸기',
+  });
+  if (ok) ctx.changeStaff(kind, level);
 }
 
 /** 드라이버: 나이, 능력, 연봉, 계약 */

@@ -5,6 +5,7 @@ import { createQualifying, runQualifyingToEnd, qualifyingGrid } from './qualifyi
 import { createRace, runToEnd, getRaceResult } from './race.js';
 import { recommendStrategy } from './strategy.js';
 import { weekendSeed, seasonSeed } from './season.js';
+import { pitCrewOf } from './economy.js';
 
 /**
  * 세이브의 다음 라운드를 자동으로 끝까지 계산한다. (세이브는 바꾸지 않는다)
@@ -21,7 +22,7 @@ export function autoWeekend(world, save) {
   for (const id of playerIds) {
     strategies[id] = recommendStrategy(world, circuit, world.drivers.find((d) => d.id === id));
   }
-  const race = createRace(world, { circuitId: circuit.id, seed, grid: qualifyingGrid(q), strategies, playerDriverIds: playerIds, playerAuto: true, cars: save.cars });
+  const race = createRace(world, { circuitId: circuit.id, seed, grid: qualifyingGrid(q), strategies, playerDriverIds: playerIds, playerAuto: true, cars: save.cars, pitCrew: pitCrewOf(world, save) });
   runToEnd(world, race);
   return getRaceResult(race);
 }
