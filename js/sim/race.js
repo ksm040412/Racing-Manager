@@ -45,6 +45,10 @@ import {
  * options.cars: 세이브의 차량 수치(save.cars, 개발 반영). 없으면 데이터 기본값
  * options.pitCrew: { 팀 id: 초 } 레이스 엔지니어 덕분에 줄어드는 피트 정비 시간 (4단계-2)
  * options.playerAuto: true면 플레이어 차도 날씨·세이프티카·타이어 마모에 AI처럼 대응한다 (테스트 모드, 건너뛰기)
+ * options.controlledDriverId: (드라이버 모드, 5단계) 플레이어가 조작하는 드라이버 1명. 팀 전략(피트 시점·타이어)은 AI가 정하고,
+ *   플레이어는 그 드라이버에게만 지시한다: 타이어 희망(setTyreWish), 페이스 모드(setPaceMode), 피트 요청(requestPit).
+ *   팀메이트와 나머지 드라이버는 모두 AI. playerDriverIds에 같은 드라이버가 있어도 조작 드라이버로 본다. 없으면 예전과 똑같다
+ * options.teamTrust: 조작 드라이버의 팀 신뢰도 0~100 (피트 요청 수락 확률). 없으면 50
  */
 export function createRace(world, options) {
   const { circuitId, seed } = options;
@@ -54,7 +58,8 @@ export function createRace(world, options) {
   const rng = createRng(`race:${seed}:${circuitId}`);
   // AI 성향(날씨 판단 기준)은 따로 뽑아서 다른 난수 순서에 영향을 주지 않게
   const aiRng = createRng(`ai:${seed}:${circuitId}`);
-  const playerIds = new Set(options.playerDriverIds ?? []);
+  const controlledId = options.controlledDriverId ?? null;
+  const playerIds = new Set((options.playerDriverIds ?? []).filter((id) => id !== controlledId));
   const playerAuto = !!options.playerAuto;
   const ranked = rankStrategies(world, circuit, 1);
   const form = weekendForm(world, circuitId, seed);
@@ -104,6 +109,12 @@ export function createRace(world, options) {
       status: 'running',
     };
   });
+  // 조작 드라이버 표시 (지정했을 때만 붙여서, 지정이 없으면 레이스 상태가 예전과 똑같다)
+  const controlled = controlledId ? cars.find((c) => c.driverId === controlledId) : null;
+  if (controlled) {
+    controlled.isControlled = true;
+    controlled.tyreWish = null; // 다음 타이어 희망 (팀이 다음 피트에서 들어준다)
+  }
 
   return {
     circuitId,
@@ -130,7 +141,61 @@ export function createRace(world, options) {
     },
     safetyCar: { lapsLeft: 0, count: 0, laps: [] },
     drs: false, // 지금 DRS를 쓸 수 있는지 (바뀔 때 사건 기록)
+    ...(controlled
+      ? { controlledDriverId: controlledId, teamTrust: clampTrust(options.teamTrust ?? 50), pitRequests: [] }
+      : {}),
   };
+}
+
+function clampTrust(n) {
+  return Math.max(0, Math.min(100, Number(n) || 0));
+}
+
+/** 조작 드라이버의 차 (드라이버 모드가 아니면 null) */
+export function controlledCar(race) {
+  if (!race.controlledDriverId) return null;
+  return findCar(race, race.controlledDriverId) || null;
+}
+
+/**
+ * 드라이버 모드 지시: 타이어 희망. 마른 타이어만 (젖은 노면 타이어는 팀이 정한다).
+ * 출발 전(0랩)에 말하면 출발 타이어가 바뀌고(남은 계획이 같은 타이어뿐이면 규정을 위해 첫 피트 타이어를 원래 출발 타이어로),
+ * 레이스 중에 말하면 다음 피트에서 팀이 그 타이어를 끼워 준다(노면에 맞을 때). 돌려주는 값: 받아들였으면 true
+ */
+export function setTyreWish(world, race, driverId, tyre) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId || race.finished || car.status !== 'running') return false;
+  if (tyre !== null && !DRY_COMPOUNDS.includes(tyre)) return false;
+  if (race.lap === 0 && tyre && isDryTyre(world, car.tyre) && car.tyre !== tyre) {
+    const old = car.tyre;
+    car.tyre = tyre;
+    car.compoundsUsed = [tyre];
+    if (car.plan.length && car.plan.every((s) => s.tyre === tyre)) car.plan[0] = { ...car.plan[0], tyre: old };
+    car.tyreWish = null;
+    return true;
+  }
+  car.tyreWish = tyre;
+  return true;
+}
+
+/**
+ * 드라이버 모드 지시: 피트 요청. 팀 신뢰도에 비례한 확률로 팀이 받아들인다 (한 랩에 한 번).
+ * 받아들이면 이번에 계산할 랩 끝에 들어오고, 타이어는 희망(없으면 다음 계획 타이어)을 노면에 맞춰 팀이 고른다.
+ * 돌려주는 값: { accepted, reason } reason: 'ok' | 'declined' | 'lastLap' | 'already' | 'notRunning' | 'noCar'
+ */
+export function requestPit(race, driverId) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId) return { accepted: false, reason: 'noCar' };
+  if (race.finished || car.status !== 'running') return { accepted: false, reason: 'notRunning' };
+  if (race.lap + 1 >= race.totalLaps) return { accepted: false, reason: 'lastLap' };
+  const lapNo = race.lap + 1;
+  if (car.pendingPit || race.pitRequests.some((r) => r.lap === lapNo)) return { accepted: false, reason: 'already' };
+  // 레이스 난수와 따로 뽑아서 다른 차 계산에 영향을 주지 않게
+  const rng = createRng(`pitreq:${race.seed}:${race.circuitId}:${lapNo}`);
+  const accepted = rng.chance(race.teamTrust / 100);
+  race.pitRequests.push({ lap: lapNo, accepted });
+  if (accepted) car.pendingPit = { tyre: car.tyreWish, request: true };
+  return { accepted, reason: accepted ? 'ok' : 'declined' };
 }
 
 /** 지금 순위대로 정렬된 차 목록 (레이스 상태를 바꾸지 않는다) */
@@ -630,6 +695,19 @@ export function runToEnd(world, race) {
 function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   if (lapNo >= race.totalLaps) return null;
 
+  if (car.pendingPit && car.pendingPit.request) {
+    // 드라이버 모드 피트 요청: 다음 계획 피트 하나를 대신하고, 타이어는 팀이 노면에 맞춰 고른다
+    const asked = car.pendingPit.tyre;
+    car.pendingPit = null;
+    car.tyreWish = null;
+    const next = car.plan.shift();
+    const wish = legalWish(race, car, asked);
+    const want = conditionTyre(world, cond.wetness);
+    if (wish) return fitTyre(world, race, circuit, car, lapNo, want, wish);
+    if (next) return fitTyre(world, race, circuit, car, lapNo, want, next.tyre);
+    return emergencyTyre(world, race, circuit, car, lapNo, want);
+  }
+
   if (car.pendingPit) {
     const { tyre, keepPlan } = car.pendingPit;
     car.pendingPit = null;
@@ -665,7 +743,13 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   const next = car.plan[0];
   if (next && next.lap <= lapNo) {
     car.plan.shift();
-    return auto ? fitTyre(world, race, circuit, car, lapNo, want, next.tyre) : next.tyre;
+    // 드라이버 모드: 타이어 희망이 있으면 팀이 계획 대신 그 타이어를 (노면에 맞으면) 끼워 준다
+    let planned = next.tyre;
+    if (car.isControlled && car.tyreWish) {
+      planned = legalWish(race, car, car.tyreWish) || planned;
+      car.tyreWish = null;
+    }
+    return auto ? fitTyre(world, race, circuit, car, lapNo, want, planned) : planned;
   }
 
   // AI 비상 피트: 타이어가 절벽을 한참 넘었는데 곧 들어올 계획이 없으면
@@ -678,6 +762,13 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
     }
   }
   return null;
+}
+
+/** 타이어 희망이 규정(마른 레이스는 컴파운드 2종류)을 못 지키게 만들면 무시한다(null) */
+function legalWish(race, car, tyre) {
+  if (!tyre || race.weather.wetRace) return tyre;
+  const used = new Set([...car.compoundsUsed, tyre, ...car.plan.map((s) => s.tyre)].filter((c) => DRY_COMPOUNDS.includes(c)));
+  return used.size >= 2 ? tyre : null;
 }
 
 /** 노면에 맞는 종류로 바꾼다. 마른 타이어로 돌아가면 남은 계획을 다시 세운다 */

@@ -1569,3 +1569,10 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .qgame-grade-early .qgame-corner-state, .qgame-grade-late .qgame-corner-state { color: var(--warn); }
 .qgame-grade-miss .qgame-corner-state { color: var(--danger); }
 .qgame-status { min-height: 3em; line-height: 1.5; font-weight: 700; }
+
+/* ---------- 모드 고르기 (5단계-1) ---------- */
+.mode-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.mode-card { min-height: 120px; }
+.mode-card-line { margin: 0; color: var(--text-dim); font-size: 0.92rem; line-height: 1.45; }
+.mode-soon-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.mode-soon-actions .btn { flex: 1 1 200px; }

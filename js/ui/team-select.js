@@ -44,7 +44,7 @@ export function renderTeamSelect(ctx) {
   const root = el('div', 'screen');
   const header = box(
     'screen-header',
-    button('← 뒤로', () => ctx.go('title'), 'ghost'),
+    button('← 뒤로', () => ctx.go('modeSelect'), 'ghost'),
     el('h1', 'screen-title', '팀 선택'),
   );
   const teams = ctx.baseWorld.teams.map((t) => teamView(ctx.baseWorld, null, t.id));

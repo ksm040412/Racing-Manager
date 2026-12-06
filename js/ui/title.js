@@ -1,4 +1,4 @@
-// 타이틀 화면: 새 게임 / 이어하기 / 세이브 코드로 불러오기
+// 타이틀 화면: 새 게임(모드 고르기) / 이어하기(저장된 모드로) / 세이브 코드로 불러오기
 import { el, box, button, setChildren } from './dom.js';
 import { teamById } from './format.js';
 import { saveCodeImport } from './save-code.js';
@@ -11,13 +11,14 @@ export function renderTitle(ctx) {
 
   if (ctx.save) {
     const team = teamById(ctx.world, ctx.save.playerTeamId);
-    const cont = button('이어하기', () => ctx.go('home'));
+    const cont = button('이어하기', () => ctx.continueGame());
     menu.appendChild(cont);
-    const info = el('p', 'hint center', `${team.name} · ${ctx.save.seasonYear} 시즌 · ${ctx.save.round}/${ctx.world.circuits.length} 라운드 완료`);
+    const mode = ctx.save.mode === 'driver' ? '드라이버 모드' : '감독 모드';
+    const info = el('p', 'hint center', `${mode} · ${team.name} · ${ctx.save.seasonYear} 시즌 · ${ctx.save.round}/${ctx.world.circuits.length} 라운드 완료`);
     menu.appendChild(info);
   }
 
-  menu.appendChild(button('새 게임', () => ctx.go('teamSelect'), ctx.save ? 'ghost' : 'primary'));
+  menu.appendChild(button('새 게임', () => ctx.go('modeSelect'), ctx.save ? 'ghost' : 'primary'));
   menu.appendChild(
     button('세이브 코드로 불러오기', () => {
       setChildren(
