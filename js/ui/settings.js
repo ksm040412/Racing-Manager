@@ -41,6 +41,28 @@ export function renderSettings(ctx) {
   );
   root.appendChild(reset);
 
+  // 스타트 신호 미니게임 스위치
+  const lightsSw = el('button', 'switch');
+  lightsSw.type = 'button';
+  lightsSw.setAttribute('role', 'switch');
+  lightsSw.setAttribute('aria-label', '스타트 신호 미니게임');
+  lightsSw.appendChild(el('span', 'switch-knob'));
+  const lightsText = el('span', 'switch-text');
+  const paintLights = () => {
+    const on = ctx.settings.startGame !== false;
+    lightsSw.setAttribute('aria-checked', on ? 'true' : 'false');
+    lightsSw.classList.toggle('switch-on', on);
+    lightsText.textContent = on ? '켜짐' : '꺼짐';
+  };
+  lightsSw.addEventListener('click', () => { ctx.setStartGame(ctx.settings.startGame === false); paintLights(); });
+  paintLights();
+  root.appendChild(box(
+    'panel',
+    el('h2', 'panel-title', '스타트 신호 미니게임'),
+    el('p', 'hint', '켜면 레이스 출발 때 빨간 신호 5개가 꺼지는 순간 화면을 눌러요. 빨리 누르면 첫 랩에서 조금(최대 0.3초) 이득, 늦으면 손해, 너무 일찍 누르면 부정 출발(5초 손해)이에요. 끄면 예전처럼 자동으로 출발해요.'),
+    box('row', lightsSw, lightsText),
+  ));
+
   // 테스트 모드 스위치
   const sw = el('button', 'switch');
   sw.type = 'button';

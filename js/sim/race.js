@@ -190,6 +190,32 @@ export function setPaceMode(race, driverId, mode) {
 }
 
 /** 남은 피트 계획을 바꾼다. stops: [{lap, tyre}] */
+/**
+ * 스타트 신호 미니게임: 신호 5개가 모두 켜진 뒤 꺼질 때까지 기다리는 시간(초).
+ * 레이스 시드와 시도 횟수로 정한다 (미리 알 수 없게 lightsHoldMin~Max 사이)
+ */
+export function startLightsHold(world, race, tries = 0) {
+  const rc = world.balance.racecraft;
+  const rng = createRng(`lights:${race.seed}:${race.circuitId}:${tries}`);
+  return round3(rng.range(rc.lightsHoldMin, rc.lightsHoldMax));
+}
+
+/**
+ * 스타트 신호 미니게임 결과를 넣는다 (출발 전에만). reaction: 신호가 꺼진 뒤 누르기까지 초, jump: 꺼지기 전에 누름(부정 출발).
+ * 내 드라이버 두 명 모두 첫 랩에 delta초가 더해진다 (음수면 이득). 돌려주는 값: { reaction, jump, delta } (출발 뒤면 null)
+ */
+export function setStartReaction(world, race, reaction, jump) {
+  if (race.lap > 0) return null;
+  const rc = world.balance.racecraft;
+  // 사람이 반응할 수 없을 만큼 빠르면 미리 짐작해서 누른 것으로 본다 (부정 출발)
+  if (!jump && reaction < rc.reactionMin) jump = true;
+  const delta = jump
+    ? rc.jumpStartPenalty
+    : Math.min(rc.reactionMaxLoss, Math.max(-rc.reactionMaxGain, (reaction - rc.reactionRef) * rc.reactionPerSecond));
+  race.startReaction = { reaction: jump ? null : round3(reaction), jump: !!jump, delta: round3(delta) };
+  return race.startReaction;
+}
+
 /** 앞차 따라가기: 'attack' 붙어서 공격 / 'back' 거리 두기 (더티에어를 피하고 추월은 안 함) */
 export function setFollowMode(race, driverId, mode) {
   const car = findCar(race, driverId);
@@ -295,6 +321,10 @@ export function stepLap(world, race) {
   // 랩 시작 때 앞차·뒤차와의 간격 (첫 랩은 출발 대열이라 따지지 않는다)
   const gapAheadOf = new Map();
   const gapBehindOf = new Map();
+  // 스타트 신호 미니게임 결과 (플레이어 차 첫 랩에 더함)
+  const reactionFx = lapNo === 1 && race.startReaction ? race.startReaction : null;
+  if (reactionFx) race.events.push({ lap: lapNo, type: 'reaction', reaction: reactionFx.reaction, jump: reactionFx.jump, delta: reactionFx.delta });
+
   // DRS: 쓸 수 있는지가 바뀌면 사건 기록에 남긴다
   const drs = drsState(world, race, lapNo, wetness);
   if (drs.on !== race.drs) {
@@ -324,6 +354,7 @@ export function stepLap(world, race) {
     if (lapNo === 1) {
       const skill = (driver.consistency + driver.overtaking) / 2;
       time += Math.max(0, rc.startBase + rng.normal(rc.startSd) - (skill - 80) * rc.startPerPoint + (rc.startModePace[car.paceMode] ?? 0));
+      if (reactionFx && car.isPlayer) time += reactionFx.delta;
       const badChance = rc.badStartChance * (1 + (wetness / 100) * rc.badStartWetFactor) * (rc.badStartModeFactor[car.paceMode] ?? 1);
       if (rng.next() < badChance) {
         const loss = rng.range(rc.badStartLossMin, rc.badStartLossMax);

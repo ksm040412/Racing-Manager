@@ -224,6 +224,12 @@ const ctx = {
     saveSettings(ctx.settings);
   },
 
+  /** 레이스 출발 때 스타트 신호 미니게임을 할지 */
+  setStartGame(on) {
+    ctx.settings.startGame = !!on;
+    saveSettings(ctx.settings);
+  },
+
   setTestMode(on) {
     ctx.settings.testMode = !!on;
     saveSettings(ctx.settings);

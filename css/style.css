@@ -1335,3 +1335,34 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 .team-screen .hero-money { flex-wrap: wrap; margin-top: 10px; }
 .team-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
 .team-tabs .seg-btn { min-width: 0; }
+
+/* ---------- 스타트 신호 미니게임 ---------- */
+.lights-dialog { max-width: 520px; }
+.lights-pad {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  margin: 8px 0 4px;
+  padding: 24px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #0b0c0e;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lights-pad:disabled { cursor: default; opacity: 1; border-style: solid; }
+.lights-row { display: flex; justify-content: center; gap: 12px; }
+@media (max-width: 420px) { .light { width: 40px; height: 40px; } .lights-row { gap: 8px; } }
+.light {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #2a1414;
+  box-shadow: inset 0 0 0 3px #1a0c0c;
+}
+.light-on { background: #ff2d20; box-shadow: 0 0 18px rgba(255, 45, 32, 0.7), inset 0 0 0 3px #b3140b; }
+.light-jump { background: var(--warn); box-shadow: inset 0 0 0 3px #8a5a00; }
+.lights-status { min-height: 3em; margin: 10px 0 0; font-weight: 700; line-height: 1.5; }
