@@ -248,6 +248,7 @@ export function validateWorld(world) {
     err('driverMode.offers: count, minRank, salaryNoiseMin, salaryNoiseMax, goals가 필요해요 (마지막 goal의 maxRank는 팀 수 이상)');
   }
   if (!isNum(dm?.start?.trust) || !isNum(dm?.start?.reputation)) err('driverMode.start: trust, reputation이 필요해요');
+  if (!isNum(dm?.tempTeamTrust) || dm.tempTeamTrust < 0 || dm.tempTeamTrust > 100) err('driverMode.tempTeamTrust: 0~100 숫자가 필요해요');
   if (!Array.isArray(dm?.nationalities) || dm.nationalities.length < 2 || !dm.nationalities.every(isText)) err('driverMode.nationalities: 국적 목록이 필요해요');
   const st = world.staff;
   const staffFields = { technicalDirector: ['salary', 'delayFactor'], raceEngineer: ['salary', 'pitSave'], facility: ['cost', 'gainBonus'] };

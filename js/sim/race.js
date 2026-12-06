@@ -30,6 +30,7 @@ export { carScore, weekendForm, runQualifying };
 import {
   DRY_COMPOUNDS,
   wearPenalty,
+  wearLevel,
   tyreManagementFactor,
   rankStrategies,
   pickAiStrategy,
@@ -465,7 +466,7 @@ export function stepLap(world, race) {
     if (lapNo === 1) {
       const skill = (driver.consistency + driver.overtaking) / 2;
       time += Math.max(0, rc.startBase + rng.normal(rc.startSd) - (skill - 80) * rc.startPerPoint + (rc.startModePace[car.paceMode] ?? 0));
-      if (reactionFx && car.isPlayer) time += reactionFx.delta;
+      if (reactionFx && (car.isPlayer || car.isControlled)) time += reactionFx.delta;
       const badChance = rc.badStartChance * (1 + (wetness / 100) * rc.badStartWetFactor) * (rc.badStartModeFactor[car.paceMode] ?? 1);
       if (rng.next() < badChance) {
         const loss = rng.range(rc.badStartLossMin, rc.badStartLossMax);
@@ -617,7 +618,70 @@ export function stepLap(world, race) {
   race.lap = lapNo;
   race.rngState = rng.state;
   if (race.lap >= race.totalLaps) finishRace(world, race);
+  if (race.controlledDriverId) teamRadioLap(world, race);
   return race;
+}
+
+/**
+ * 드라이버 모드 팀 무전: 랩이 끝날 때마다 조작 드라이버에게 할 말을 race.radio에 쌓는다 (난수 안 씀).
+ * - pitSoon: 다음 랩 끝에 피트 예정 { pitLap, tyre(계획 타이어, 팀이 날씨에 맞춰 바꿀 수 있음) }
+ * - tyre: 타이어 상태 경고 { level: 'worn'(느려지기 시작) | 'over'(너무 닳음), wear }. 한 타이어에 단계마다 한 번
+ * - gap: 앞차·뒤차 간격 { ahead: { driverId, gap } | null, behind: 같은 모양 | null, position }. 첫 랩과 3랩마다
+ * - finish: 체커기 { position, status }
+ * 모든 메시지에 lap이 붙는다. 화면은 race.radio를 보여주기만 한다
+ */
+function teamRadioLap(world, race) {
+  const car = race.cars.find((c) => c.driverId === race.controlledDriverId);
+  if (!car) return;
+  if (!race.radio) {
+    race.radio = [];
+    race.radioSaid = {};
+  }
+  const lap = race.lap;
+  const say = (m) => race.radio.push({ lap, ...m });
+  if (race.finished) {
+    say({ type: 'finish', position: car.position, status: car.status });
+    return;
+  }
+  if (car.status !== 'running') {
+    if (!race.radioSaid.out) say({ type: 'out', reason: car.retireReason });
+    race.radioSaid.out = true;
+    return;
+  }
+  const next = car.pendingPit ? { lap: lap + 1, tyre: car.pendingPit.tyre || car.tyreWish || (car.plan[0] && car.plan[0].tyre) } : car.plan[0];
+  if (next && next.lap === lap + 1 && lap + 1 < race.totalLaps) {
+    const key = `pit${next.lap}`;
+    if (!race.radioSaid[key]) say({ type: 'pitSoon', pitLap: next.lap, tyre: next.tyre || null });
+    race.radioSaid[key] = true;
+  }
+  const level = wearLevel(world, car.wear);
+  const tyreKey = `tyre${car.pitStops.length}${level}`;
+  if (level !== 'ok' && !race.radioSaid[tyreKey]) say({ type: 'tyre', level, wear: Math.round(car.wear) });
+  race.radioSaid[tyreKey] = true;
+  if (lap === 1 || lap % 3 === 0) {
+    const order = getStandings(race).filter((c) => c.status === 'running');
+    const i = order.indexOf(car);
+    const gapTo = (other) => (other ? { driverId: other.driverId, gap: round3(Math.abs(other.totalTime - car.totalTime)) } : null);
+    say({ type: 'gap', position: car.position, ahead: gapTo(order[i - 1]), behind: gapTo(order[i + 1]) });
+  }
+}
+
+/**
+ * 드라이버 모드 레이스 전: 출발 타이어 희망을 팀에 한 번만 요청한다. 팀 신뢰도% 확률로 받아들인다 (요청 난수는 레이스 난수와 따로).
+ * 받아들이면 setTyreWish처럼 출발 타이어가 바뀐다. 돌려주는 값: { accepted, reason } reason: 'ok' | 'declined' | 'already' | 'same' | 'wet' | 'noCar' | 'started'
+ */
+export function requestStartTyre(world, race, driverId, tyre) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId) return { accepted: false, reason: 'noCar' };
+  if (race.lap !== 0) return { accepted: false, reason: 'started' };
+  if (race.startTyreRequest) return { accepted: false, reason: 'already' };
+  if (!isDryTyre(world, car.tyre)) return { accepted: false, reason: 'wet' };
+  if (!DRY_COMPOUNDS.includes(tyre) || tyre === car.tyre) return { accepted: false, reason: 'same' };
+  const rng = createRng(`startwish:${race.seed}:${race.circuitId}`);
+  const accepted = rng.chance(race.teamTrust / 100);
+  race.startTyreRequest = { tyre, accepted };
+  if (accepted) setTyreWish(world, race, driverId, tyre);
+  return { accepted, reason: accepted ? 'ok' : 'declined' };
 }
 
 /** 이번 랩의 비를 적용하고 노면 젖음을 돌려준다. 바뀌면 사건 기록에 남긴다 */

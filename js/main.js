@@ -4,7 +4,7 @@ import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGam
 import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
-import { createQualifying } from './sim/qualifying.js';
+import { createQualifying, runQualifyingToEnd, qualifyingGrid } from './sim/qualifying.js';
 import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
 import { worldForSave, startNextSeason, makeOffer, cancelSigning, renameTeam, resetTeamName, renameDriver } from './sim/career.js';
 import { autoWeekend } from './sim/weekend.js';
@@ -16,7 +16,8 @@ import { renderTeamSelect } from './ui/team-select.js';
 import { renderModeSelect } from './ui/mode-select.js';
 import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/driver-create.js';
 import { renderDriverHome } from './ui/driver-home.js';
-import { createDriver } from './sim/career.js';
+import { createDriver, weekendTeamTrust } from './sim/career.js';
+import { renderDriverWeekend, renderDriverResult } from './ui/driver-weekend.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
 import { renderTeam } from './ui/team.js';
@@ -40,6 +41,8 @@ const SCREENS = {
   driverCreate: { layout: 'full', render: renderDriverCreate },
   driverOffers: { layout: 'full', needs: 'driverDraft', render: renderDriverOffers },
   driverHome: { layout: 'full', render: renderDriverHome, needsDriver: true },
+  driverWeekend: { layout: 'full', render: renderDriverWeekend, needsDriver: true, needs: 'weekend' },
+  driverResult: { layout: 'full', render: renderDriverResult, needsDriver: true, needs: 'lastRace' },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
@@ -47,7 +50,7 @@ const SCREENS = {
   market: { layout: 'tabs', tab: 'team', needsGame: true, render: renderMarket },
   calendar: { layout: 'tabs', tab: 'calendar', needsGame: true, render: renderCalendar },
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
-  race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace },
+  race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace, driverOk: true }, // 감독·드라이버 모드 함께 씀
   raceResult: { layout: 'full', needsGame: true, needs: 'lastRace', render: renderRaceResult },
   settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true },
 };
@@ -71,9 +74,12 @@ const ctx = {
     if (!screen) throw new Error(`없는 화면: ${name}`);
     if (screen.needsGame && !ctx.save) name = 'title';
     // 감독 모드 화면은 감독 모드 세이브에서만 (드라이버 모드는 아직 준비 중)
-    else if (screen.needsGame && ctx.save.mode === 'driver') name = 'driverHome';
+    else if (screen.needsGame && ctx.save.mode === 'driver' && !screen.driverOk) name = 'driverHome';
     else if (screen.needsDriver && (!ctx.save || ctx.save.mode !== 'driver')) name = ctx.save ? 'home' : 'title';
-    else if (screen.needs && !ctx[screen.needs]) name = name.startsWith('driver') ? 'driverCreate' : 'home';
+    else if (screen.needs && !ctx[screen.needs]) {
+      if (screen.needsDriver || (ctx.save && ctx.save.mode === 'driver')) name = 'driverHome';
+      else name = name.startsWith('driver') ? 'driverCreate' : 'home';
+    }
     ctx.current = name;
     draw();
   },
@@ -122,10 +128,64 @@ const ctx = {
     ctx.go('race');
   },
 
-  /** 레이스가 끝나면 결과 화면으로 (아직 시즌에 반영하지 않는다. "계속"을 눌러야 반영·저장) */
+  // ---------- 드라이버 모드 레이스 주말 (5단계-3) ----------
+
+  /** 다음 라운드 드라이버 모드 레이스 주말 (같은 라운드면 하던 단계를 이어서) */
+  openDriverWeekend() {
+    const { world, save } = ctx;
+    const circuit = world.circuits[save.round];
+    if (!circuit) return ctx.go('driverHome');
+    const round = save.round + 1;
+    const sSeed = seasonSeed(save);
+    if (!ctx.weekend || ctx.weekend.round !== round || ctx.weekend.saveSeed !== sSeed || !ctx.weekend.driverMode) {
+      ctx.weekend = { driverMode: true, round, saveSeed: sSeed, circuitId: circuit.id, seed: weekendSeed(sSeed, round), grid: null, raceState: null, wish: null };
+    }
+    ctx.go('driverWeekend');
+  },
+
+  /** 예선: 모든 드라이버를 AI 지시로 끝까지 (내 드라이버도 팀이 정한 대로 달린다) */
+  driverQualifying() {
+    const { world, save } = ctx;
+    const wk = ctx.weekend;
+    if (!wk || wk.grid) return;
+    const q = createQualifying(world, { circuitId: wk.circuitId, seed: wk.seed, cars: save.cars });
+    runQualifyingToEnd(world, q);
+    wk.grid = qualifyingGrid(q);
+    // 레이스 전 단계: 팀이 전략을 정한 레이스 상태를 미리 만든다 (출발 타이어 희망은 이 상태에 요청)
+    wk.raceState = createRace(world, {
+      circuitId: wk.circuitId,
+      seed: wk.seed,
+      grid: wk.grid,
+      controlledDriverId: save.playerDriver.id,
+      teamTrust: weekendTeamTrust(world),
+      cars: save.cars,
+      pitCrew: pitCrewOf(world, save),
+    });
+    ctx.go('driverWeekend');
+  },
+
+  /** 레이스 진행 화면으로 (감독 모드와 같은 화면, 내 드라이버만 조작) */
+  startDriverRace() {
+    const wk = ctx.weekend;
+    if (!wk || !wk.raceState) return;
+    ctx.race = { state: wk.raceState, round: wk.round, speed: 'normal', paused: true, saved: false, mission: null };
+    ctx.go('race');
+  },
+
+  /** 레이스가 끝나면 결과 화면으로 (아직 시즌에 반영하지 않는다. "계속"을 눌러야 반영·저장). 드라이버 모드는 바로 반영·저장 */
   showRaceResult() {
     const live = ctx.race;
     if (!live || !live.state.finished) return;
+    if (ctx.save.mode === 'driver') {
+      const result = getRaceResult(live.state);
+      const settle = finishRound(ctx.world, ctx.save, result, null);
+      ctx.commit(ctx.save);
+      ctx.lastRace = { result, round: live.round, applied: true, settle, radio: live.state.radio || [] };
+      ctx.race = null;
+      ctx.weekend = null;
+      ctx.go('driverResult');
+      return;
+    }
     ctx.lastRace = { result: getRaceResult(live.state), round: live.round, applied: false, mission: live.mission || null };
     ctx.race = null;
     ctx.go('raceResult');
