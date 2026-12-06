@@ -16,7 +16,9 @@ import { renderTeamSelect } from './ui/team-select.js';
 import { renderModeSelect } from './ui/mode-select.js';
 import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/driver-create.js';
 import { renderDriverHome } from './ui/driver-home.js';
-import { createDriver, weekendTeamTrust } from './sim/career.js';
+import { renderDriverTraining } from './ui/driver-training.js';
+import { renderDriverTeam } from './ui/driver-team.js';
+import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, syncPlayerDriver } from './sim/career.js';
 import { renderDriverWeekend, renderDriverResult } from './ui/driver-weekend.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
@@ -40,7 +42,9 @@ const SCREENS = {
   // 드라이버 모드 (5단계): 만들기 → 첫 팀 제안 → 홈
   driverCreate: { layout: 'full', render: renderDriverCreate },
   driverOffers: { layout: 'full', needs: 'driverDraft', render: renderDriverOffers },
-  driverHome: { layout: 'full', render: renderDriverHome, needsDriver: true },
+  driverHome: { layout: 'tabs', tab: 'driverHome', render: renderDriverHome, needsDriver: true },
+  driverTraining: { layout: 'tabs', tab: 'driverTraining', render: renderDriverTraining, needsDriver: true },
+  driverTeam: { layout: 'tabs', tab: 'driverTeam', render: renderDriverTeam, needsDriver: true },
   driverWeekend: { layout: 'full', render: renderDriverWeekend, needsDriver: true, needs: 'weekend' },
   driverResult: { layout: 'full', render: renderDriverResult, needsDriver: true, needs: 'lastRace' },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
@@ -157,7 +161,7 @@ const ctx = {
       seed: wk.seed,
       grid: wk.grid,
       controlledDriverId: save.playerDriver.id,
-      teamTrust: weekendTeamTrust(world),
+      teamTrust: weekendTeamTrust(world, save),
       cars: save.cars,
       pitCrew: pitCrewOf(world, save),
     });
@@ -179,8 +183,10 @@ const ctx = {
     if (ctx.save.mode === 'driver') {
       const result = getRaceResult(live.state);
       const settle = finishRound(ctx.world, ctx.save, result, null);
+      // 성장과 신뢰도 (경험치, 훈련 포인트, 팀 신뢰도, 시즌 목표)
+      const growth = applyDriverRace(ctx.world, ctx.save, result, live.state.events);
       ctx.commit(ctx.save);
-      ctx.lastRace = { result, round: live.round, applied: true, settle, radio: live.state.radio || [] };
+      ctx.lastRace = { result, round: live.round, applied: true, settle, growth, radio: live.state.radio || [] };
       ctx.race = null;
       ctx.weekend = null;
       ctx.go('driverResult');
@@ -325,6 +331,15 @@ const ctx = {
   /** 이어하기: 세이브의 모드에 맞는 첫 화면 */
   continueGame() {
     ctx.go(ctx.save && ctx.save.mode === 'driver' ? 'driverHome' : 'home');
+  },
+
+  /** 드라이버 모드 훈련: 능력치 하나를 1 올리고 저장. 올렸으면 true */
+  train(stat) {
+    const { world, save } = ctx;
+    if (!spendTrainingPoint(world, save.playerDriver, stat)) return false;
+    syncPlayerDriver(save);
+    ctx.commit(save);
+    return true;
   },
 
   /** 드라이버 모드 새 게임 시작 (만들기 화면 초안 + 고른 제안) */
