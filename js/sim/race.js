@@ -9,7 +9,7 @@
 //
 // 레이스 상태(race)는 평범한 데이터라서 그대로 저장했다가 이어서 계산할 수 있다.
 // 3단계-1: 날씨(비·노면 젖음), 고장·사고 리타이어, 세이프티카, AI의 날씨·세이프티카 대응.
-// 4단계 추가: 스타트, 더티에어·슬립스트림, 추월 모드(배터리), 거리 두기, 브레이킹 실수·늦은 브레이킹 (balance.racecraft).
+// 4단계 추가: 스타트, 더티에어·슬립스트림, DRS, 거리 두기, 브레이킹 실수·늦은 브레이킹 (balance.racecraft).
 
 import { createRng } from './random.js';
 import { carScore, lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, copyCarStats, carStatsOf } from './pace.js';
@@ -92,9 +92,7 @@ export function createRace(world, options) {
       pendingPit: null,
       paceMode: 'normal',
       followMode: 'attack', // 'attack' 붙어서 공격 / 'back' 거리 두기
-      boostMode: 'auto', // 'auto' 추월 모드 자동으로 쓰기 / 'save' 아껴 두기
-      energy: b.racecraft.energyStart,
-      lapFx: null, // 지난 랩에 받은 영향 { dirty, slip, boost } (화면 표시용)
+      lapFx: null, // 지난 랩에 받은 영향 { dirty, slip, drs } (화면 표시용)
       form: form[g.driverId] ?? 0,
       pitStops: [],
       pittedThisLap: false,
@@ -131,6 +129,7 @@ export function createRace(world, options) {
       rainLaps: 0,
     },
     safetyCar: { lapsLeft: 0, count: 0, laps: [] },
+    drs: false, // 지금 DRS를 쓸 수 있는지 (바뀔 때 사건 기록)
   };
 }
 
@@ -197,10 +196,16 @@ export function setFollowMode(race, driverId, mode) {
   if (car && (mode === 'attack' || mode === 'back')) car.followMode = mode;
 }
 
-/** 추월 모드: 'auto' 앞차 가까이 가면 배터리를 써서 자동으로 / 'save' 아껴 두기 */
-export function setBoostMode(race, driverId, mode) {
-  const car = findCar(race, driverId);
-  if (car && (mode === 'auto' || mode === 'save')) car.boostMode = mode;
+/**
+ * 이번 랩에 DRS를 쓸 수 있는지와 이유.
+ * 돌려주는 값: { on, reason: 'early'(아직 drsFromLap 전) | 'sc'(세이프티카 중·직후) | 'wet'(젖은 노면) | null }
+ */
+export function drsState(world, race, lapNo, wetness) {
+  const rc = world.balance.racecraft;
+  if (lapNo < rc.drsFromLap) return { on: false, reason: 'early' };
+  if (race.safetyCar.lapsLeft > 0 || race.safetyCar.laps.includes(lapNo - 1)) return { on: false, reason: 'sc' };
+  if (wetness > rc.drsWetLimit) return { on: false, reason: 'wet' };
+  return { on: true, reason: null };
 }
 
 /** 이 서킷에서 앞차 가까이 붙었을 때 랩당 더티에어 손해·슬립스트림 이득(초) */
@@ -209,12 +214,13 @@ export function followEffects(world, circuit) {
   return {
     dirty: rc.dirtyAirLoss * (circuit.overtakingDifficulty / 50),
     slip: rc.slipGain * (circuit.powerWeight / 0.4),
+    drs: rc.drsGain * (circuit.powerWeight / 0.4),
   };
 }
 
 /**
  * 화면용: 내 차가 지금 앞차와 얼마나 떨어져 있고 무엇의 영향을 받는지.
- * 돌려주는 값: { gapAhead(선두면 null), near, dirty, slip, energy, energyMax, energyCost, boostReady, followMode, boostMode, last }
+ * 돌려주는 값: { gapAhead(선두면 null), near, dirty, slip, window, drs: { on, reason }(다음 랩), drsGain, followMode, last }
  */
 export function racecraftStatus(world, race, driverId) {
   const car = findCar(race, driverId);
@@ -231,13 +237,9 @@ export function racecraftStatus(world, race, driverId) {
     dirty: round3(fx.dirty),
     slip: round3(fx.slip),
     window: rc.window,
-    energy: Math.round(car.energy),
-    energyMax: rc.energyMax,
-    energyCost: rc.energyCost,
-    boostPace: rc.boostPace,
-    boostReady: car.energy >= rc.energyCost,
+    drs: drsState(world, race, race.lap + 1, race.weather.wetness),
+    drsGain: round3(fx.drs),
     followMode: car.followMode,
-    boostMode: car.boostMode,
     last: car.lapFx,
   };
 }
@@ -293,6 +295,12 @@ export function stepLap(world, race) {
   // 랩 시작 때 앞차·뒤차와의 간격 (첫 랩은 출발 대열이라 따지지 않는다)
   const gapAheadOf = new Map();
   const gapBehindOf = new Map();
+  // DRS: 쓸 수 있는지가 바뀌면 사건 기록에 남긴다
+  const drs = drsState(world, race, lapNo, wetness);
+  if (drs.on !== race.drs) {
+    if (drs.on || drs.reason === 'wet') race.events.push({ lap: lapNo, type: 'drs', on: drs.on, reason: drs.reason });
+    race.drs = drs.on;
+  }
   order.forEach((car, i) => {
     gapAheadOf.set(car.driverId, i > 0 ? car.totalTime - order[i - 1].totalTime : Infinity);
     gapBehindOf.set(car.driverId, i < order.length - 1 ? order[i + 1].totalTime - car.totalTime : Infinity);
@@ -324,20 +332,18 @@ export function stepLap(world, race) {
       }
     }
 
-    // 앞차와 가까우면: 더티에어(느려지고 타이어가 더 닳음)·슬립스트림·추월 모드
+    // 앞차와 가까우면: 더티에어(느려지고 타이어가 더 닳음)·슬립스트림·DRS
     const near = lapNo > 1 && !underSC && car.followMode === 'attack' && gapAheadOf.get(car.driverId) <= rc.window;
-    const lapFx = { dirty: 0, slip: 0, boost: false };
+    const lapFx = { dirty: 0, slip: 0, drs: false };
     if (near) {
       lapFx.dirty = fx.dirty;
       lapFx.slip = fx.slip;
       time += fx.dirty - fx.slip;
-      if (car.boostMode === 'auto' && car.energy >= rc.energyCost) {
-        car.energy -= rc.energyCost;
-        lapFx.boost = true;
-        time -= rc.boostPace;
+      if (drs.on) {
+        lapFx.drs = true;
+        time -= fx.drs;
       }
     }
-    car.energy = Math.min(rc.energyMax, car.energy + rc.energyRecharge);
     car.lapFx = lapFx;
 
     // 고장·사고·브레이킹 실수 판정 (차마다 언제나 세 번 뽑는다)
@@ -661,7 +667,7 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, 
       const defender = drivers.get(target.driverId);
       let p = o.base + fasterBy * o.perSecondFaster + (attacker.overtaking - defender.defending) * o.perSkillPoint;
       if (lapNo > 1) p += slipBonus;
-      if (car.lapFx && car.lapFx.boost) p += rc.boostPassBonus;
+      if (car.lapFx && car.lapFx.drs) p += rc.drsPassBonus;
       p += rc.lateBrakeBonus[car.paceMode] ?? 0;
       p *= 1 - circuit.overtakingDifficulty * o.difficultyFactor;
       if (lapNo === 1) p *= rc.firstLapPassFactor;
@@ -687,7 +693,7 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, 
 
 function logOvertake(race, car, target) {
   const e = { lap: race.lap + 1, type: 'overtake', driverId: car.driverId, otherId: target.driverId };
-  if (car.lapFx && car.lapFx.boost) e.boost = true;
+  if (car.lapFx && car.lapFx.drs) e.drs = true;
   race.events.push(e);
 }
 

@@ -1,5 +1,5 @@
 // 레이스 진행 화면: 한 랩씩 진행, 일시정지·배속·건너뛰기, 날씨·세이프티카 표시, 알림, 서킷 맵(없으면 2D 진행 막대), 순위표, 사건 기록, 내 드라이버 조작.
-// 내 드라이버 조작: 페이스, 앞차 따라가기(붙어서 공격/거리 두기), 추월 모드(배터리 자동/아끼기), 피트.
+// 내 드라이버 조작: 페이스, 앞차 따라가기(붙어서 공격/거리 두기, DRS 상태 표시), 피트.
 // 기상 레이더 칸: 앞으로 10랩 비·노면 예보 (멀수록 조금 틀릴 수 있음).
 // 세이프티카·비·노면 변화 때는 자동으로 멈추고 아래쪽 판단 칸에서 피트인 여부를 고르게 한다 (설정으로 끌 수 있음).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
@@ -14,7 +14,6 @@ import {
   cancelPit,
   setPaceMode,
   setFollowMode,
-  setBoostMode,
   racecraftStatus,
   setPlan,
   tyreRuleStatus,
@@ -37,7 +36,6 @@ const SPEEDS = { normal: 1400, fast: 250 };
 const LOG_LIMIT = 40;
 const PACE_ORDER = ['attack', 'normal', 'save'];
 const FOLLOW_ORDER = [['attack', '붙어서 공격'], ['back', '거리 두기']];
-const BOOST_ORDER = [['auto', '자동으로 쓰기'], ['save', '아껴 두기']];
 
 export function renderRace(ctx) {
   const { world, save } = ctx;
@@ -461,7 +459,12 @@ function eventItem(world, names, myIds, e) {
   let text = '';
   if (e.type === 'overtake') {
     kind = '추월';
-    text = `${names.get(e.driverId)} → ${names.get(e.otherId)} 앞으로${e.boost ? ' (추월 모드)' : ''}`;
+    text = `${names.get(e.driverId)} → ${names.get(e.otherId)} 앞으로${e.drs ? ' (DRS)' : ''}`;
+  } else if (e.type === 'drs') {
+    kind = 'DRS';
+    if (!e.on) text = '노면이 젖어서 DRS를 쓸 수 없어요';
+    else if (e.reason === null && e.lap === 3) text = 'DRS를 쓸 수 있어요 (앞차와 1초 안이면 자동으로 열려요)';
+    else text = 'DRS를 다시 쓸 수 있어요';
   } else if (e.type === 'start') {
     kind = '스타트';
     const diff = e.from - e.to;
@@ -589,25 +592,6 @@ function driverControl(ctx, live, driver, onCommand) {
   const followHint = el('p', 'hint');
   node.appendChild(followHint);
 
-  // 추월 모드 (배터리)
-  node.appendChild(el('p', 'field-label', '추월 모드 (배터리)'));
-  const boostSeg = box('seg');
-  const boostBtns = {};
-  for (const [id, label] of BOOST_ORDER) {
-    const b = el('button', 'seg-btn', label);
-    b.type = 'button';
-    b.addEventListener('click', () => { setBoostMode(race, driver.id, id); onCommand(); });
-    boostBtns[id] = b;
-    boostSeg.appendChild(b);
-  }
-  node.appendChild(boostSeg);
-  const energyBar = el('span', 'bar energy-bar');
-  const energyFill = el('span', 'bar-fill');
-  energyBar.appendChild(energyFill);
-  node.appendChild(energyBar);
-  const boostHint = el('p', 'hint');
-  node.appendChild(boostHint);
-
   // 이번 랩 피트인
   node.appendChild(el('p', 'field-label', '이번 랩 끝에 피트인'));
   const pitSeg = box('seg seg-wrap');
@@ -729,27 +713,18 @@ function driverControl(ctx, live, driver, onCommand) {
       followBtns[id].setAttribute('aria-pressed', rcs.followMode === id ? 'true' : 'false');
       followBtns[id].disabled = done;
     }
-    for (const [id] of BOOST_ORDER) {
-      boostBtns[id].className = `seg-btn${rcs.boostMode === id ? ' seg-on' : ''}`;
-      boostBtns[id].setAttribute('aria-pressed', rcs.boostMode === id ? 'true' : 'false');
-      boostBtns[id].disabled = done;
-    }
     const net = rcs.dirty - rcs.slip;
     const netText = net >= 0.05 ? `합쳐서 랩당 약 ${net.toFixed(1)}초 손해` : net <= -0.05 ? `합쳐서 랩당 약 ${(-net).toFixed(1)}초 이득` : '합쳐서 비슷해요';
     const gapText = rcs.gapAhead === null ? '' : `앞차와 ${rcs.gapAhead.toFixed(1)}초 · `;
+    const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
+    const drsText = rcs.drs.on ? `DRS: 앞차 ${rcs.window}초 안이면 열려 랩당 ${rcs.drsGain.toFixed(1)}초 빨라지고 추월이 쉬워져요` : `DRS: ${drsWhy[rcs.drs.reason] || '닫혀 있어요'}`;
+    const drsNow = rcs.last && rcs.last.drs ? 'DRS 열림 🟢 · ' : '';
     if (done) followHint.textContent = '';
-    else if (race.lap === 0) followHint.textContent = `2랩부터 앞차와 ${rcs.window}초 안이면 더티에어(손해)와 슬립스트림(이득)을 받아요. 이 서킷은 ${netText}. 첫 랩은 거리 두기도 없어요.`;
-    else if (rcs.gapAhead === null) followHint.textContent = '맨 앞이라 깨끗한 공기로 달려요.';
-    else if (rcs.followMode === 'back') followHint.textContent = `${gapText}앞차와 거리를 둬서 더티에어 손해·추가 마모가 없어요. 대신 추월하지 않아요.`;
-    else if (rcs.near) followHint.textContent = `${gapText}더티에어 랩당 ${rcs.dirty.toFixed(1)}초 손해·타이어 더 닳음, 슬립스트림 ${rcs.slip.toFixed(1)}초 이득 → ${netText}`;
-    else followHint.textContent = `${gapText}깨끗한 공기. ${rcs.window}초 안으로 붙으면 ${netText} (이 서킷 기준)`;
-
-    energyFill.style.width = `${Math.round((rcs.energy / rcs.energyMax) * 100)}%`;
-    energyFill.style.background = rcs.boostReady ? 'var(--accent)' : 'var(--text-dim)';
-    const used = rcs.last && rcs.last.boost ? '지난 랩에 썼어요. ' : '';
-    if (done) boostHint.textContent = '';
-    else if (rcs.boostMode === 'save') boostHint.textContent = `배터리 ${rcs.energy}% · 아껴 두는 중이에요. 중요한 순간에 "자동으로 쓰기"로 바꾸세요.`;
-    else boostHint.textContent = `배터리 ${rcs.energy}% · ${used}앞차 ${rcs.window}초 안이면 ${rcs.energyCost}%를 써서 랩당 ${rcs.boostPace}초 빨라지고 추월이 쉬워져요${rcs.boostReady ? '' : ' (지금은 부족해요)'}`;
+    else if (race.lap === 0) followHint.textContent = `2랩부터 앞차와 ${rcs.window}초 안이면 더티에어(손해)와 슬립스트림(이득)을 받아요. 이 서킷은 ${netText}. 첫 랩은 거리 두기도 없어요. DRS는 3랩부터 열려요.`;
+    else if (rcs.gapAhead === null) followHint.textContent = `맨 앞이라 깨끗한 공기로 달려요. ${drsText}`;
+    else if (rcs.followMode === 'back') followHint.textContent = `${gapText}앞차와 거리를 둬서 더티에어 손해·추가 마모가 없어요. 대신 추월하지 않고 DRS도 못 써요.`;
+    else if (rcs.near) followHint.textContent = `${drsNow}${gapText}더티에어 랩당 ${rcs.dirty.toFixed(1)}초 손해·타이어 더 닳음, 슬립스트림 ${rcs.slip.toFixed(1)}초 이득 → ${netText}. ${drsText}`;
+    else followHint.textContent = `${gapText}깨끗한 공기. ${rcs.window}초 안으로 붙으면 ${netText} (이 서킷 기준). ${drsText}`;
 
     const lastLap = race.lap + 1 >= race.totalLaps;
     for (const id of compounds) {
