@@ -4,7 +4,9 @@ import { el, box, button, confirmDialog, setChildren } from './dom.js';
 import { saveCodeExport } from './save-code.js';
 import { DRIVER_STAT_LABELS, teamById } from './format.js';
 import { teamTag } from './widgets.js';
-import { endSeasonReview, careerSummary } from '../sim/career.js';
+import { endSeasonReview, careerSummary, evaluateCareer } from '../sim/career.js';
+import { gradeBadge } from './hall.js';
+import { meterBar } from './driver-parts.js';
 import { goalPanel } from './driver-parts.js';
 import { offerGrid, offerDetail } from './driver-create.js';
 
@@ -166,6 +168,7 @@ export function renderDriverCareer(ctx) {
     el('p', 'header-sub', c.retired
       ? `${c.firstYear}~${c.lastYear} · ${c.retired.age}세에 은퇴 (${WHY_LABEL[c.retired.why]})`
       : `${c.firstYear}~ · 현역`))));
+  root.appendChild(scoreCard(ctx, pd));
 
   const big = (label, value) => box('drv-career-stat', el('span', 'drv-career-num', String(value)), el('span', 'meta-label', label));
   root.appendChild(box('panel', el('h2', 'panel-title', '통산 기록'), box('drv-career-grid',
@@ -200,6 +203,9 @@ export function renderDriverCareer(ctx) {
 
   const again = button('새 커리어 시작 →', () => ctx.newDriver(), 'primary');
   again.classList.add('drv-next');
+  const hall = button('명예의 전당 보기', () => ctx.go('hallOfFame'), 'ghost');
+  hall.classList.add('drv-next');
+  root.appendChild(hall);
   const extra = el('div');
   const code = button('세이브 코드 만들기', () => {
     setChildren(extra, saveCodeExport(save));
@@ -209,4 +215,30 @@ export function renderDriverCareer(ctx) {
   root.appendChild(el('p', 'hint', '새 커리어를 시작해서 첫 팀과 계약하면 이 기록은 지워져요. 남기고 싶으면 먼저 "세이브 코드 만들기"로 코드를 복사해 두세요.'));
   root.appendChild(extra);
   return root;
+}
+
+/** "인생 채점" 카드: 총점과 등급, 칭호, 항목별 막대 5개(배점 대비), 한 줄 총평, 하이라이트. 계산은 career.js evaluateCareer */
+function scoreCard(ctx, pd) {
+  const ev = evaluateCareer(ctx.baseWorld, pd);
+  const card = box(`panel career-score grade-card-${ev.grade}`);
+  card.appendChild(el('h2', 'panel-title', '인생 채점'));
+  card.appendChild(box('career-score-head',
+    box('career-score-total', el('span', 'career-score-num', String(ev.total)), el('span', 'career-score-of', '/ 100')),
+    box('career-score-grade', gradeBadge(ev.grade, 'grade-badge-big'), el('span', 'career-score-title', ev.title))));
+  const bars = box('career-score-bars');
+  for (const p of ev.parts) {
+    bars.appendChild(box('stat-row career-score-row',
+      el('span', 'stat-label', p.label),
+      meterBar(p.score / p.max, 'var(--accent)'),
+      el('span', 'stat-value', `${p.score} / ${p.max}`)));
+  }
+  card.append(bars, el('p', 'career-score-line', ev.summary));
+  if (ev.highlights.length) {
+    card.appendChild(el('h3', 'mini-title', '하이라이트'));
+    const ul = el('ul', 'career-highlights');
+    for (const text of ev.highlights) ul.appendChild(el('li', null, text));
+    card.appendChild(ul);
+  }
+  card.appendChild(el('p', 'hint', '성취 40(챔피언·우승·포디움) · 성장 25(능력치 증가·잠재력 달성) · 꾸준함 15(시즌 수·포인트·리타이어) · 도전 10(더 좋은 팀으로) · 평판 10(평판·팀 신뢰도). 등급 S 90 · A 75 · B 60 · C 40 이상'));
+  return card;
 }
