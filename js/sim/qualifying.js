@@ -70,6 +70,7 @@ export function runQualifyingSession(world, q, orders = {}) {
   const soft = world.tyres.compounds.soft;
   const rng = createRng(`quali:${q.seed}:${q.circuitId}:${q.sessionIndex}`);
   const teamOf = new Map(entries(world).map((e) => [e.driverId, e]));
+  const lapGame = q.lapGames ? q.lapGames[q.sessionIndex] : null;
 
   const rows = q.entrants.map((driverId) => {
     const entry = teamOf.get(driverId);
@@ -92,7 +93,9 @@ export function runQualifyingSession(world, q, orders = {}) {
       if (newTyre) q.newSets[driverId] -= 1;
       // 적게 달리면 노면이 가장 좋은 끝 무렵에 달린다
       const evolution = cfg.trackEvolutionPerRun * (cfg.maxRuns - order.runs + k);
-      const time = base + noise - evolution + loss + (newTyre ? 0 : cfg.usedTyrePenalty);
+      // 예선 마지막 랩 미니게임 결과(내 드라이버만, 있으면)
+      const game = lapGame && q.playerDriverIds.includes(driverId) ? lapGame.delta : 0;
+      const time = base + noise - evolution + loss + (newTyre ? 0 : cfg.usedTyrePenalty) + game;
       runs.push({ time: deleted ? null : round3(time), deleted, mistake, newTyre });
     }
     const times = runs.filter((r) => r.time !== null).map((r) => r.time);
@@ -117,11 +120,60 @@ export function runQualifyingSession(world, q, orders = {}) {
     row.out = session.advance > 0 && i >= session.advance;
   });
 
-  q.sessions.push({ name: session.name, advance: session.advance, rows });
+  q.sessions.push({ name: session.name, advance: session.advance, rows, ...(lapGame ? { lapGame: lapGame.delta } : {}) });
   q.entrants = rows.filter((r) => !r.out).map((r) => r.driverId);
   q.sessionIndex += 1;
   if (q.sessionIndex >= cfg.sessions.length) q.finished = true;
   return q;
+}
+
+/**
+ * 예선 마지막 랩 미니게임: 이 서킷 맵에서 가장 크게 꺾이는 코너(맵 점 번호) corners개, 달리는 순서대로.
+ * 출발선 바로 뒤 점은 빼고, 서로 붙은 점은 하나만 고른다. 난수를 쓰지 않는다 (서킷마다 늘 같다)
+ */
+export function lapGameCorners(world, circuitId) {
+  const g = world.balance.qualifying.lapGame;
+  const pts = findCircuit(world, circuitId).map || [];
+  const n = pts.length;
+  if (n < 6) return [];
+  const turn = (i) => {
+    const a = pts[(i - 1 + n) % n];
+    const b = pts[i];
+    const c = pts[(i + 1) % n];
+    const a1 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const a2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+    let d = Math.abs(a2 - a1);
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    return d;
+  };
+  const ranked = [];
+  for (let i = 2; i < n; i++) ranked.push({ i, t: turn(i) });
+  ranked.sort((x, y) => y.t - x.t || x.i - y.i);
+  const gap = Math.max(2, Math.floor(n / (g.corners * 2)));
+  const picked = [];
+  for (const r of ranked) {
+    if (picked.length >= g.corners) break;
+    if (picked.every((p) => Math.min(Math.abs(p - r.i), n - Math.abs(p - r.i)) >= gap)) picked.push(r.i);
+  }
+  return picked.sort((x, y) => x - y);
+}
+
+/** 예선 마지막 랩 미니게임: 누른 때 − 브레이킹 때(초, 안 눌렀으면 null) → 등급 */
+export function lapGameGrade(world, err) {
+  const g = world.balance.qualifying.lapGame;
+  if (err === null || err === undefined) return 'miss';
+  if (Math.abs(err) <= g.perfect) return 'perfect';
+  if (Math.abs(err) <= g.good) return 'good';
+  return err < 0 ? 'early' : 'late';
+}
+
+/** 예선 마지막 랩 미니게임 결과를 지금 단계에 넣는다 (내 드라이버 기록에 더함). 돌려주는 값: 더하는 초 */
+export function setLapGame(world, q, grades) {
+  const g = world.balance.qualifying.lapGame;
+  const delta = round3(grades.reduce((sum, x) => sum + (g.grades[x] ?? g.grades.miss), 0));
+  if (!q.lapGames) q.lapGames = {};
+  q.lapGames[q.sessionIndex] = { delta, grades: grades.map((x) => x[0]).join('') };
+  return delta;
 }
 
 /** 남은 단계를 모두 계산한다 (지시는 단계마다 같은 orders, 없으면 추천) */
