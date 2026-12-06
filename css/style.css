@@ -1522,3 +1522,50 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
 }
 .minigame-info { flex: 1 1 260px; }
 .minigame-name { font-weight: 700; margin: 0 0 4px; }
+
+/* ---------- 예선 마지막 랩 미니게임 ---------- */
+.qgame-dialog { max-width: 600px; border-top: 4px solid var(--team); }
+.qgame-pad {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #0b0c0e;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.qgame-pad:disabled { cursor: default; opacity: 1; border-style: solid; }
+.qgame-svg { display: block; width: 100%; height: 300px; }
+@media (max-height: 760px) { .qgame-svg { height: 220px; } }
+.qgame-ring { opacity: 0.35; }
+.qgame-ring-now { opacity: 1; }
+.qgame-ring-done { opacity: 0.12; }
+.qgame-corners {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.qgame-corner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+}
+.qgame-corner-name { font-size: 0.85rem; color: var(--text-dim); }
+.qgame-corner-state { font-weight: 700; }
+.qgame-corner-now { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) inset; }
+.qgame-grade-perfect .qgame-corner-state { color: var(--ok); }
+.qgame-grade-good .qgame-corner-state { color: #9be7b8; }
+.qgame-grade-early .qgame-corner-state, .qgame-grade-late .qgame-corner-state { color: var(--warn); }
+.qgame-grade-miss .qgame-corner-state { color: var(--danger); }
+.qgame-status { min-height: 3em; line-height: 1.5; font-weight: 700; }

@@ -113,6 +113,16 @@
       "perPoint": 0.005
     },
     "qualifying": {
+      "lapGame": {
+        "_설명": "예선 마지막 랩 미니게임 (예선 단계를 시작할 때 한 번, 그 단계 내 드라이버 모두의 기록에 더함). 서킷 맵 위를 점이 lapSeconds초에 한 바퀴 돌고, 가장 크게 꺾이는 코너 corners곳 앞(brakeLead = 한 바퀴 비율만큼 앞)의 브레이킹 표시에 닿을 때 누른다. 누른 때 − 브레이킹 때(초): perfect초 안이면 perfect, good초 안이면 good, 그보다 이르면 early, 늦으면 late, 브레이킹 뒤 missAfter초까지 안 누르면 miss. 기록에 등급별 초(grades)를 더한다 (음수면 빨라짐)",
+        "lapSeconds": 9,
+        "corners": 4,
+        "brakeLead": 0.035,
+        "perfect": 0.07,
+        "good": 0.16,
+        "missAfter": 0.45,
+        "grades": { "perfect": -0.05, "good": -0.02, "early": 0.04, "late": 0.08, "miss": 0.1 }
+      },
       "_설명": "탈락식 예선. advance: 다음 단계로 올라가는 인원(마지막 단계는 0). newSoftSets: 예선 전체에서 쓸 수 있는 새 소프트 타이어 세트 수. 새 세트가 없으면 쓴 타이어로 달려 usedTyrePenalty초 느리다. trackEvolutionPerRun: 단계 안에서 뒤에 달릴수록 노면이 좋아져 빨라지는 초. pushModes의 mistake: 한 번 달릴 때 실수할 확률(일관성 낮을수록 커짐). 실수하면 mistakeDeleteShare 비율로 기록이 지워지고(트랙 이탈), 나머지는 mistakeLossMin~Max초 느려진다.",
       "sessions": [
         { "name": "Q1", "advance": 16 },

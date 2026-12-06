@@ -90,6 +90,16 @@ export function validateWorld(world) {
   for (const key of ['driverSecondsPerPoint', 'setupSd', 'formSd', 'lapNoiseBase', 'lapNoisePerPoint', 'fuelStartPenalty', 'pitServiceMin', 'pitServiceMax']) {
     if (!isNum(world.balance?.[key]) || world.balance[key] < 0) err(`balance.${key}: 0 이상의 숫자가 필요해요`);
   }
+  const lg = world.balance?.qualifying?.lapGame;
+  if (!lg) err('balance.qualifying.lapGame: 예선 마지막 랩 미니게임 수치가 필요해요');
+  else {
+    if (!Number.isInteger(lg.corners) || lg.corners < 1) err('balance.qualifying.lapGame.corners: 1 이상 정수가 필요해요');
+    for (const k of ['lapSeconds', 'brakeLead', 'perfect', 'good', 'missAfter']) if (!isNum(lg[k]) || lg[k] <= 0) err(`balance.qualifying.lapGame.${k}: 0보다 큰 숫자가 필요해요`);
+    for (const k of ['perfect', 'good', 'early', 'late', 'miss']) if (!isNum(lg.grades?.[k])) err(`balance.qualifying.lapGame.grades.${k}: 숫자가 필요해요`);
+  }
+  for (const c of world.circuits || []) {
+    if (!Array.isArray(c.map) || c.map.length < 6) err(`circuits.${c.id}.map: 점이 6개 이상 필요해요`);
+  }
   const pg = world.balance?.pitGame;
   if (!pg) err('balance.pitGame: 피트스톱 미니게임 수치가 필요해요');
   else {

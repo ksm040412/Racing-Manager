@@ -10,7 +10,9 @@ import {
   mistakeChance,
   runQualifyingSession,
   qualifyingGrid,
+  setLapGame,
 } from '../sim/qualifying.js';
+import { qualiLapGame } from './quali-game.js';
 
 /** 예선 패널. redraw: 예선이 바뀌었을 때 화면 전체를 다시 그리는 함수 */
 export function qualiPanel(ctx, circuit, team, redraw) {
@@ -43,7 +45,8 @@ export function qualiPanel(ctx, circuit, team, redraw) {
     const summary = el('summary', 'quali-summary-line');
     const mine = s.rows.filter((r) => mineIds.has(r.driverId))
       .map((r) => `${driverById(world, r.driverId).name} ${r.position}위${r.out ? '(탈락)' : ''}`);
-    summary.textContent = `${s.name} 결과 · ${mine.length ? mine.join(' · ') : '내 드라이버 없음'}`;
+    const game = s.lapGame === undefined ? '' : ` · 미니게임 ${s.lapGame <= 0 ? '−' : '+'}${Math.abs(s.lapGame).toFixed(2)}초`;
+    summary.textContent = `${s.name} 결과 · ${mine.length ? mine.join(' · ') : '내 드라이버 없음'}${game}`;
     details.appendChild(summary);
     details.appendChild(sessionTable(world, s, mineIds));
     panel.appendChild(details);
@@ -58,13 +61,23 @@ export function qualiPanel(ctx, circuit, team, redraw) {
     }
     panel.appendChild(el('p', 'field-label', `${sess.name} 지시`));
     panel.appendChild(orderGrid);
-    const go = button(`${sess.name} 시작`, () => {
+    const run = () => {
       const orders = {};
       for (const d of team.drivers) if (sess.entrants.includes(d.id)) orders[d.id] = wk.qualiOrders[d.id];
       runQualifyingSession(world, q, orders);
       wk.qualiOrders = {};
       if (q.finished) wk.grid = qualifyingGrid(q);
       redraw();
+    };
+    const go = button(`${sess.name} 시작`, () => {
+      // 예선 마지막 랩 미니게임 (설정에서 켜져 있고, 이번 단계에 내 드라이버가 있으면)
+      const mine = team.drivers.filter((d) => sess.entrants.includes(d.id));
+      const on = !ctx.settings || ctx.settings.qualiGame !== false;
+      if (!on || !mine.length) return run();
+      qualiLapGame(world, circuit, { session: sess.name, names: mine.map((d) => d.name), color: team.color }, (grades) => {
+        if (grades) setLapGame(world, q, grades);
+        run();
+      });
     }, 'primary');
     go.classList.add('btn-big');
     panel.appendChild(go);

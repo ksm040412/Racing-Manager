@@ -8,14 +8,14 @@ import { getTrackMap } from '../sim/race.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
-function svgEl(tag, attrs) {
+export function svgEl(tag, attrs) {
   const node = document.createElementNS(NS, tag);
   for (const k of Object.keys(attrs)) node.setAttribute(k, attrs[k]);
   return node;
 }
 
 /** 점 목록을 부드러운 닫힌 곡선으로 (Catmull-Rom → 베지어) */
-function smoothPath(pts) {
+export function smoothPath(pts) {
   const n = pts.length;
   let d = `M${pts[0][0]},${pts[0][1]}`;
   for (let i = 0; i < n; i++) {
