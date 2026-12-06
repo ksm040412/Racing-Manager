@@ -125,6 +125,62 @@ export function tyreKind(world, id) {
   return isDryTyre(world, id) ? 'dry' : id;
 }
 
+/**
+ * 기상 레이더 예보 (레이스 중). 비 계획(rainByLap)은 레이스 시작 때 정해져 있지만, 예보는 실제처럼 조금 틀린다:
+ * 비가 시작·그치거나 세기가 바뀌는 시점마다 오차(±radarError랩)를 시드로 정해 두고, 그 시점이 가까워질수록 오차가 줄어든다
+ * (radarExactLaps랩 앞부터는 정확). radarRange랩 앞까지만 보인다. 같은 레이스·같은 랩이면 언제나 같은 예보.
+ * wx: race.weather, atLap: 지금까지 끝난 랩, seed: 레이스 시드
+ * 돌려주는 값: {
+ *   laps: [{ lap, rain, wetness, kind, within: 이 랩 예보가 틀릴 수 있는 랩 수 }] (atLap+1부터),
+ *   rainChanges: [{ lap, from, to, within }] 비 변화 예보,
+ *   trackChanges: [{ lap, kind, within }] 맞는 타이어 종류가 바뀌는 랩 예보 }
+ */
+export function radarForecast(world, wx, atLap, seed) {
+  const w = world.balance.weather;
+  const total = wx.rainByLap.length;
+  // 비 변화 시점 (레이스 전체, 오차 난수는 시점 순서대로 늘 같은 개수)
+  const edges = [];
+  let prev = wx.wetStart ? wx.rainByLap[0] : RAIN_NONE;
+  for (let lap = 1; lap <= total; lap++) {
+    const r = wx.rainByLap[lap - 1] || RAIN_NONE;
+    if (r !== prev) edges.push({ lap, from: prev, to: r });
+    prev = r;
+  }
+  const rng = createRng(`radar:${seed}`);
+  for (const e of edges) e.err = rng.int(-w.radarError, w.radarError);
+
+  const spread = (d) => Math.max(0, Math.min(1, (d - w.radarExactLaps) / Math.max(1, w.radarFullErrorLaps - w.radarExactLaps)));
+  const last = Math.min(total, atLap + w.radarRange);
+  const seen = edges
+    .filter((e) => e.lap > atLap)
+    .map((e) => {
+      const s = spread(e.lap - atLap);
+      return { lap: Math.max(atLap + 1, e.lap + Math.round(e.err * s)), from: e.from, to: e.to, within: Math.round(w.radarError * s) };
+    })
+    .filter((e) => e.lap <= last);
+
+  const laps = [];
+  let wetness = wx.wetness;
+  let kind = conditionTyre(world, wetness);
+  const trackChanges = [];
+  for (let lap = atLap + 1; lap <= last; lap++) {
+    let rain = wx.rain;
+    let within = 0;
+    for (const e of seen) {
+      if (e.lap <= lap) {
+        rain = e.to;
+        within = e.within;
+      }
+    }
+    wetness = Math.round(nextWetness(world, wetness, rain) * 10) / 10;
+    const k = conditionTyre(world, wetness);
+    if (k !== kind) trackChanges.push({ lap, kind: k, within });
+    kind = k;
+    laps.push({ lap, rain, wetness, kind: k, within });
+  }
+  return { laps, rainChanges: seen, trackChanges };
+}
+
 /** 레이스 중 지금 날씨 (화면용): { rain, wetness, kind } */
 export function weatherNow(world, race) {
   const wx = race.weather;
