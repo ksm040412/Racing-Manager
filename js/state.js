@@ -375,7 +375,7 @@ export function applyRaceResult(world, save, result) {
 const SETTINGS_KEY = 'racingManager.settings';
 
 /** 미니게임 설정 이름 (모두 기본은 켜짐): 스타트 신호, 피트스톱, 예선 마지막 랩, 차량 세팅 */
-export const MINI_GAMES = ['startGame', 'pitGame', 'qualiGame'];
+export const MINI_GAMES = ['startGame', 'pitGame', 'qualiGame', 'setupGame'];
 
 /** 설정 읽기. 없거나 망가졌으면 기본값 */
 export function loadSettings() {
