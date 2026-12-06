@@ -260,6 +260,15 @@ export function validateWorld(world) {
     if (!isNum(con?.[k])) err(`driverMode.contracts.${k}: 숫자가 필요해요`);
   }
   if (!Array.isArray(con?.form) || !con.form.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum))) err('driverMode.contracts.form: [[순위, 가산], ...]이 필요해요');
+  const leg = dm?.legacy;
+  if (!leg || !['perScore', 'champion', 'win', 'podium'].every((k) => isNum(leg.coins?.[k]) && leg.coins[k] >= 0)) err('driverMode.legacy.coins: perScore, champion, win, podium(0 이상)이 필요해요');
+  for (const k of ['points', 'maxStat', 'potential', 'reputation']) {
+    const u = leg?.upgrades?.[k];
+    if (!u || !(u.step > 0) || !Number.isInteger(u.perm?.max) || u.perm.max < 0 || !(u.perm.cost > 0) || !isNum(u.perm.costStep) || u.perm.costStep < 0 ||
+      !Number.isInteger(u.once?.max) || u.once.max < 0 || !(u.once.cost > 0)) {
+      err(`driverMode.legacy.upgrades.${k}: step, perm { max, cost, costStep }, once { max, cost }가 필요해요`);
+    }
+  }
   const ret = dm?.retire;
   if (!ret || !['age', 'forceAge', 'statDrop'].every((k) => isNum(ret[k])) || ret.age > ret.forceAge) err('driverMode.retire: age, forceAge, statDrop이 필요해요 (age ≤ forceAge)');
   for (const k of ['xpBase', 'xpPerPlace', 'xpPerTrainingPoint', 'trainingPerWeekend', 'costBase', 'costFrom', 'costPerPoint']) {

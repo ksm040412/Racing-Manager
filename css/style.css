@@ -1710,3 +1710,30 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .hall-score-num { font-size: 1.5rem; font-weight: 900; font-variant-numeric: tabular-nums; }
 .dialog-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; cursor: pointer; }
 .dialog-check input { width: 24px; height: 24px; margin: 0; accent-color: var(--danger); }
+
+/* ---------- 코인 강화 (5단계-7) ---------- */
+.coin-badge { display: inline-flex; align-items: baseline; gap: 4px; font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+.coin-icon { display: inline-block; width: 0.9em; height: 0.9em; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25); align-self: center; margin-right: 2px; }
+.coin-badge-big .coin-icon { width: 1.4rem; height: 1.4rem; }
+.coin-num { font-size: 1.25rem; font-weight: 800; }
+.coin-unit { font-size: 0.85rem; color: var(--text-dim); }
+.coin-badge-big .coin-num { font-size: 2.4rem; line-height: 1; }
+.legacy-wallet { text-align: center; }
+.legacy-wallet .coin-badge { justify-content: center; margin: 4px 0 8px; }
+.legacy-boost-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.legacy-boost-head .panel-title { margin: 0; }
+.legacy-row, .legacy-boost-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.legacy-info { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.legacy-name-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.legacy-dots { font-family: var(--mono); color: var(--accent); letter-spacing: 2px; }
+.legacy-row .btn { flex: none; min-width: 150px; }
+.legacy-boost-controls { display: flex; align-items: center; gap: 6px; flex: none; }
+.legacy-boost-controls .btn { min-width: var(--tap-min); padding: 0 10px; }
+.legacy-boost-value { min-width: 84px; text-align: center; font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+.legacy-boost > .btn, .legacy-entry .btn, .legacy-earned > .btn { margin-top: 10px; }
+@media (max-width: 520px) {
+  .legacy-row { flex-direction: column; align-items: stretch; }
+  .legacy-row .btn { width: 100%; }
+  .legacy-boost-row { flex-direction: column; align-items: stretch; }
+  .legacy-boost-controls { justify-content: flex-end; }
+}

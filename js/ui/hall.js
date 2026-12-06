@@ -2,7 +2,9 @@
 // 목록은 세이브와 따로 브라우저에 저장된다 (state.js loadHall). 이 파일은 그리기만.
 import { el, box, button } from './dom.js';
 import { teamById } from './format.js';
-import { loadHall } from '../state.js';
+import { loadHall, loadLegacy } from '../state.js';
+import { legacyBalance } from '../sim/legacy.js';
+import { coinBadge } from './legacy.js';
 
 /** 등급 배지 */
 export function gradeBadge(grade, cls = '') {
@@ -17,6 +19,12 @@ export function renderHallOfFame(ctx) {
     ? box('screen-header', el('h1', 'screen-title', '명예의 전당'))
     : box('screen-header', button('← 뒤로', () => ctx.go(ctx.save && ctx.save.mode === 'driver' && ctx.save.playerDriver.retired ? 'driverCareer' : 'title'), 'ghost'), el('h1', 'screen-title', '명예의 전당'));
   root.append(header, el('p', 'hint', '은퇴한 드라이버의 커리어 점수예요. 새 커리어를 시작하거나 게임을 초기화해도 남아 있고, 세이브 코드에도 함께 들어가요.'));
+  // 코인 강화 (5단계-7): 은퇴한 드라이버가 남긴 코인
+  const coins = legacyBalance(ctx.baseWorld, loadLegacy(ctx.baseWorld)).balance;
+  root.appendChild(box('panel legacy-entry',
+    box('legacy-boost-head', el('h2', 'panel-title', '코인'), coinBadge(coins)),
+    el('p', 'hint', '은퇴한 드라이버가 남긴 코인으로 다음 드라이버를 강화해요.'),
+    button('코인 강화 →', () => ctx.openAcademy(ctx.current), 'primary')));
 
   if (!list.length) {
     root.appendChild(box('panel', el('p', null, '아직 은퇴한 드라이버가 없어요.'), el('p', 'hint', '드라이버 모드에서 선수를 키워 은퇴하면 여기에 이름이 올라가요.')));

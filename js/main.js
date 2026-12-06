@@ -1,6 +1,8 @@
 // 게임 시작과 화면 전환을 담당한다.
 import { loadWorld, validateWorld } from './data.js';
-import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings, hallEntry, mergeHall, clearHall } from './state.js';
+import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGame, canStore, finishRound, loadSettings, saveSettings, hallEntry, mergeHall, clearHall, loadHall, loadLegacy, storeLegacy, mergeStoredLegacy, collectCoins } from './state.js';
+import { payBoost, legacyWorld, buyPerm } from './sim/legacy.js';
+import { renderAcademy } from './ui/legacy.js';
 import { renderHallOfFame } from './ui/hall.js';
 import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
@@ -58,6 +60,8 @@ const SCREENS = {
   // 명예의 전당 (5단계-6): 타이틀에서는 전체 화면, 드라이버 모드에서는 탭
   hallOfFame: { layout: 'full', render: renderHallOfFame },
   driverHall: { layout: 'tabs', tab: 'driverHall', render: renderHallOfFame, needsDriver: true },
+  // 코인 강화 (5단계-7): 돌아갈 화면은 ctx.academyBack
+  academy: { layout: 'full', render: renderAcademy },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
@@ -82,6 +86,7 @@ const ctx = {
   settings: loadSettings(), // 테스트 모드 등 (세이브와 따로 저장)
   standingsTab: 'drivers',
   driverDraft: null, // 드라이버 모드: 만드는 중인 드라이버와 받은 제안 (메모리에만)
+  academyBack: 'title', // 코인 강화 화면에서 "뒤로"를 누르면 갈 화면
   driverChoice: null, // 드라이버 모드 시즌 끝: 받은 계약 제안 { offers, picked, year } (메모리에만)
   race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
 
@@ -270,8 +275,9 @@ const ctx = {
     }
     ctx.driverChoice = null;
     ctx.commit(ctx.save);
-    recordHall();
+    const coins = recordHall();
     ctx.go('driverCareer');
+    if (coins) toast(`은퇴! 코인 ${coins}개를 받았어요`);
   },
 
   /** 결과 화면 "계속": 결과를 시즌에 반영하고 자동 저장한 뒤 홈(시즌이 끝났으면 시즌 종료 화면)으로 */
@@ -422,7 +428,21 @@ const ctx = {
   /** 드라이버 모드 새 게임 시작 (만들기 화면 초안 + 고른 제안) */
   startDriverGame(offer) {
     const draft = ctx.driverDraft;
-    const driver = createDriver(ctx.baseWorld, draft, draft.seed);
+    // 코인 강화: 영구 강화 + 이번만 강화를 넣은 규칙으로 만들고, 이번만 강화 코인을 낸다
+    const legacy = loadLegacy(ctx.baseWorld);
+    let paid;
+    try {
+      paid = payBoost(ctx.baseWorld, legacy, draft.seed, draft.boost);
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    const cw = legacyWorld(ctx.baseWorld, legacy.p, draft.boost);
+    const driver = createDriver(cw, { ...draft, bonus: { p: legacy.p, b: draft.boost } }, draft.seed);
+    if (paid !== legacy && !storeLegacy(paid)) {
+      toast('코인 기록을 저장하지 못했어요');
+      return;
+    }
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
@@ -441,19 +461,45 @@ const ctx = {
 
   loadFromCode(save) {
     // 세이브 코드 속 명예의 전당은 따로 저장한다 (지금 기기의 목록과 합친다)
+    // 코인 기록도 지금 기기의 기록과 합친다 (같은 커리어의 코인은 한 번만)
     if (Array.isArray(save.hallOfFame)) mergeHall(save.hallOfFame);
+    if (save.legacy) mergeStoredLegacy(ctx.baseWorld, save.legacy);
     delete save.hallOfFame;
+    delete save.legacy;
     ctx.weekend = null;
     ctx.lastRace = null;
     ctx.race = null;
     ctx.commit(save);
     recordHall();
+    collectCoins(ctx.baseWorld, loadHall());
     ctx.loadError = null;
     ctx.continueGame();
     toast('세이브를 불러왔어요');
   },
 
-  /** 게임 초기화. withHall이면 명예의 전당도 지운다 */
+  /** 코인 강화 화면 열기. back: 돌아갈 화면 */
+  openAcademy(back) {
+    ctx.academyBack = back || 'title';
+    ctx.go('academy');
+  },
+
+  /** 영구 강화 한 단계 사기. 샀으면 true */
+  buyUpgrade(key) {
+    let next;
+    try {
+      next = buyPerm(ctx.baseWorld, loadLegacy(ctx.baseWorld), key);
+    } catch (err) {
+      toast(err.message);
+      return false;
+    }
+    if (!storeLegacy(next)) {
+      toast('코인 기록을 저장하지 못했어요');
+      return false;
+    }
+    return true;
+  },
+
+  /** 게임 초기화. withHall이면 명예의 전당(과 코인 기록)도 지운다 */
   resetGame(withHall = false) {
     clearSavedGame();
     if (withHall) clearHall();
@@ -466,10 +512,12 @@ const ctx = {
   },
 };
 
-/** 은퇴한 드라이버 모드 세이브면 명예의 전당에 남긴다 (이미 있으면 그대로) */
+/** 은퇴한 드라이버 모드 세이브면 명예의 전당에 남기고 코인을 받는다 (이미 받았으면 그대로). 돌려주는 값: 새로 받은 코인 */
 function recordHall() {
   const entry = ctx.save ? hallEntry(ctx.baseWorld, ctx.save) : null;
-  if (entry) mergeHall([entry]);
+  if (!entry) return 0;
+  mergeHall([entry]);
+  return collectCoins(ctx.baseWorld, [entry]);
 }
 
 /** 지금 세이브와 그에 맞춘 세계를 정한다 */
@@ -514,6 +562,7 @@ async function start() {
   const loaded = loadSavedGame(world);
   useSave(loaded.save);
   recordHall();
+  collectCoins(world, loadHall()); // 코인 강화 전에 은퇴한 드라이버도 코인을 받는다
   ctx.loadError = loaded.error || null;
   root.className = 'app';
   ctx.go('title');

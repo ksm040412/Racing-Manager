@@ -6,6 +6,9 @@ import { DRIVER_STAT_LABELS, teamById } from './format.js';
 import { teamTag } from './widgets.js';
 import { endSeasonReview, careerSummary, evaluateCareer } from '../sim/career.js';
 import { gradeBadge } from './hall.js';
+import { coinBadge, bonusText } from './legacy.js';
+import { careerCoins, legacyBalance } from '../sim/legacy.js';
+import { loadLegacy } from '../state.js';
 import { meterBar } from './driver-parts.js';
 import { goalPanel } from './driver-parts.js';
 import { offerGrid, offerDetail } from './driver-create.js';
@@ -169,6 +172,7 @@ export function renderDriverCareer(ctx) {
       ? `${c.firstYear}~${c.lastYear} · ${c.retired.age}세에 은퇴 (${WHY_LABEL[c.retired.why]})`
       : `${c.firstYear}~ · 현역`))));
   root.appendChild(scoreCard(ctx, pd));
+  if (c.retired) root.appendChild(coinCard(ctx, pd));
 
   const big = (label, value) => box('drv-career-stat', el('span', 'drv-career-num', String(value)), el('span', 'meta-label', label));
   root.appendChild(box('panel', el('h2', 'panel-title', '통산 기록'), box('drv-career-grid',
@@ -208,13 +212,35 @@ export function renderDriverCareer(ctx) {
   root.appendChild(hall);
   const extra = el('div');
   const code = button('세이브 코드 만들기', () => {
-    setChildren(extra, saveCodeExport(save));
+    setChildren(extra, saveCodeExport(save, ctx.baseWorld));
     extra.scrollIntoView({ block: 'start' });
   }, 'ghost');
   root.appendChild(box('drv-detail-actions', button('타이틀', () => ctx.go('title'), 'ghost'), code, again));
   root.appendChild(el('p', 'hint', '새 커리어를 시작해서 첫 팀과 계약하면 이 기록은 지워져요. 남기고 싶으면 먼저 "세이브 코드 만들기"로 코드를 복사해 두세요.'));
   root.appendChild(extra);
   return root;
+}
+
+/** 코인 카드 (5단계-7): 이 커리어가 남긴 코인, 남은 코인, 코인 강화로 가기 */
+function coinCard(ctx, pd) {
+  const world = ctx.baseWorld;
+  const ev = evaluateCareer(world, pd);
+  const got = careerCoins(world, { s: ev.total, ch: ev.facts.championships, w: ev.facts.wins, p: ev.facts.podiums });
+  const balance = legacyBalance(world, loadLegacy(world)).balance;
+  const k = world.driverMode.legacy.coins;
+  const parts = [`총점 ${ev.total}`];
+  if (ev.facts.championships) parts.push(`챔피언 ${ev.facts.championships}번 ×${k.champion}`);
+  if (ev.facts.wins) parts.push(`우승 ${ev.facts.wins}번 ×${k.win}`);
+  if (ev.facts.podiums) parts.push(`포디움 ${ev.facts.podiums}번 ×${k.podium}`);
+  const card = box('panel legacy-earned',
+    box('legacy-boost-head', el('h2', 'panel-title', '받은 코인'), coinBadge(got, 'coin-badge-big')),
+    el('p', 'hint', `${parts.join(' + ')} (소수점 버림). 은퇴할 때 한 번만 받아요`),
+    el('p', null, `남은 코인 ${balance}`),
+  );
+  const bt = bonusText(world, pd.bonus);
+  if (bt) card.appendChild(el('p', 'hint', `이 드라이버가 받은 코인 강화: ${bt}`));
+  card.appendChild(button('코인 강화 →', () => ctx.openAcademy('driverCareer'), 'primary'));
+  return card;
 }
 
 /** "인생 채점" 카드: 총점과 등급, 칭호, 항목별 막대 5개(배점 대비), 한 줄 총평, 하이라이트. 계산은 career.js evaluateCareer */
