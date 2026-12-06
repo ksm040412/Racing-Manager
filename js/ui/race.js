@@ -1,4 +1,4 @@
-// 레이스 진행 화면: 한 랩씩 진행, 일시정지·배속·건너뛰기, 날씨·세이프티카 표시, 알림, 2D 진행 막대, 순위표, 사건 기록, 내 드라이버 조작.
+// 레이스 진행 화면: 한 랩씩 진행, 일시정지·배속·건너뛰기, 날씨·세이프티카 표시, 알림, 서킷 맵(없으면 2D 진행 막대), 순위표, 사건 기록, 내 드라이버 조작.
 // 기상 레이더 칸: 앞으로 10랩 비·노면 예보 (멀수록 조금 틀릴 수 있음).
 // 세이프티카·비·노면 변화 때는 자동으로 멈추고 아래쪽 판단 칸에서 피트인 여부를 고르게 한다 (설정으로 끌 수 있음).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
@@ -26,6 +26,7 @@ import {
 } from '../sim/race.js';
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
+import { trackMap } from './track-map.js';
 
 // 한 랩을 보여주는 시간 (밀리초)
 const SPEEDS = { normal: 900, fast: 250 };
@@ -115,7 +116,8 @@ export function renderRace(ctx) {
   thead.appendChild(hr);
   table.appendChild(thead);
   table.appendChild(tableBody);
-  const track = trackBar(world, myIds);
+  // 서킷 맵 (맵 데이터가 없는 서킷이면 예전 막대)
+  const track = circuit.map ? trackMap(world, circuit, myIds, race) : trackBar(world, myIds);
   const standingsPanel = box('panel race-standings', el('h2', 'panel-title', '순위'), track.node, box('table-wrap', table));
 
   const cards = team.drivers.map((driver) => driverControl(ctx, live, driver, onCommand));
@@ -279,7 +281,7 @@ export function renderRace(ctx) {
     refreshDecision();
     refreshControls();
     refreshAlerts();
-    track.refresh(race);
+    track.refresh(race, SPEEDS[live.speed] * 0.85);
     radar.refresh(race);
     refreshTable();
     refreshLog();

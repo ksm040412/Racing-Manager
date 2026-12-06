@@ -285,6 +285,11 @@ export function validateWorld(world) {
     checkRange(`${label} 파워 가중치`, c.powerWeight, 0, 1);
     checkRange(`${label} 공력 가중치`, c.aeroWeight, 0, 1);
     checkRange(`${label} 비 올 확률`, c.rainChance, 0, 1);
+    // 서킷 맵: 직접 그린 단순한 윤곽 [x, y] 점 목록 (0~100, 첫 점이 출발선, 점 순서가 달리는 방향)
+    if (!Array.isArray(c.map) || c.map.length < 8 || c.map.length > 60
+      || !c.map.every((q) => Array.isArray(q) && q.length === 2 && q.every((v) => isNum(v) && v >= 0 && v <= 100))) {
+      err(`${label}: 서킷 맵은 [x, y] 점(0~100) 8~60개여야 해요`);
+    }
     if (isNum(c.powerWeight) && isNum(c.aeroWeight) && c.powerWeight + c.aeroWeight > 1) {
       err(`${label}: 파워+공력 가중치 합이 1을 넘어요`);
     }
