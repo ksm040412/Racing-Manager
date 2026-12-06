@@ -4,6 +4,12 @@ import { saveCodeExport, saveCodeImport } from './save-code.js';
 import { isStandalone, getAppVersion } from '../pwa.js';
 import { nameEditor } from './name-editor.js';
 
+/** 미니게임 [설정 이름, 화면 이름, 설명] (state.js MINI_GAMES와 같은 순서) */
+const MINI_GAME_INFO = [
+  ['startGame', '스타트 신호 미니게임', '레이스 출발 때 빨간 신호 5개가 꺼지는 순간 눌러요. 빠르면 첫 랩 최대 0.3초 이득, 늦으면 손해, 너무 일찍 누르면 부정 출발(5초 손해).'],
+  ['pitGame', '피트스톱 미니게임', '내 차가 피트인할 때, 움직이는 표시가 초록 칸에 올 때 타이어 4개를 하나씩 눌러요. 정비 시간이 최대 0.6초 줄거나 1.6초 늘어요.'],
+];
+
 export function renderSettings(ctx) {
   const root = el('div', 'screen');
   root.appendChild(el('h1', 'screen-title', '설정'));
@@ -41,27 +47,30 @@ export function renderSettings(ctx) {
   );
   root.appendChild(reset);
 
-  // 스타트 신호 미니게임 스위치
-  const lightsSw = el('button', 'switch');
-  lightsSw.type = 'button';
-  lightsSw.setAttribute('role', 'switch');
-  lightsSw.setAttribute('aria-label', '스타트 신호 미니게임');
-  lightsSw.appendChild(el('span', 'switch-knob'));
-  const lightsText = el('span', 'switch-text');
-  const paintLights = () => {
-    const on = ctx.settings.startGame !== false;
-    lightsSw.setAttribute('aria-checked', on ? 'true' : 'false');
-    lightsSw.classList.toggle('switch-on', on);
-    lightsText.textContent = on ? '켜짐' : '꺼짐';
-  };
-  lightsSw.addEventListener('click', () => { ctx.setStartGame(ctx.settings.startGame === false); paintLights(); });
-  paintLights();
-  root.appendChild(box(
-    'panel',
-    el('h2', 'panel-title', '스타트 신호 미니게임'),
-    el('p', 'hint', '켜면 레이스 출발 때 빨간 신호 5개가 꺼지는 순간 화면을 눌러요. 빨리 누르면 첫 랩에서 조금(최대 0.3초) 이득, 늦으면 손해, 너무 일찍 누르면 부정 출발(5초 손해)이에요. 끄면 예전처럼 자동으로 출발해요.'),
-    box('row', lightsSw, lightsText),
-  ));
+  // 미니게임 스위치 (하나씩 켜고 끈다. 끄면 예전처럼 자동 계산)
+  const games = el('section', 'panel minigame-panel');
+  games.appendChild(el('h2', 'panel-title', '미니게임'));
+  games.appendChild(el('p', 'hint', '직접 해 보는 작은 게임이에요. 잘하면 조금 이득, 못하면 조금 손해예요. 할 때마다 "이번엔 건너뛰기"를 누를 수도 있어요. 끄면 예전처럼 자동으로 계산해요.'));
+  for (const [key, name, note] of MINI_GAME_INFO) {
+    const gsw = el('button', 'switch');
+    gsw.type = 'button';
+    gsw.setAttribute('role', 'switch');
+    gsw.setAttribute('aria-label', name);
+    gsw.appendChild(el('span', 'switch-knob'));
+    const text = el('span', 'switch-text');
+    const paintGame = () => {
+      const on = ctx.settings[key] !== false;
+      gsw.setAttribute('aria-checked', on ? 'true' : 'false');
+      gsw.classList.toggle('switch-on', on);
+      text.textContent = on ? '켜짐' : '꺼짐';
+    };
+    gsw.addEventListener('click', () => { ctx.setMiniGame(key, ctx.settings[key] === false); paintGame(); });
+    paintGame();
+    games.appendChild(box('minigame-row',
+      box('minigame-info', el('p', 'minigame-name', name), el('p', 'hint', note)),
+      box('row', gsw, text)));
+  }
+  root.appendChild(games);
 
   // 테스트 모드 스위치
   const sw = el('button', 'switch');

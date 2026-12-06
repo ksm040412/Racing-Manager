@@ -1431,3 +1431,94 @@ body.has-tabbar .update-banner { bottom: calc(var(--tabbar-h) + 16px + env(safe-
   .sponsor-result .mini-label { flex-basis: 100%; }
 }
 .mission-result .mission-reward { margin-left: auto; white-space: nowrap; }
+
+/* ---------- 피트스톱 미니게임 ---------- */
+.pit-dialog { max-width: 560px; border-top: 4px solid var(--team); }
+.pit-wheels {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.pit-wheel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+}
+.pit-wheel-name { font-size: 0.85rem; color: var(--text-dim); }
+.pit-wheel-state { font-weight: 700; }
+.pit-wheel-now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pit-grade-perfect .pit-wheel-state { color: var(--ok); }
+.pit-grade-good .pit-wheel-state { color: #9be7b8; }
+.pit-grade-ok .pit-wheel-state { color: var(--warn); }
+.pit-grade-miss .pit-wheel-state { color: var(--danger); }
+.pit-pad {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  margin: 4px 0;
+  padding: 28px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #0b0c0e;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pit-pad:disabled { cursor: default; opacity: 1; border-style: solid; }
+.pit-bar {
+  position: relative;
+  height: 34px;
+  background: #24282e;
+  border-radius: var(--radius);
+}
+.pit-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(47, 209, 122, 0.45);
+  border-left: 2px solid var(--ok);
+  border-right: 2px solid var(--ok);
+}
+.pit-zone-center {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+}
+.pit-marker {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 6px;
+  margin-left: -3px;
+  background: var(--accent);
+  border-radius: 3px;
+  box-shadow: 0 0 8px rgba(255, 212, 0, 0.8);
+}
+.pit-pad-label { display: block; margin-top: 14px; font-size: 0.9rem; }
+.pit-status { min-height: 3em; line-height: 1.5; font-weight: 700; }
+.minigame-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.minigame-info { flex: 1 1 260px; }
+.minigame-name { font-weight: 700; margin: 0 0 4px; }

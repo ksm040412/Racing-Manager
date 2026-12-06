@@ -27,11 +27,14 @@ import {
   callDecisionPit,
   tyreAdvice,
   weatherRadar,
+  playerPitsNext,
+  setPitGame,
 } from '../sim/race.js';
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
 import { trackMap } from './track-map.js';
 import { startLightsGame } from './start-lights.js';
+import { pitGame } from './pit-game.js';
 
 // 한 랩을 보여주는 시간 (밀리초)
 const SPEEDS = { normal: 1400, fast: 250 };
@@ -103,6 +106,7 @@ export function renderRace(ctx) {
   });
   const autoPauseOn = () => !ctx.settings || ctx.settings.autoPause !== false;
   const startGameOn = () => !ctx.settings || ctx.settings.startGame !== false;
+  const pitGameOn = () => !ctx.settings || ctx.settings.pitGame !== false;
   const speedBtns = {};
   const speedSeg = box('seg');
   [['normal', '보통'], ['fast', '빠르게']].forEach(([id, label]) => {
@@ -198,7 +202,7 @@ export function renderRace(ctx) {
     lapText.textContent = `랩 ${Math.min(race.lap, race.totalLaps)} / ${race.totalLaps}`;
     if (done) statusText.textContent = '체커기! 레이스 종료';
     else if (race.lap === 0) statusText.textContent = live.paused ? '출발 대기' : '출발!';
-    else statusText.textContent = live.paused ? '일시정지' : '';
+    else statusText.textContent = live.inPitGame ? '피트스톱' : live.paused ? '일시정지' : '';
     statusText.className = `race-status${done ? ' race-done' : ''}`;
     const now = weatherNow(world, race);
     const wx = weatherNowLabel(now, race.weather.sky);
@@ -385,9 +389,40 @@ export function renderRace(ctx) {
   }
   let checkedLap = race.lap; // 판단이 필요한 사건을 이 랩 뒤부터 찾는다
   let lastAdvice = null; // 지난 랩 타이어 추천 (예보가 바뀌어 추천이 바뀌면 알린다)
+  // 피트스톱 미니게임: 이번에 계산할 랩 끝에 내 차가 피트인하면, 계산 전에 차마다 한 번씩
+  if (!live.pitGamesDone) live.pitGamesDone = {};
+  function pitGamesFirst() {
+    if (!pitGameOn()) return false;
+    const lapNo = race.lap + 1;
+    const todo = playerPitsNext(race, myIds).filter((p) => !live.pitGamesDone[`${lapNo}:${p.driverId}`]);
+    if (!todo.length) return false;
+    live.paused = true;
+    live.inPitGame = true;
+    refreshControls();
+    const next = () => {
+      const p = todo.shift();
+      if (!p) {
+        live.inPitGame = false;
+        live.paused = false;
+        refreshControls();
+        schedule(0);
+        return;
+      }
+      live.pitGamesDone[`${lapNo}:${p.driverId}`] = true;
+      const info = { driverId: p.driverId, name: names.get(p.driverId), color: team.color, tyreName: world.tyres.compounds[p.tyre].name };
+      pitGame(world, race, info, (grades) => {
+        if (grades) setPitGame(world, race, p.driverId, grades);
+        next();
+      });
+    };
+    next();
+    return true;
+  }
+
   function tick() {
     timer = null;
     if (!stillHere() || live.paused || race.finished) return;
+    if (pitGamesFirst()) return;
     stepLap(world, race);
     const dp = autoPauseOn() ? raceDecision(world, race, myIds, checkedLap, lastAdvice) : null;
     checkedLap = race.lap;
@@ -564,7 +599,8 @@ function eventItem(world, names, myIds, e) {
       : `${names.get(e.driverId)} 브레이크가 잠겨 코너를 지나쳤어요 (${e.loss.toFixed(1)}초 손해)`;
   } else if (e.type === 'pit') {
     kind = '피트';
-    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.underSC ? ', 세이프티카 중' : ''})`;
+    const game = e.game === undefined ? '' : `, 미니게임 ${e.game <= 0 ? '−' : '+'}${Math.abs(e.game).toFixed(2)}초`;
+    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.underSC ? ', 세이프티카 중' : ''}${game})`;
   } else if (e.type === 'fastestLap') {
     kind = '최고 랩';
     text = `${names.get(e.driverId)} ${formatTime(e.time)}`;

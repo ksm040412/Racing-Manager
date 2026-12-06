@@ -90,6 +90,14 @@ export function validateWorld(world) {
   for (const key of ['driverSecondsPerPoint', 'setupSd', 'formSd', 'lapNoiseBase', 'lapNoisePerPoint', 'fuelStartPenalty', 'pitServiceMin', 'pitServiceMax']) {
     if (!isNum(world.balance?.[key]) || world.balance[key] < 0) err(`balance.${key}: 0 이상의 숫자가 필요해요`);
   }
+  const pg = world.balance?.pitGame;
+  if (!pg) err('balance.pitGame: 피트스톱 미니게임 수치가 필요해요');
+  else {
+    if (!Number.isInteger(pg.wheels) || pg.wheels < 1) err('balance.pitGame.wheels: 1 이상 정수가 필요해요');
+    if (!Array.isArray(pg.sweepSeconds) || pg.sweepSeconds.length < pg.wheels || !pg.sweepSeconds.every((x) => isNum(x) && x > 0)) err('balance.pitGame.sweepSeconds: 타이어 수만큼 0보다 큰 숫자가 필요해요');
+    for (const k of ['zoneWidth', 'perfectWithin', 'timeout']) if (!isNum(pg[k]) || pg[k] <= 0) err(`balance.pitGame.${k}: 0보다 큰 숫자가 필요해요`);
+    for (const k of ['perfect', 'good', 'ok', 'miss']) if (!isNum(pg.grades?.[k])) err(`balance.pitGame.grades.${k}: 숫자가 필요해요`);
+  }
   const rc = world.balance?.racecraft;
   if (!rc) err('balance.racecraft: 더티에어·DRS·스타트·실수 수치가 필요해요');
   else {

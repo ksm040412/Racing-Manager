@@ -81,6 +81,15 @@
       "lateBrakeLossMin": 0.5,
       "lateBrakeLossMax": 1.5
     },
+    "pitGame": {
+      "_설명": "피트스톱 미니게임 (내 차가 피트인할 때). 막대 위를 왔다 갔다 하는 표시가 초록 칸 가운데에 올 때 타이어 4개(wheels)를 하나씩 누른다. 한 번 가는 데 걸리는 시간 sweepSeconds(타이어마다 점점 빨라짐), 초록 칸 너비 zoneWidth(막대 길이 비율). 가운데에서 떨어진 정도 = |누른 곳 − 가운데| ÷ zoneWidth: perfectWithin 안이면 perfect, 0.5 안이면 good(초록 칸 안), 1 안이면 ok, 그 밖이나 timeout초 동안 안 누르면 miss. 정비 시간에 등급별 초(grades)를 더한다 (음수면 빨라짐)",
+      "wheels": 4,
+      "sweepSeconds": [1.1, 0.95, 0.85, 0.75],
+      "zoneWidth": 0.18,
+      "perfectWithin": 0.15,
+      "timeout": 3,
+      "grades": { "perfect": -0.15, "good": -0.05, "ok": 0.15, "miss": 0.4 }
+    },
     "paceModes": {
       "attack": {
         "name": "공격",

@@ -216,6 +216,52 @@ export function setStartReaction(world, race, reaction, jump) {
   return race.startReaction;
 }
 
+/**
+ * 다음 랩(race.lap + 1) 끝에 피트인할 내 차 [{ driverId, tyre }] (플레이어 지시나 계획대로. AI 대신 하는 자동 판단 중이면 빈 목록).
+ * 피트스톱 미니게임을 랩 계산 전에 하려고 쓴다. 상태를 바꾸지 않는다
+ */
+export function playerPitsNext(race, driverIds) {
+  const lapNo = race.lap + 1;
+  if (race.finished || race.playerAuto || lapNo >= race.totalLaps) return [];
+  const out = [];
+  for (const id of driverIds) {
+    const car = findCar(race, id);
+    if (!car || car.status !== 'running') continue;
+    if (car.pendingPit) out.push({ driverId: id, tyre: car.pendingPit.tyre });
+    else if (car.plan.length > 0 && car.plan[0].lap <= lapNo) out.push({ driverId: id, tyre: car.plan[0].tyre });
+  }
+  return out;
+}
+
+/** 피트스톱 미니게임: 타이어마다 초록 칸 가운데 위치(막대 비율 0~1). 레이스 시드·랩·드라이버로 정한다 */
+export function pitGameZones(world, race, driverId) {
+  const g = world.balance.pitGame;
+  const rng = createRng(`pitgame:${race.seed}:${race.lap + 1}:${driverId}`);
+  const half = g.zoneWidth / 2;
+  return Array.from({ length: g.wheels }, () => round3(rng.range(0.1 + half, 0.9 - half)));
+}
+
+/** 피트스톱 미니게임: 누른 곳이 초록 칸 가운데에서 떨어진 거리(막대 비율, 안 눌렀으면 null) → 등급 */
+export function pitGameGrade(world, distance) {
+  const g = world.balance.pitGame;
+  if (distance === null || distance === undefined) return 'miss';
+  const r = Math.abs(distance) / g.zoneWidth;
+  if (r <= g.perfectWithin) return 'perfect';
+  if (r <= 0.5) return 'good';
+  if (r <= 1) return 'ok';
+  return 'miss';
+}
+
+/** 피트스톱 미니게임 결과를 넣는다: 이 차의 다음 피트 정비 시간에 등급별 초를 더한다. 돌려주는 값: 더하는 초 */
+export function setPitGame(world, race, driverId, grades) {
+  const car = findCar(race, driverId);
+  if (!car) return 0;
+  const g = world.balance.pitGame;
+  const delta = round3(grades.reduce((sum, x) => sum + (g.grades[x] ?? g.grades.miss), 0));
+  car.pitGame = { delta, grades: grades.map((x) => x[0]).join('') };
+  return delta;
+}
+
 /** 앞차 따라가기: 'attack' 붙어서 공격 / 'back' 거리 두기 (더티에어를 피하고 추월은 안 함) */
 export function setFollowMode(race, driverId, mode) {
   const car = findCar(race, driverId);
@@ -409,16 +455,22 @@ export function stepLap(world, race) {
     car.pitTime = 0;
     const pitTyre = decidePit(world, race, circuit, car, lapNo, { wetness, underSC }, rng);
     if (pitTyre) {
-      const service = Math.max(1.5, rng.range(b.pitServiceMin, b.pitServiceMax) - ((race.pitCrew && race.pitCrew[car.teamId]) || 0));
+      // 피트스톱 미니게임 결과(있으면)를 더한다. 난수는 늘 같은 순서로 쓴다
+      const game = car.pitGame ? car.pitGame.delta : 0;
+      const service = Math.max(1.5, rng.range(b.pitServiceMin, b.pitServiceMax) - ((race.pitCrew && race.pitCrew[car.teamId]) || 0) + game);
       const duration = pitLoss + service;
       car.pitTime = duration;
       car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC });
-      race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC });
+      race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC,
+        ...(car.pitGame ? { game: round3(game), grades: car.pitGame.grades } : {}) });
+      car.pitGame = null;
       car.tyre = pitTyre;
       car.tyreLaps = 0;
       car.wear = 0;
       if (!car.compoundsUsed.includes(pitTyre)) car.compoundsUsed.push(pitTyre);
       car.pittedThisLap = true;
+    } else {
+      car.pitGame = null; // 미니게임을 했는데 피트인하지 않았으면(리타이어 등) 버린다
     }
     car.lastLap = time + car.pitTime;
     car.lapsDone = lapNo;

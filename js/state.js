@@ -374,14 +374,20 @@ export function applyRaceResult(world, save, result) {
 // ---------- 설정 (세이브와 따로 저장: 테스트 모드 등) ----------
 const SETTINGS_KEY = 'racingManager.settings';
 
+/** 미니게임 설정 이름 (모두 기본은 켜짐): 스타트 신호, 피트스톱, 예선 마지막 랩, 차량 세팅 */
+export const MINI_GAMES = ['startGame', 'pitGame'];
+
 /** 설정 읽기. 없거나 망가졌으면 기본값 */
 export function loadSettings() {
   const s = storage();
-  const base = { testMode: false, autoPause: true, startGame: true };
+  const base = { testMode: false, autoPause: true };
+  for (const k of MINI_GAMES) base[k] = true;
   if (!s) return base;
   try {
     const raw = JSON.parse(s.getItem(SETTINGS_KEY) || '{}');
-    return { ...base, testMode: raw.testMode === true, autoPause: raw.autoPause !== false, startGame: raw.startGame !== false };
+    const out = { ...base, testMode: raw.testMode === true, autoPause: raw.autoPause !== false };
+    for (const k of MINI_GAMES) out[k] = raw[k] !== false;
+    return out;
   } catch (err) {
     return base;
   }
