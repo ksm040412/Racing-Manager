@@ -43,7 +43,6 @@ import {
  * options.strategies: { [driverId]: { startTyre, stops: [{lap, tyre}] } } 플레이어 전략. 없는 드라이버는 AI가 정한다
  * options.playerDriverIds: 플레이어가 조종하는 드라이버 (AI처럼 알아서 피트하지 않는다)
  * options.cars: 세이브의 차량 수치(save.cars, 개발 반영). 없으면 데이터 기본값
- * options.setupDelta: 내 차 랩마다 더하는 초 (차량 세팅 미니게임, 없으면 0)
  * options.pitCrew: { 팀 id: 초 } 레이스 엔지니어 덕분에 줄어드는 피트 정비 시간 (4단계-2)
  * options.playerAuto: true면 플레이어 차도 날씨·세이프티카·타이어 마모에 AI처럼 대응한다 (테스트 모드, 건너뛰기)
  */
@@ -95,7 +94,6 @@ export function createRace(world, options) {
       followMode: 'attack', // 'attack' 붙어서 공격 / 'back' 거리 두기
       lapFx: null, // 지난 랩에 받은 영향 { dirty, slip, drs } (화면 표시용)
       form: form[g.driverId] ?? 0,
-      setup: isPlayer && options.setupDelta ? options.setupDelta : 0, // 차량 세팅 미니게임 (랩마다 더하는 초)
       pitStops: [],
       pittedThisLap: false,
       pitTime: 0,
@@ -392,7 +390,6 @@ export function stepLap(world, race) {
       circuit.baseLapTime +
       basePenalty(world, circuit, carOf(car.carId), driver) +
       car.form +
-      (car.setup || 0) +
       tyrePace(world, car.tyre, wetness) +
       wearPenalty(world, car.wear) +
       b.fuelStartPenalty * (lapsLeftBefore / race.totalLaps) +

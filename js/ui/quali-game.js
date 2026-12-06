@@ -140,7 +140,7 @@ export function qualiLapGame(world, circuit, info, onDone) {
     pad2.disabled = true;
     placeCar(0);
     paintRings();
-    status.textContent = `노란 점(내 차)이 서킷을 한 바퀴 돌아요. 코너 앞 빨간 동그라미에 점이 들어오는 순간 맵(또는 스페이스 키)을 누르세요. 너무 이르면 느리고, 너무 늦으면 코너를 지나쳐요. 코너 ${cornerIdx.length}곳.`;
+    status.textContent = `노란 점(내 차)이 서킷을 한 바퀴 돌아요. 코너 앞에 빨간 동그라미가 나타나면, 점이 그 안에 들어오는 순간 맵(또는 스페이스 키)을 누르세요. 너무 이르면 느리고, 너무 늦으면 코너를 지나쳐요. 코너 ${cornerIdx.length}곳.`;
     const go = button('준비됐어요', begin, 'primary');
     setActions(button('이번엔 건너뛰기', () => close(null), 'ghost'), go);
     go.focus();
@@ -192,9 +192,9 @@ export function qualiLapGame(world, circuit, info, onDone) {
     const count = (x) => grades.filter((y) => y === x).length;
     const parts = ['perfect', 'good', 'early', 'late', 'miss'].filter((x) => count(x)).map((x) => `${GRADE_TEXT[x]} ${count(x)}`);
     let word = '무난한 랩';
-    if (delta <= -0.15) word = '환상적인 랩!';
+    if (delta <= -0.2) word = '환상적인 랩!';
     else if (delta < 0) word = '좋은 랩!';
-    else if (delta >= 0.2) word = '실수가 많았어요…';
+    else if (delta >= 0.25) word = '실수가 많았어요…';
     const fx = delta < -0.005 ? `기록 약 ${(-delta).toFixed(2)}초 단축` : delta > 0.005 ? `기록 약 ${delta.toFixed(2)}초 느려짐` : '기록 그대로';
     status.textContent = `${word} ${fx} (${parts.join(' · ')}).`;
     const go = button(`▶ ${info.session} 결과 보기`, () => close(grades.slice()), 'primary');

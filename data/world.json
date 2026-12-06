@@ -81,14 +81,6 @@
       "lateBrakeLossMin": 0.5,
       "lateBrakeLossMax": 1.5
     },
-    "setup": {
-      "_설명": "차량 세팅 맞추기 미니게임 (레이스 주말 예선 전). 다운포스·기어비를 min~max로 정하고 연습 주행(practiceRuns번)을 하면 드라이버가 방향과 크기(smallUpTo 차이까지는 조금, 넘으면 많이)를 말해 준다. 정답: 다운포스는 서킷 엔진 비중이 클수록 낮게(±1), 기어비는 주말마다 다름. 연습 주행을 한 번이라도 하면 예선을 시작할 때의 세팅으로 이번 주말 내 차 랩마다 lapDelta[두 값 차이의 합](초, 끝 값은 그 이상)를 더한다. 안 하면 0",
-      "min": 1,
-      "max": 9,
-      "practiceRuns": 3,
-      "smallUpTo": 2,
-      "lapDelta": [-0.05, -0.035, -0.02, 0, 0.015, 0.03]
-    },
     "pitGame": {
       "_설명": "피트스톱 미니게임 (내 차가 피트인할 때). 막대 위를 왔다 갔다 하는 표시가 초록 칸 가운데에 올 때 타이어 4개(wheels)를 하나씩 누른다. 한 번 가는 데 걸리는 시간 sweepSeconds(타이어마다 점점 빨라짐), 초록 칸 너비 zoneWidth(막대 길이 비율). 가운데에서 떨어진 정도 = |누른 곳 − 가운데| ÷ zoneWidth: perfectWithin 안이면 perfect, 0.5 안이면 good(초록 칸 안), 1 안이면 ok, 그 밖이나 timeout초 동안 안 누르면 miss. 정비 시간에 등급별 초(grades)를 더한다 (음수면 빨라짐)",
       "wheels": 4,
@@ -122,14 +114,14 @@
     },
     "qualifying": {
       "lapGame": {
-        "_설명": "예선 마지막 랩 미니게임 (예선 단계를 시작할 때 한 번, 그 단계 내 드라이버 모두의 기록에 더함). 서킷 맵 위를 점이 lapSeconds초에 한 바퀴 돌고, 가장 크게 꺾이는 코너 corners곳 앞(brakeLead = 한 바퀴 비율만큼 앞)의 브레이킹 표시에 닿을 때 누른다. 누른 때 − 브레이킹 때(초): perfect초 안이면 perfect, good초 안이면 good, 그보다 이르면 early, 늦으면 late, 브레이킹 뒤 missAfter초까지 안 누르면 miss. 기록에 등급별 초(grades)를 더한다 (음수면 빨라짐)",
-        "lapSeconds": 9,
-        "corners": 4,
+        "_설명": "예선 마지막 랩 미니게임 (마지막 단계 Q3를 시작할 때 한 번, 그 단계 내 드라이버 모두의 기록에 더함. 다음 코너 동그라미는 그 코너 차례에만 보인다). 서킷 맵 위를 점이 lapSeconds초에 한 바퀴 돌고, 가장 크게 꺾이는 코너 corners곳 앞(brakeLead = 한 바퀴 비율만큼 앞)의 브레이킹 표시에 닿을 때 누른다. 누른 때 − 브레이킹 때(초): perfect초 안이면 perfect, good초 안이면 good, 그보다 이르면 early, 늦으면 late, 브레이킹 뒤 missAfter초까지 안 누르면 miss. 기록에 등급별 초(grades)를 더한다 (음수면 빨라짐)",
+        "lapSeconds": 7,
+        "corners": 5,
         "brakeLead": 0.035,
-        "perfect": 0.07,
-        "good": 0.16,
-        "missAfter": 0.45,
-        "grades": { "perfect": -0.05, "good": -0.02, "early": 0.04, "late": 0.08, "miss": 0.1 }
+        "perfect": 0.045,
+        "good": 0.1,
+        "missAfter": 0.3,
+        "grades": { "perfect": -0.06, "good": -0.02, "early": 0.04, "late": 0.08, "miss": 0.1 }
       },
       "_설명": "탈락식 예선. advance: 다음 단계로 올라가는 인원(마지막 단계는 0). newSoftSets: 예선 전체에서 쓸 수 있는 새 소프트 타이어 세트 수. 새 세트가 없으면 쓴 타이어로 달려 usedTyrePenalty초 느리다. trackEvolutionPerRun: 단계 안에서 뒤에 달릴수록 노면이 좋아져 빨라지는 초. pushModes의 mistake: 한 번 달릴 때 실수할 확률(일관성 낮을수록 커짐). 실수하면 mistakeDeleteShare 비율로 기록이 지워지고(트랙 이탈), 나머지는 mistakeLossMin~Max초 느려진다.",
       "sessions": [

@@ -4,7 +4,6 @@ import { el, box, button, setChildren, confirmDialog } from './dom.js';
 import { teamById, teamView, overtakingLabel, circuitNote, forecastText, formatMoney, missionText, MISSION_TIER_NAME } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { qualiPanel } from './quali-panel.js';
-import { setupPanel, setupEffectText } from './setup-panel.js';
 import { DRY_COMPOUNDS, checkStrategy, recommendStrategy, stintInfo, withExtraStop } from '../sim/strategy.js';
 import { weatherForecast } from '../sim/weather.js';
 
@@ -49,11 +48,10 @@ export function renderWeekend(ctx) {
 
   // ① 예선 (위에 스폰서 미션 고르기)
   const missionHolder = el('div');
-  const setupHolder = el('div');
   const quali = el('div');
   const nextBtn = button('다음: ② 레이스 전략 →', () => { wk.step = 'strategy'; drawStep(); window.scrollTo(0, 0); }, 'primary');
   nextBtn.classList.add('btn-big', 'step-next');
-  const qualiStep = box('step-page', missionHolder, setupHolder, quali, nextBtn);
+  const qualiStep = box('step-page', missionHolder, quali, nextBtn);
   root.appendChild(qualiStep);
 
   // ② 전략 카드 (드라이버 2명) + 레이스 시작
@@ -93,13 +91,9 @@ export function renderWeekend(ctx) {
   const drawCards = () => cardHolders.forEach(([driver, holder]) => drawCard(driver, holder));
 
   const drawMission = () => setChildren(missionHolder, missionPanel(ctx, drawMission));
-  // 차량 세팅 미니게임 (설정에서 켜져 있을 때만)
-  const setupOn = () => !ctx.settings || ctx.settings.setupGame !== false;
-  const drawSetup = () => (setupOn() ? setChildren(setupHolder, setupPanel(ctx, drawSetup)) : setChildren(setupHolder));
   const drawQuali = () => setChildren(quali, qualiPanel(ctx, circuit, team, () => {
     drawQuali();
     drawMission();
-    drawSetup();
     drawCards();
     drawStart();
     drawStep();
@@ -121,12 +115,10 @@ export function renderWeekend(ctx) {
       : '스폰서 미션: 고르지 않았어요');
     if (problems) note = el('p', 'warning-text', '전략에 문제가 있어요. 그대로 시작하면 실격될 수 있어요.');
     else note = el('p', 'hint', '레이스 진행 화면에서 한 랩씩 보며 피트인과 페이스를 지시할 수 있어요.');
-    const fx = setupEffectText(world, wk);
-    setChildren(startArea, missionLine, ...(fx ? [el('p', 'hint mission-line', fx)] : []), note, startBtn);
+    setChildren(startArea, missionLine, note, startBtn);
   };
 
   drawMission();
-  drawSetup();
   drawQuali();
   drawCards();
   drawStart();
