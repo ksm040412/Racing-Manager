@@ -306,9 +306,52 @@
       "trustWeight": 0.04,
       "lastChanceSalary": 1
     },
+    "care": { "_설명": "컨디션 관리 (5단계-10): 훈련 포인트 cost점으로 컨디션 +1 (max까지 쌓임). 시즌이 바뀔 때 나이로 떨어지는 능력치를 컨디션 1당 1만큼 막는다. 한 시즌에 막는 양은 떨어지는 양의 share까지", "cost": 35, "max": 12, "share": 0.4 },
+    "breakthrough": { "_설명": "한계 돌파 (5단계-10): 잠재력 한도에 닿은 능력치의 한도를 +1. 값 = cost + costStep × 지금까지 한 횟수. 커리어에 max번, 능력치마다 perStat번까지", "cost": 50, "costStep": 50, "max": 3, "perStat": 1 },
+    "collect": {
+      "_설명": "수집품 (5단계-10): 드라이버마다 연봉을 레이스마다 나눠 받아(지갑) 산다. price는 M(연봉과 같은 단위). need: 이만큼 이뤄야 살 수 있음(wins 우승, podiums 포디움, championships 챔피언). 레이스 성적에는 영향 없음. 수치는 게임용 추정치",
+      "sets": [
+        { "id": "car", "name": "자동차", "icon": "🚗", "items": [
+          { "id": "hatch", "name": "소형 해치백", "icon": "🚙", "price": 0.5 },
+          { "id": "coupe", "name": "스포츠 쿠페", "icon": "🏎️", "price": 4 },
+          { "id": "super", "name": "슈퍼카", "icon": "🚘", "price": 15 },
+          { "id": "hyper", "name": "하이퍼카", "icon": "⚡", "price": 60 }
+        ] },
+        { "id": "watch", "name": "시계", "icon": "⌚", "items": [
+          { "id": "digital", "name": "디지털 시계", "icon": "⌚", "price": 0.2 },
+          { "id": "diver", "name": "다이버 시계", "icon": "🤿", "price": 1.5 },
+          { "id": "chrono", "name": "크로노그래프", "icon": "⏱️", "price": 6 },
+          { "id": "tourbillon", "name": "투르비용 시계", "icon": "💎", "price": 30 }
+        ] },
+        { "id": "home", "name": "집", "icon": "🏠", "items": [
+          { "id": "studio", "name": "원룸", "icon": "🏢", "price": 1 },
+          { "id": "apt", "name": "바닷가 아파트", "icon": "🌇", "price": 8 },
+          { "id": "cabin", "name": "산장", "icon": "🏔️", "price": 25 },
+          { "id": "villa", "name": "해변 저택", "icon": "🏝️", "price": 80 }
+        ] },
+        { "id": "helmet", "name": "헬멧", "icon": "🪖", "items": [
+          { "id": "first", "name": "첫 헬멧 디자인", "icon": "🎨", "price": 0.2 },
+          { "id": "gold", "name": "금색 헬멧", "icon": "🥇", "price": 1, "need": { "podiums": 1 } },
+          { "id": "glow", "name": "야광 헬멧", "icon": "✨", "price": 3 },
+          { "id": "chrome", "name": "크롬 헬멧", "icon": "🪞", "price": 10 }
+        ] },
+        { "id": "memento", "name": "기념품", "icon": "🏆", "items": [
+          { "id": "photo", "name": "데뷔전 사진 액자", "icon": "🖼️", "price": 0.2 },
+          { "id": "gloves", "name": "첫 포디움 사인 장갑", "icon": "🧤", "price": 0.5, "need": { "podiums": 1 } },
+          { "id": "champagne", "name": "첫 우승 샴페인 병", "icon": "🍾", "price": 1, "need": { "wins": 1 } },
+          { "id": "trophy", "name": "챔피언 트로피 복제품", "icon": "🏆", "price": 10, "need": { "championships": 1 } }
+        ] },
+        { "id": "hobby", "name": "취미", "icon": "🎮", "items": [
+          { "id": "kart", "name": "카트", "icon": "🛞", "price": 0.5 },
+          { "id": "retro", "name": "레트로 레이싱카", "icon": "🏁", "price": 12 },
+          { "id": "yacht", "name": "요트", "icon": "🛥️", "price": 50 },
+          { "id": "jet", "name": "전용기", "icon": "✈️", "price": 120 }
+        ] }
+      ]
+    },
     "legacy": {
       "_설명": "코인 강화 (5단계-7). 은퇴하면 코인 = 총점×perScore + 챔피언×champion + 우승×win + 포디움×podium (버림). 강화 4가지, step은 한 단계 효과(points 처음 능력치 포인트, maxStat 능력치 최댓값, potential 능력치마다 성장 여유, reputation 처음 평판). perm: 영구 강화(이후 모든 새 드라이버), n단계 값 = cost + costStep×(n−1), max 단계까지. once: 이번 드라이버만, 한 단계 cost, max 단계까지. 영구와 이번만은 더해진다. 수치는 게임용 추정치",
-      "coins": { "perScore": 1, "champion": 15, "win": 1, "podium": 0.3 },
+      "coins": { "perScore": 1, "champion": 15, "win": 1, "podium": 0.3, "item": 1, "set": 5 },
       "upgrades": {
         "points": { "step": 3, "perm": { "max": 4, "cost": 50, "costStep": 50 }, "once": { "max": 2, "cost": 30 } },
         "maxStat": { "step": 1, "perm": { "max": 3, "cost": 40, "costStep": 40 }, "once": { "max": 2, "cost": 25 } },

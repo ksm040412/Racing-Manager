@@ -38,6 +38,7 @@ export function renderHallOfFame(ctx) {
     const titles = [`${e.se}시즌 (${e.y1}~${e.y2})`];
     if (e.ch) titles.push(`챔피언 ${e.ch}번`);
     if (e.w) titles.push(`우승 ${e.w}번`);
+    if (e.cl) titles.push(`수집품 ${e.cl}개${e.cs ? ` (세트 ${e.cs})` : ''}`);
     li.append(
       el('span', 'hall-rank', String(i + 1)),
       box('hall-info',

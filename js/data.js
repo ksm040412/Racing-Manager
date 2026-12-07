@@ -269,6 +269,23 @@ export function validateWorld(world) {
       err(`driverMode.legacy.upgrades.${k}: step, perm { max, cost, costStep }, once { max, cost }가 필요해요`);
     }
   }
+  const care = dm?.care;
+  if (!care || !(care.cost > 0) || !Number.isInteger(care.max) || care.max < 0 || !(care.share >= 0 && care.share <= 1)) err('driverMode.care: cost, max, share(0~1)가 필요해요');
+  const brk = dm?.breakthrough;
+  if (!brk || !['cost', 'costStep', 'max', 'perStat'].every((k) => isNum(brk[k]) && brk[k] >= 0)) err('driverMode.breakthrough: cost, costStep, max, perStat이 필요해요');
+  const col = dm?.collect;
+  const colIds = new Set();
+  if (!col || !Array.isArray(col.sets) || !col.sets.length) err('driverMode.collect.sets: 세트 목록이 필요해요');
+  for (const st of col?.sets || []) {
+    if (!isText(st.id) || !isText(st.name) || !isText(st.icon) || !Array.isArray(st.items) || !st.items.length) err(`driverMode.collect: 세트 ${st.id}의 id, name, icon, items가 필요해요`);
+    for (const it of st.items || []) {
+      if (!isText(it.id) || colIds.has(it.id) || !isText(it.name) || !isText(it.icon) || !(it.price > 0) ||
+        (it.need !== undefined && !Object.entries(it.need).every(([k, n]) => ['wins', 'podiums', 'championships'].includes(k) && Number.isInteger(n) && n > 0))) {
+        err(`driverMode.collect: 수집품 ${it.id} (id는 겹치면 안 됨, price > 0, need는 wins·podiums·championships)`);
+      }
+      colIds.add(it.id);
+    }
+  }
   const ret = dm?.retire;
   if (!ret || !['age', 'forceAge', 'statDrop'].every((k) => isNum(ret[k])) || ret.age > ret.forceAge) err('driverMode.retire: age, forceAge, statDrop이 필요해요 (age ≤ forceAge)');
   for (const k of ['xpBase', 'xpPerPlace', 'xpPerTrainingPoint', 'trainingPerWeekend', 'costBase', 'costFrom', 'costPerPoint']) {

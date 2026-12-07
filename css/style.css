@@ -1737,3 +1737,27 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
   .legacy-boost-row { flex-direction: column; align-items: stretch; }
   .legacy-boost-controls { justify-content: flex-end; }
 }
+
+/* ---------- 수집·컨디션·한계 돌파 (5단계-10) ---------- */
+.tab-icon-collect { width: 15px; height: 15px; transform: rotate(45deg); border-radius: 3px; margin: 2px 0; }
+.collect-wallet-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 8px; }
+.collect-wallet-num { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.collect-wallet-num .drv-big { font-size: 1.5rem; white-space: nowrap; }
+.collect-set-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.collect-set-head .panel-title { margin: 0; }
+.collect-set-done { border-color: var(--ok); }
+.collect-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.collect-item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border-radius: 10px; background: var(--bg-raise); border: 1px solid var(--line); text-align: center; min-width: 0; }
+.collect-icon { font-size: 2rem; line-height: 1.1; }
+.collect-name { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
+.collect-price { font-family: var(--mono); color: var(--accent); font-size: 0.9rem; }
+.collect-state { font-size: 0.85rem; min-height: 44px; display: flex; align-items: center; }
+.collect-buy { width: 100%; }
+.collect-owned { border-color: var(--ok); }
+.collect-locked .collect-icon, .collect-locked .collect-name { opacity: 0.55; }
+.collect-shelf { display: flex; flex-wrap: wrap; gap: 6px; font-size: 1.6rem; margin-top: 6px; }
+.drv-train-btn.drv-break-btn:not(:disabled) { background: var(--best); color: #fff; }
+@media (max-width: 600px) {
+  .collect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .collect-wallet-num .drv-big { font-size: 1.15rem; }
+}

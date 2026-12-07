@@ -7,6 +7,8 @@ import { teamTag } from './widgets.js';
 import { endSeasonReview, careerSummary, evaluateCareer } from '../sim/career.js';
 import { gradeBadge } from './hall.js';
 import { coinBadge, bonusText } from './legacy.js';
+import { collectLine, collectShelf } from './collect.js';
+import { collectStats } from '../sim/collect.js';
 import { careerCoins, legacyBalance } from '../sim/legacy.js';
 import { loadLegacy } from '../state.js';
 import { meterBar } from './driver-parts.js';
@@ -173,6 +175,8 @@ export function renderDriverCareer(ctx) {
       : `${c.firstYear}~ · 현역`))));
   root.appendChild(scoreCard(ctx, pd));
   if (c.retired) root.appendChild(coinCard(ctx, pd));
+  // 수집품 (5단계-10)
+  root.appendChild(box('panel', el('h2', 'panel-title', '수집품'), el('p', null, collectLine(ctx.baseWorld, pd)), collectShelf(ctx.baseWorld, pd)));
 
   const big = (label, value) => box('drv-career-stat', el('span', 'drv-career-num', String(value)), el('span', 'meta-label', label));
   root.appendChild(box('panel', el('h2', 'panel-title', '통산 기록'), box('drv-career-grid',
@@ -225,13 +229,16 @@ export function renderDriverCareer(ctx) {
 function coinCard(ctx, pd) {
   const world = ctx.baseWorld;
   const ev = evaluateCareer(world, pd);
-  const got = careerCoins(world, { s: ev.total, ch: ev.facts.championships, w: ev.facts.wins, p: ev.facts.podiums });
+  const col = collectStats(world, pd);
+  const got = careerCoins(world, { s: ev.total, ch: ev.facts.championships, w: ev.facts.wins, p: ev.facts.podiums, cl: col.count, cs: col.setsDone });
   const balance = legacyBalance(world, loadLegacy(world)).balance;
   const k = world.driverMode.legacy.coins;
   const parts = [`총점 ${ev.total}`];
   if (ev.facts.championships) parts.push(`챔피언 ${ev.facts.championships}번 ×${k.champion}`);
   if (ev.facts.wins) parts.push(`우승 ${ev.facts.wins}번 ×${k.win}`);
   if (ev.facts.podiums) parts.push(`포디움 ${ev.facts.podiums}번 ×${k.podium}`);
+  if (col.count && k.item) parts.push(`수집품 ${col.count}개 ×${k.item}`);
+  if (col.setsDone && k.set) parts.push(`완성 세트 ${col.setsDone}개 ×${k.set}`);
   const card = box('panel legacy-earned',
     box('legacy-boost-head', el('h2', 'panel-title', '받은 코인'), coinBadge(got, 'coin-badge-big')),
     el('p', 'hint', `${parts.join(' + ')} (소수점 버림). 은퇴할 때 한 번만 받아요`),

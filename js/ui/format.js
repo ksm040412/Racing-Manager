@@ -15,6 +15,12 @@ export function formatMoney(millions) {
   return `${n}M`;
 }
 
+/** 드라이버 지갑·수집품 값 (5단계-10): 10M 아래는 소수 둘째 자리까지 ("0.05M") */
+export function formatWallet(millions) {
+  if (millions >= 10) return formatMoney(millions);
+  return `${Math.round(millions * 100) / 100}M`;
+}
+
 export function teamById(world, id) {
   return world.teams.find((t) => t.id === id);
 }

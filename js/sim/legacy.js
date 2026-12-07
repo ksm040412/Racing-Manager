@@ -51,10 +51,11 @@ export function isEmptyLegacy(legacy) {
   return !Object.keys(legacy.e).length && !Object.keys(legacy.b).length && LEGACY_KEYS.every((k) => !legacy.p[k]);
 }
 
-/** 커리어 하나가 남기는 코인. c: { s 총점, ch 챔피언, w 우승, p 포디움(없으면 0) } */
+/** 커리어 하나가 남기는 코인. c: { s 총점, ch 챔피언, w 우승, p 포디움, cl 수집품 수, cs 완성 세트 수 (없으면 0) } */
 export function careerCoins(world, c) {
   const k = rules(world).coins;
-  return Math.floor(c.s * k.perScore + (c.ch || 0) * k.champion + (c.w || 0) * k.win + (c.p || 0) * k.podium + 1e-9);
+  return Math.floor(c.s * k.perScore + (c.ch || 0) * k.champion + (c.w || 0) * k.win + (c.p || 0) * k.podium +
+    (c.cl || 0) * (k.item || 0) + (c.cs || 0) * (k.set || 0) + 1e-9);
 }
 
 /** 영구 강화 다음 단계 값 (이미 끝 단계면 null). level: 지금 단계 */

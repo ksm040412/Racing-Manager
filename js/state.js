@@ -5,6 +5,7 @@ import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
 import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName } from './sim/career.js';
+import { collectStats } from './sim/collect.js';
 import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from './sim/legacy.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
@@ -16,7 +17,8 @@ import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from
 // 9: 5단계-5에서 내 드라이버 커리어 기록(history)·시즌 시작 값(seasonStart)·은퇴(retired)를 넣으며 올림
 // 10: 5단계-6에서 커리어 평가 점수용 기록(playerDriver.origin, 시즌 기록 칸)과 세이브 코드 속 명예의 전당(hallOfFame)을 넣으며 올림
 // 11: 5단계-7에서 코인 강화(playerDriver.bonus, origin.ss)와 세이브 코드 속 코인 기록(legacy)을 넣으며 올림
-export const SAVE_VERSION = 11;
+// 12: 5단계-10에서 드라이버 지갑·수집품·컨디션·한계 돌파(playerDriver.money, items, care, breaks)를 넣으며 올림
+export const SAVE_VERSION = 12;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -198,6 +200,17 @@ export function migrateSave(world, save) {
       if (pd.origin && typeof pd.origin === 'object' && pd.origin.ss === undefined) pd.origin.ss = world.driverMode.create.total;
     }
     s.version = 11;
+  }
+  if (s.version === 11) {
+    // 11 → 12: 지갑은 0부터 (지난 연봉은 기록이 없다), 수집품·컨디션·한계 돌파 없음
+    const pd = s.mode === 'driver' ? s.playerDriver : null;
+    if (pd && typeof pd === 'object') {
+      if (pd.money === undefined) pd.money = 0;
+      if (pd.items === undefined) pd.items = [];
+      if (pd.care === undefined) pd.care = 0;
+      if (pd.breaks === undefined) pd.breaks = {};
+    }
+    s.version = 12;
   }
   return s;
 }
@@ -437,7 +450,7 @@ export function importSaveCode(world, input) {
 }
 
 // ---------- 명예의 전당 (5단계-6, 세이브와 따로 저장: 새 커리어·게임 초기화에도 남는다) ----------
-// 한 줄: { k 같은 커리어를 두 번 넣지 않기 위한 열쇠, n 이름, na 국적, s 총점, gr 등급, ti 칭호, se 시즌 수, y1 첫 시즌, y2 마지막 시즌, ch 챔피언, w 우승, p 포디움(5단계-7부터), t 마지막 팀 id }
+// 한 줄: { k 같은 커리어를 두 번 넣지 않기 위한 열쇠, n 이름, na 국적, s 총점, gr 등급, ti 칭호, se 시즌 수, y1 첫 시즌, y2 마지막 시즌, ch 챔피언, w 우승, p 포디움(5단계-7부터), cl 수집품 수·cs 완성 세트 수(5단계-10부터), t 마지막 팀 id }
 const HALL_KEY = 'racingManager.hallOfFame';
 /** 명예의 전당에 남기는 최대 수 (넘치면 점수 낮은 쪽부터 뺀다) */
 export const HALL_MAX = 100;
@@ -456,7 +469,8 @@ export function checkHall(list) {
   for (const e of list) {
     if (!e || typeof e.k !== 'string' || !e.k || e.k.length > 120 || typeof e.n !== 'string' || cleanName(e.n) !== e.n || !e.n ||
       typeof e.na !== 'string' || typeof e.ti !== 'string' || !e.ti || e.ti.length > 30 || typeof e.t !== 'string' || !GRADES.includes(e.gr) ||
-      !int(e.s, 0, 100) || !int(e.se, 0, 100) || !int(e.y1, 1900, 3000) || !int(e.y2, 1900, 3000) || !int(e.ch, 0, 100) || !int(e.w, 0, 10000) || (e.p !== undefined && !int(e.p, 0, 10000))) {
+      !int(e.s, 0, 100) || !int(e.se, 0, 100) || !int(e.y1, 1900, 3000) || !int(e.y2, 1900, 3000) || !int(e.ch, 0, 100) || !int(e.w, 0, 10000) || (e.p !== undefined && !int(e.p, 0, 10000)) ||
+      (e.cl !== undefined && !int(e.cl, 0, 1000)) || (e.cs !== undefined && !int(e.cs, 0, 100))) {
       throw new Error(BAD);
     }
   }
@@ -468,6 +482,7 @@ export function hallEntry(world, save) {
   const pd = save && save.mode === 'driver' ? save.playerDriver : null;
   if (!pd || !pd.retired) return null;
   const ev = evaluateCareer(world, pd);
+  const col = collectStats(world, pd);
   const h = pd.history;
   return {
     k: `${save.seed}:${pd.name}:${pd.retired.y}`,
@@ -482,6 +497,8 @@ export function hallEntry(world, save) {
     ch: ev.facts.championships,
     w: ev.facts.wins,
     p: ev.facts.podiums,
+    cl: col.count,
+    cs: col.setsDone,
     t: pd.contract.teamId,
   };
 }

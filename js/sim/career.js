@@ -11,6 +11,7 @@
 //   save.offers     거절당한 제안 { 드라이버 id: 라운드 } (같은 라운드에는 다시 제안할 수 없다)
 //   save.news       시즌이 바뀔 때 생긴 소식 (글 목록)
 
+import { validItems } from './collect.js';
 import { createRng } from './random.js';
 import { seasonStandings, seasonSeed, expandResult, pointsFor } from './season.js';
 import { DEV_AREAS, round1, staffSeasonSalary, emptySponsorFinance } from './economy.js';
@@ -758,6 +759,11 @@ export function createDriver(world, input, seed) {
     records: [],
     // 코인 강화 (세이브 버전 11): 만들 때 넣은 영구 강화 단계(p)·이번만 강화 단계(b). 없으면 null
     bonus: input.bonus ? { p: { ...input.bonus.p }, b: { ...input.bonus.b } } : null,
+    // 세이브 버전 12 (5단계-10): 지갑(M), 산 수집품, 컨디션(노화 막기), 한계 돌파 횟수 { 능력치: 횟수 }
+    money: 0,
+    items: [],
+    care: 0,
+    breaks: {},
   };
 }
 
@@ -909,6 +915,9 @@ export function checkPlayerDriver(world, save) {
   if (!o || !num(o.ps, 0, 1000) || !(o.rk === null || num(o.rk, 1, 100)) || !num(o.ss, 0, 1000)) throw new Error(CAREER);
   const okLevels = (x) => x && typeof x === 'object' && Object.values(x).every((v) => Number.isInteger(v) && v >= 0 && v <= 100);
   if (pd.bonus !== null && !(pd.bonus && okLevels(pd.bonus.p) && okLevels(pd.bonus.b))) throw new Error(BAD);
+  // 버전 12: 지갑·수집품·컨디션·한계 돌파
+  if (!num(pd.money, 0, 1e6) || !validItems(world, pd.items) || !Number.isInteger(pd.care) || pd.care < 0 || pd.care > 1000 ||
+    !pd.breaks || typeof pd.breaks !== 'object' || !Object.entries(pd.breaks).every(([k, v]) => DRIVER_STATS.includes(k) && Number.isInteger(v) && v >= 0 && v <= 100)) throw new Error(BAD);
   if (ss.rk !== undefined && !num(ss.rk, 1, 100)) throw new Error(CAREER);
   const r = pd.retired;
   if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why))) throw new Error(CAREER);
@@ -1093,6 +1102,10 @@ export function applyRaceResult(world, save, result, events = []) {
   const trainingPoints = gr.trainingPerWeekend + fromXp;
   pd.trainingPoints += trainingPoints;
 
+  // 연봉: 레이스마다 시즌 연봉 ÷ 레이스 수만큼 지갑에 (5단계-10)
+  const pay = Math.round((pd.contract.salary / world.circuits.length) * 1000) / 1000;
+  pd.money = Math.round(((pd.money || 0) + pay) * 1000) / 1000;
+
   // 팀 신뢰도
   const parts = [];
   const add = (why, value) => { if (value) parts.push({ why, value }); };
@@ -1143,7 +1156,7 @@ export function applyRaceResult(world, save, result, events = []) {
   const reputation = round1(pd.reputation - repBefore);
 
   pd.records.push(now);
-  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation, repParts };
+  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation, repParts, pay };
 }
 
 /** 능력치 한 칸 올리는 비용 (지금 값이 높을수록 비싸다) */
@@ -1175,12 +1188,64 @@ export function spendTrainingPoint(world, driver, stat) {
   return true;
 }
 
+// ---- 남는 훈련 포인트 쓰기 (5단계-10). 규칙 숫자는 world.json driverMode.care / breakthrough ----
+
+/** 컨디션 관리 화면용: { care 지금 컨디션, max, cost, canBuy } */
+export function careView(world, driver) {
+  const c = world.driverMode.care;
+  const care = driver.care || 0;
+  return { care, max: c.max, cost: c.cost, share: c.share, canBuy: care < c.max && driver.trainingPoints >= c.cost };
+}
+
+/** 훈련 포인트로 컨디션 +1. 했으면 true */
+export function buyCare(world, driver) {
+  const v = careView(world, driver);
+  if (!v.canBuy) return false;
+  driver.trainingPoints -= v.cost;
+  driver.care = v.care + 1;
+  return true;
+}
+
+/**
+ * 한계 돌파 화면용: { used 커리어에서 한 횟수, max, cost 다음 값, stats: [{ stat, used, can, why }] }
+ * why: 'notAtLimit' 아직 한도 아래 / 'stat' 이 능력치는 다 함 / 'max' 커리어 횟수 다 씀 / 'points' 포인트 모자람 / 'top' 이미 100 / null
+ */
+export function breakView(world, driver) {
+  const b = world.driverMode.breakthrough;
+  const breaks = driver.breaks || {};
+  const used = Object.values(breaks).reduce((s, v) => s + v, 0);
+  const cost = b.cost + b.costStep * used;
+  const stats = DRIVER_STATS.map((stat) => {
+    const n = breaks[stat] || 0;
+    let why = null;
+    if (driver.potential[stat] >= 100) why = 'top';
+    else if (driver.stats[stat] < driver.potential[stat]) why = 'notAtLimit';
+    else if (used >= b.max) why = 'max';
+    else if (n >= b.perStat) why = 'stat';
+    else if (driver.trainingPoints < cost) why = 'points';
+    return { stat, used: n, can: !why, why };
+  });
+  return { used, max: b.max, perStat: b.perStat, cost, stats };
+}
+
+/** 한계 돌파: 한도에 닿은 능력치의 잠재력 한도 +1 (그다음 훈련으로 올린다). 했으면 true */
+export function breakLimit(world, driver, stat) {
+  const v = breakView(world, driver);
+  const s = v.stats.find((x) => x.stat === stat);
+  if (!s || !s.can) return false;
+  driver.trainingPoints -= v.cost;
+  driver.potential[stat] += 1;
+  driver.breaks = { ...(driver.breaks || {}), [stat]: s.used + 1 };
+  return true;
+}
+
 // ---- 시즌 끝, 계약, 은퇴, 커리어 (5단계-5). 규칙 숫자는 world.json driverMode.reputation / contracts / retire ----
 // 세이브 버전 9에서 playerDriver에 더한 것:
 //   history: [{ y 연도, t 팀, a 나이, p 드라이버 순위, pts 포인트, w 우승, pd 포디움, c 팀 순위, ch 챔피언(1/0), g 시즌 목표 달성(1/0), ss 시즌 끝 능력치 합계, rep 평판 }]
 //   seasonStart: { stats, reputation, rk(버전 10: 이번 시즌 팀 예상 순위) } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
 // 세이브 버전 10에서 더한 것 (커리어 평가 점수용):
 //   origin: { ps 처음 잠재력 합계, rk 첫 팀 예상 순위(모르면 null) }
+//   (버전 12) money 지갑(M), items 수집품 id 목록 (js/sim/collect.js), care 컨디션, breaks { 능력치: 한계 돌파 횟수 }
 //   (버전 11) origin.ss 처음 능력치 합계, bonus { p 영구 강화 단계, b 이번만 강화 단계 } 또는 null (코인 강화, js/sim/legacy.js)
 //   history 칸 더하기: n 레이스 수, pf 포인트 레이스, dnf 리타이어·실격, tr 평균 신뢰도, rk 팀 예상 순위, fw 첫 우승 라운드, fpd 첫 포디움 라운드, bg [라운드, 출발, 도착]
 //   records 칸 더하기: g 출발 순위
@@ -1403,7 +1468,7 @@ function pickedOffer(review, offer) {
  * 순서: 시즌 기록·평판 → 세계 시즌 넘기기(startNextSeason) → 내 드라이버 나이 +1과 성장·하락 → 계약·시즌 목표
  * 성장·하락: AI 드라이버와 같은 규칙(나이, 순위 보너스)으로 생긴 변화를 지금 능력치(훈련한 값)에 더한다.
  *   오르는 건 잠재력까지, 내려갈 때는 잠재력 한도도 같이 내려간다 (나이가 들면 다시 훈련해도 예전만큼 못 올린다)
- * 돌려주는 값: { year, news, teamId, moved(팀을 옮겼으면 true), changes: [{ stat, delta }] }
+ * 돌려주는 값: { year, news, teamId, moved(팀을 옮겼으면 true), changes: [{ stat, delta }], saved(컨디션 관리로 막은 하락) }
  */
 export function startDriverSeason(world, save, choice = {}) {
   const pd = save.playerDriver;
@@ -1426,6 +1491,18 @@ export function startDriverSeason(world, save, choice = {}) {
   const before = { ...d };
   growDriver(world, d, seed, review.summary.position);
   pd.age = d.age;
+  // 컨디션 관리 (5단계-10): 떨어지는 양의 share까지, 컨디션 1당 1씩 막는다 (많이 떨어지는 능력치부터)
+  const drops = DRIVER_STATS.map((stat) => ({ stat, n: Math.max(0, before[stat] - d[stat]) })).filter((x) => x.n > 0);
+  const dropTotal = drops.reduce((s, x) => s + x.n, 0);
+  let saved = Math.min(pd.care || 0, Math.floor(dropTotal * world.driverMode.care.share));
+  pd.care = (pd.care || 0) - saved;
+  const savedNow = saved;
+  while (saved > 0) {
+    drops.sort((a, b) => b.n - a.n || DRIVER_STATS.indexOf(a.stat) - DRIVER_STATS.indexOf(b.stat));
+    drops[0].n -= 1;
+    d[drops[0].stat] += 1;
+    saved -= 1;
+  }
   const changes = [];
   for (const stat of DRIVER_STATS) {
     const delta = d[stat] - before[stat];
@@ -1456,7 +1533,7 @@ export function startDriverSeason(world, save, choice = {}) {
   pd.records = [];
   syncPlayerDriver(save);
   save.news = out.news;
-  return { year: next, news: out.news, teamId: pd.contract.teamId, moved, changes };
+  return { year: next, news: out.news, teamId: pd.contract.teamId, moved, changes, saved: savedNow };
 }
 
 /** 은퇴한다 (시즌이 끝났을 때). 이번 시즌을 기록하고 playerDriver.retired를 남긴다. why: shouldRetire의 reason이나 'choice' */

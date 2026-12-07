@@ -1,7 +1,7 @@
 // 드라이버 모드 레이스 주말 (5단계-3): ① 예선 → ② 레이스 전(팀 전략, 출발 타이어 희망) → ③ 레이스(감독 모드와 같은 진행 화면) → 결과.
 // 계산은 sim(race.js, career.js)이 한다. 이 파일은 그리기와 버튼만.
 import { el, box, button } from './dom.js';
-import { teamById, formatTime, RETIRE_REASON } from './format.js';
+import { teamById, formatTime, RETIRE_REASON, formatWallet } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { requestStartTyre, controlledCar } from '../sim/race.js';
 import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
@@ -177,6 +177,7 @@ export function renderDriverResult(ctx) {
       box('team-card-meta',
         box('meta-item', el('span', 'meta-label', '경험치'), el('span', 'meta-value', `+${g.xp}`)),
         box('meta-item', el('span', 'meta-label', '훈련 포인트'), el('span', 'meta-value', `+${g.trainingPoints}점 (지금 ${pd.trainingPoints}점)`)),
+        typeof g.pay === 'number' ? box('meta-item', el('span', 'meta-label', '연봉'), el('span', 'meta-value', `+${formatWallet(g.pay)} (지갑 ${formatWallet(pd.money)})`)) : null,
         box('meta-item', el('span', 'meta-label', '팀 신뢰도'), el('span', `meta-value ${g.trust > 0 ? 'ok-text' : g.trust < 0 ? 'warning-text' : ''}`, `${g.trust > 0 ? '+' : ''}${g.trust} → ${pd.trust}`)),
         typeof g.reputation === 'number' ? box('meta-item', el('span', 'meta-label', '평판'), el('span', `meta-value ${g.reputation > 0 ? 'ok-text' : g.reputation < 0 ? 'warning-text' : ''}`, `${g.reputation > 0 ? '+' : ''}${g.reputation} → ${pd.reputation}`)) : null,
       ),
