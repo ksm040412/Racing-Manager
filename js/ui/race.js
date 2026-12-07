@@ -753,7 +753,7 @@ function adviceText(world, d) {
 // 모두에게 중요한 사건 (사건 기록에서 눈에 띄게)
 // 사건 기록 거르기: 중요한 것(날씨·세이프티카·DRS·리타이어·실격 + 내 팀 사건) / 내 팀 / 전체
 const LOG_FILTERS = [['key', '중요'], ['mine', '내 팀'], ['all', '전체']];
-const KEY_EVENTS = ['safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
+const KEY_EVENTS = ['collision', 'safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
 function logShows(e, filter, myIds) {
   if (filter === 'all') return true;
   const mine = e.type === 'reaction' || myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
@@ -871,6 +871,9 @@ function eventItem(world, names, myIds, e) {
     kind = '스타트';
     const diff = e.from - e.to;
     text = `${names.get(e.driverId)} ${e.from}위 → ${e.to}위${diff > 0 ? ` (${diff}계단 상승)` : diff < 0 ? ` (${-diff}계단 하락)` : ''}`;
+  } else if (e.type === 'collision') {
+    kind = '충돌';
+    text = collisionText(names, e);
   } else if (e.type === 'badStart') {
     kind = '스타트';
     text = `${names.get(e.driverId)} 출발 때 바퀴가 헛돌았어요 (${e.loss.toFixed(1)}초 손해)`;
@@ -1153,7 +1156,7 @@ function driverControl(ctx, live, driver, onCommand) {
     const net = rcs.dirty - rcs.slip;
     const netText = net >= 0.05 ? `합쳐서 랩당 약 ${net.toFixed(1)}초 손해` : net <= -0.05 ? `합쳐서 랩당 약 ${(-net).toFixed(1)}초 이득` : '합쳐서 비슷해요';
     const gapText = rcs.gapAhead === null ? '' : `앞차와 ${rcs.gapAhead.toFixed(1)}초 · `;
-    const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', vsc: 'VSC 때문에 닫혀 있어요', restart: '재출발 뒤 2랩 동안 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
+    const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', vsc: 'VSC 때문에 닫혀 있어요', restart: '재출발 뒤 2랩 동안 닫혀 있어요', yellow: '황색기 때문에 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
     const drsText = rcs.drs.on ? `DRS: 앞차 ${rcs.window}초 안이면 DRS 구간(이 서킷 ${drsCount}곳, 온보드에 DRS 표지판·지도에 초록 선)에서 열려 랩당 ${rcs.drsGain.toFixed(1)}초 빨라지고 추월이 쉬워져요` : `DRS: ${drsWhy[rcs.drs.reason] || '닫혀 있어요'}`;
     const drsNow = rcs.last && rcs.last.drs ? 'DRS 열림 · ' : '';
     let line = '';
@@ -1393,7 +1396,7 @@ function radioCallBox(world, race, names, call, after) {
   } else if (call.kind === 'defend') {
     const gap = other ? Math.max(0, other.totalTime - car.totalTime).toFixed(1) : '?';
     say = `뒤차 ${josa(who, '이', '가')} ${gap}초 뒤예요. 타이어가 ${car.tyreLaps - other.tyreLaps}랩 더 새것이라 빨라요.`;
-    labels = { defend: '🛡 막기 (추월 어려워짐, 타이어 조금 더 닳음)', letBy: '↪ 보내 주기 (자리 잃지만 타이어 아낌)', normal: '그냥 평소대로' };
+    labels = { defend: '🛡 막기 (추월 어려워짐, 타이어 조금 더 닳음, 부딪힐 위험 ↑)', letBy: '↪ 보내 주기 (자리 잃지만 타이어 아낌)', normal: '그냥 평소대로' };
   } else if (call.kind === 'planB') {
     const gap = other ? Math.max(0, car.totalTime - other.totalTime).toFixed(1) : '?';
     const next = car.plan[0];
@@ -1416,6 +1419,21 @@ function radioCallBox(world, race, names, call, after) {
   });
   return box('radio-call-card', el('p', 'radio-call-say', `📻 "${say}"`), box('radio-call-actions', ...btns),
     el('p', 'hint', `기본 답(고르지 않으면): ${labels[call.def] || call.def}`));
+}
+
+/** 차끼리 충돌 한 줄 (사건 기록) */
+function collisionText(names, e) {
+  const a = names.get(e.driverId), b = names.get(e.otherId);
+  const loss = (id) => (e.losses && e.losses[id] ? `${e.losses[id].toFixed(1)}초 손해` : '');
+  let res;
+  if (e.outcome === 'bothOut') res = '둘 다 리타이어';
+  else if (e.outcome === 'oneOut') {
+    const outId = e.out[0];
+    const other = outId === e.driverId ? e.otherId : e.driverId;
+    res = `${names.get(outId)} 리타이어, ${names.get(other)} ${loss(other)}`;
+  } else res = `둘 다 차가 부서져 ${a} ${loss(e.driverId)}, ${b} ${loss(e.otherId)}`;
+  const pen = e.penalty ? ` · ${a} ${e.penalty}초 페널티 (부딪힌 책임)` : '';
+  return `💥 ${josa(a, '이', '가')} ${josa(b, '을', '를')} 추월하다 부딪힘 → ${res}${pen}`;
 }
 
 /** 팀 무전 한 줄 (race.js teamRadioLap 메시지) */
@@ -1459,6 +1477,12 @@ function radioText(world, names, m) {
   if (m.type === 'tyreGap') {
     const who = names.get(m.driverId);
     return m.rel === 'ahead' ? `"앞차 ${who} 타이어가 ${m.diff}랩 더 낡았어요. 곧 느려질 거예요, 따라붙어요."` : `"뒤차 ${who} 타이어가 ${m.diff}랩 더 새것이에요. 빨리 올 거예요."`;
+  }
+  if (m.type === 'collision') {
+    const other = names.get(m.otherId);
+    if (m.out) return `"차를 세워요… ${josa(other, '과', '와')} 부딪혀서 더 못 달려요. 괜찮아요?"`;
+    if (m.penalty) return `"${josa(other, '과', '와')} 부딪혔어요! 우리 잘못으로 ${m.penalty}초 페널티예요. 차는 달릴 수 있어요${m.loss ? ` (${m.loss.toFixed(1)}초 손해)` : ''}."`;
+    return `"${josa(other, '과', '와')} 부딪혔어요! ${m.loss ? `차가 부서져 ${m.loss.toFixed(1)}초 손해. ` : ''}계속 달려요, 차 상태 확인 중!"`;
   }
   if (m.type === 'call') return CALL_SHORT[m.kind] || '"중요한 판단이 필요해요."';
   return m.type;
