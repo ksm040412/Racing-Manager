@@ -291,6 +291,55 @@ export function requestPit(world, race, driverId) {
 }
 
 /**
+ * 드라이버 모드: 피트 미루기 요청의 팀 생각 (5단계-28). 상태를 바꾸지 않는다.
+ * 돌려주는 값: null(요청할 수 없음) 또는 { can, why, chance, agree, lap 계획 피트 랩, to 미룬 랩, wear 미룬 랩의 예상 마모 }
+ *   why: 'ok' 요청 가능 / 'noPlan' window랩 안에 계획 피트 없음 / 'wrongTyre' 노면에 안 맞는 타이어 / 'worn' 너무 닳음 / 'pending' 이미 받아 준 피트 요청 있음
+ */
+export function noPitOdds(world, race, driverId) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId || race.finished || car.status !== 'running') return null;
+  const cfg = world.driverMode.noPit;
+  const lapNo = race.lap + 1;
+  if (lapNo >= race.totalLaps) return null;
+  const next = car.plan[0];
+  if (car.pendingPit) return { can: false, why: 'pending' };
+  if (!next || next.lap - lapNo > cfg.window) return { can: false, why: 'noPlan', lap: next ? next.lap : null };
+  if (tyreKind(world, car.tyre) !== conditionTyre(world, race.weather.wetness) || tyreKind(world, next.tyre) !== tyreKind(world, car.tyre)) return { can: false, why: 'wrongTyre', lap: next.lap };
+  const after = car.plan[1] ? car.plan[1].lap - 3 : Infinity; // 그다음 계획 피트와 너무 붙지 않게
+  // 지금까지 랩당 마모로 미룬 랩의 마모를 어림한다. 마모가 maxWear를 넘지 않는 랩까지만 미룬다
+  const perLap = car.tyreLaps > 0 ? Math.max(0.5, car.wear / car.tyreLaps) : 2;
+  const byWear = race.lap + Math.floor((cfg.maxWear - car.wear) / perLap);
+  const to = Math.min(race.totalLaps - 2, next.lap + cfg.delay, after, byWear);
+  if (to <= next.lap) return { can: false, why: byWear <= next.lap ? 'worn' : 'noPlan', lap: next.lap };
+  const wear = Math.round(car.wear + perLap * (to - race.lap));
+  const agree = wear < cfg.agreeWear;
+  return { can: true, why: 'ok', agree, chance: agree ? 100 : race.teamTrust, lap: next.lap, to, wear };
+}
+
+/**
+ * 드라이버 모드 지시: 피트 미루기 요청 (한 랩에 한 번, 5단계-28). "아직 들어가기 싫어요"를 팀에 알린다.
+ * 받아들이면 다음 계획 피트를 noPit.delay랩 미룬다. 세이프티카 중이면 "밖에 남기"(setStayOut)를 쓴다.
+ * 돌려주는 값: { accepted, agree, chance, reason, to } reason: 'ok' | 'declined' | 'already' | 'noPlan' | 'wrongTyre' | 'worn' | 'pending' | 'noCar'
+ */
+export function requestNoPit(world, race, driverId) {
+  const odds = noPitOdds(world, race, driverId);
+  if (!odds) return { accepted: false, reason: 'noCar' };
+  if (!odds.can) return { accepted: false, reason: odds.why };
+  const lapNo = race.lap + 1;
+  race.noPitRequests = race.noPitRequests || [];
+  if (race.noPitRequests.some((r) => r.lap === lapNo)) return { accepted: false, reason: 'already' };
+  const rng = createRng(`nopit:${race.seed}:${race.circuitId}:${lapNo}`);
+  const accepted = odds.agree || rng.chance(odds.chance / 100);
+  race.noPitRequests.push({ lap: lapNo, accepted, agree: odds.agree });
+  const car = controlledCar(race);
+  if (accepted) {
+    car.plan[0].lap = odds.to;
+    race.events.push({ lap: lapNo, type: 'noPit', driverId, from: odds.lap, to: odds.to });
+  }
+  return { accepted, agree: odds.agree, chance: odds.chance, reason: accepted ? 'ok' : 'declined', to: odds.to };
+}
+
+/**
  * 드라이버 모드 지시: 세이프티카 때 "밖에 남기" (피트 안 함). 세이프티카가 끝날 때까지 팀이 일부러 불러들이지 않는다.
  * 노면에 안 맞는 타이어이거나 거의 다 닳았으면(85% 이상) 팀이 그래도 부른다. 이미 받아 준 피트 요청은 취소한다.
  * on: true면 밖에 남기, false면 팀에 맡기기. 돌려주는 값: { ok, reason } reason: 'ok' | 'noSC' | 'noCar'
@@ -592,10 +641,26 @@ export function setRedFlagTyre(world, race, driverId, tyre) {
 export function redFlagTeamTyre(world, race, driverId) {
   const car = findCar(race, driverId);
   if (!car) return null;
-  const want = conditionTyre(world, race.weather.wetness);
-  if (want !== 'dry') return want;
-  if (car.plan[0] && tyreKind(world, car.plan[0].tyre) === 'dry') return car.plan[0].tyre;
-  return tyreKind(world, car.tyre) === 'dry' ? car.tyre : bestDryTyre(world, race, car, race.lap + 1);
+  // 재출발 뒤 몇 랩의 노면(레이더)을 보고 고른다 (5단계-28): 지금 노면만 보면 비가 오는 중에 슬릭을 끼웠다가
+  // 재출발 랩에 바로 인터로 또 들어오는 일이 있었다 (적색기 200번 중 51번)
+  const dry = car.plan[0] && tyreKind(world, car.plan[0].tyre) === 'dry' ? car.plan[0].tyre
+    : tyreKind(world, car.tyre) === 'dry' ? car.tyre : bestDryTyre(world, race, car, race.lap + 1);
+  const h = world.balance.weather.rainHold;
+  const ahead = weatherRadar(world, race).laps.slice(0, h ? h.lookahead : 4);
+  if (!ahead.length) {
+    const want = conditionTyre(world, race.weather.wetness);
+    return want === 'dry' ? dry : want;
+  }
+  const inc = world.balance.incidents;
+  const crashCost = world.balance.weather.adviceCrashCost;
+  const cost = (t) => ahead.reduce((sum, l) => {
+    let c = tyrePace(world, t, l.wetness);
+    if (isDryTyre(world, t) && l.wetness > 20) c += inc.crashBase * (1 + (l.wetness / 100) * inc.wetCrashFactor) * (l.wetness - 20) * inc.slickOnWetPerPoint * crashCost;
+    return sum + c;
+  }, 0);
+  let best = dry;
+  for (const t of ['intermediate', 'wet']) if (world.tyres.compounds[t] && cost(t) < cost(best)) best = t;
+  return best;
 }
 
 /** 적색기 뒤 재출발: 모두 공짜로 타이어를 바꾸고, 순서대로 출발 대열처럼 줄을 선다 */

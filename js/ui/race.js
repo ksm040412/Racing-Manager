@@ -31,6 +31,8 @@ import {
   playerPitsNext,
   setPitGame,
   requestPit,
+  requestNoPit,
+  noPitOdds,
   pitRequestOdds,
   setStayOut,
   setRedFlagTyre,
@@ -887,6 +889,9 @@ function eventItem(world, names, myIds, e) {
     kind = '피트';
     const game = e.game === undefined ? '' : `, 미니게임 ${e.game <= 0 ? '−' : '+'}${Math.abs(e.game).toFixed(2)}초`;
     text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.vsc ? ', VSC 중' : e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${game})`;
+  } else if (e.type === 'noPit') {
+    kind = '피트';
+    text = `${names.get(e.driverId)} 요청으로 피트를 ${e.from}랩 → ${e.to}랩으로 미뤄요`;
   } else if (e.type === 'rainHold') {
     kind = '피트';
     text = `${names.get(e.driverId)} · 약 ${e.inLaps}랩 뒤 비 예보라 계획 피트를 미뤄요 (비가 오면 바로 인터로)`;
@@ -1259,6 +1264,16 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
   const pitAnswer = el('p', 'drv-pit-answer');
   pitAnswer.setAttribute('aria-live', 'polite');
   node.append(pitBtn, pitAnswer);
+  // 피트 미루기 요청 (5단계-28): "아직 들어가기 싫어요"를 팀에 알린다
+  const noPitBtn = button('🚫 피트 미루기 요청', () => {
+    const r = requestNoPit(world, race, driver.id);
+    live.noPitAnswer = { lap: race.lap + 1, ...r };
+    onCommand();
+  }, 'ghost');
+  noPitBtn.classList.add('drv-pit-btn');
+  const noPitAnswer = el('p', 'drv-pit-answer');
+  noPitAnswer.setAttribute('aria-live', 'polite');
+  node.append(noPitBtn, noPitAnswer);
 
   // 팀 무전 선택 (멈춤이 꺼져 있을 때도 여기서 고를 수 있다)
   const callSlot = box('radio-call-slot');
@@ -1318,6 +1333,21 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
       pitAnswer.textContent = `한 랩에 한 번 요청할 수 있어요. ${odds ? pitOddsText(world, odds) : ''}`;
       if (odds && odds.agree) pitAnswer.classList.add('ok-text');
     }
+
+    // 피트 미루기 요청
+    const np = noPitOdds(world, race, driver.id);
+    const npAsked = (race.noPitRequests || []).some((r) => r.lap === lapNo);
+    const na = live.noPitAnswer;
+    noPitBtn.disabled = done || !np || !np.can || npAsked;
+    noPitAnswer.className = 'drv-pit-answer';
+    if (done || !np) noPitAnswer.textContent = '';
+    else if (na && lapNo - na.lap <= 1 && na.accepted) {
+      noPitAnswer.textContent = `✅ ${na.agree ? '팀도 괜찮다고 해요.' : '팀이 받아들였어요.'} 피트를 ${na.to}랩으로 미뤘어요.`;
+      noPitAnswer.classList.add('ok-text');
+    } else if (na && lapNo - na.lap <= 1 && na.reason === 'declined') {
+      noPitAnswer.textContent = "❌ 팀이 계획대로 들어오라고 해요. (다음 랩에 다시 요청할 수 있어요)";
+      noPitAnswer.classList.add('warning-text');
+    } else noPitAnswer.textContent = noPitText(np);
 
     const call = race.radioCall && !done && !live.decision ? race.radioCall : null;
     if (call !== shownCall) {
@@ -1558,6 +1588,16 @@ function radarPanel(world, mini = false) {
     setChildren(notes, ...(mini ? lines.slice(0, 3) : lines).map((t) => el('li', null, t)));
   }
   return { node, refresh };
+}
+
+/** 피트 미루기 요청 전에 보여 줄 팀 생각 (sim noPitOdds 결과) */
+function noPitText(np) {
+  if (np.why === 'noPlan') return np.lap ? `팀 계획 피트(${np.lap}랩)가 아직 멀어요. 5랩 안으로 다가오면 미루기를 요청할 수 있어요.` : '남은 팀 계획 피트가 없어요.';
+  if (np.why === 'pending') return '피트 요청이 이미 받아들여졌어요.';
+  if (np.why === 'wrongTyre') return '노면에 맞는 타이어로 바꿔야 해서 미룰 수 없어요.';
+  if (np.why === 'worn') return '타이어가 많이 닳아서 더 미룰 수 없어요 (팀이 마모 85%까지만 버텨요).';
+  if (np.agree) return `${np.lap}랩 피트를 ${np.to}랩으로 미루고 싶다고 알려요. 팀 계산: 그때 마모 약 ${np.wear}%라 괜찮아요. 요청하면 꼭 받아줘요.`;
+  return `${np.lap}랩 피트를 ${np.to}랩으로 미루고 싶다고 알려요. 팀 계산: 그때 마모 약 ${np.wear}%로 많이 닳아요. 받아줄 확률 약 ${np.chance}%.`;
 }
 
 /** 피트 요청 전에 보여 줄 팀 생각 (sim pitRequestOdds 결과) */

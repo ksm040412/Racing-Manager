@@ -268,6 +268,7 @@ export function validateWorld(world) {
     err('driverMode.offers: count, minRank, salaryNoiseMin, salaryNoiseMax, goals가 필요해요 (마지막 goal의 maxRank는 팀 수 이상)');
   }
   if (!isNum(dm?.start?.trust) || !isNum(dm?.start?.reputation)) err('driverMode.start: trust, reputation이 필요해요');
+  if (!['window', 'delay', 'agreeWear', 'maxWear'].every((k) => isNum(dm?.noPit?.[k]) && dm.noPit[k] >= 0)) err('driverMode.noPit: window, delay, agreeWear, maxWear(0 이상)가 필요해요');
   const rep = dm?.reputation;
   for (const k of ['win', 'podium', 'aboveExpected', 'poorFrom', 'poor', 'softZone', 'fade', 'seasonPoorFrom', 'seasonPoor']) {
     if (!isNum(rep?.[k])) err(`driverMode.reputation.${k}: 숫자가 필요해요`);
