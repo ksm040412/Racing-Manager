@@ -48,10 +48,10 @@ export function checkStrategy(world, circuit, strategy) {
 }
 
 /** 길이 n인 스틴트의 누적 손해 표: cost[n] = 그 타이어로 n랩 달렸을 때 손해 합 */
-function stintCostTable(world, compound, laps, wearFactor) {
+function stintCostTable(world, compound, laps, wearFactor, startWear = 0) {
   const c = world.tyres.compounds[compound];
   const cost = [0];
-  let wear = 0;
+  let wear = startWear;
   for (let n = 1; n <= laps; n++) {
     cost[n] = cost[n - 1] + c.pace + wearPenalty(world, wear);
     wear += c.wearPerLap * wearFactor;
@@ -223,36 +223,48 @@ const REPLAN_WEAR_LIMIT = 80;
  * fromLap: 피트인한 랩. 돌려주는 값: [{ lap, tyre }] (lap은 레이스 랩 번호). 남은 랩이 모자라 규정을 채울 수 없으면 null
  */
 export function planFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1) {
+  const best = bestFromTyre(world, circuit, fromLap, tyre, usedDry, wearFactor);
+  return best ? best.stops : null;
+}
+
+/**
+ * planFromTyre의 계산. startWear: 끼운 타이어의 지금 마모 (새 타이어면 0). 돌려주는 값: { cost 예상 손해(초), stops } 또는 null
+ * 이미 쓰던 타이어(startWear > 0)면 첫 구간이 짧아도 된다 (곧 들어오는 계획).
+ */
+function bestFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1, startWear = 0) {
   const n = circuit.laps - fromLap;
-  if (n <= 0) return usedDry && new Set([...usedDry, tyre].filter((c) => DRY_COMPOUNDS.includes(c))).size < 2 ? null : [];
+  const legal = (...more) => !usedDry || new Set([...usedDry, tyre, ...more].filter((c) => DRY_COMPOUNDS.includes(c))).size >= 2;
+  if (n <= 0) return legal() ? { cost: 0, stops: [] } : null;
   const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
   const tables = {};
   for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, n, wearFactor);
-  const legal = (...more) => !usedDry || new Set([...usedDry, tyre, ...more].filter((c) => DRY_COMPOUNDS.includes(c))).size >= 2;
+  const first = startWear ? stintCostTable(world, tyre, n, wearFactor, startWear) : tables[tyre];
   // 레이스에서는 공격 페이스·더티에어로 계획보다 빨리 닳는다. 한 구간 예상 마모가 이 값을 넘지 않는 계획을 먼저 찾는다
   // (넘으면 팀이 비상 피트를 한 번 더 하게 된다). 그런 계획이 없으면 넘더라도 가장 나은 계획
-  const fits = (c, laps) => world.tyres.compounds[c].wearPerLap * wearFactor * laps <= REPLAN_WEAR_LIMIT;
+  const fits = (c, laps, from = 0) => from + world.tyres.compounds[c].wearPerLap * wearFactor * laps <= REPLAN_WEAR_LIMIT;
   const minStint = 3;
+  const minFirst = startWear ? 1 : minStint;
   const search = (strict) => {
+    const okFirst = (laps) => !strict || fits(tyre, laps, startWear);
     const ok = (c, laps) => !strict || fits(c, laps);
-    let best = legal() && ok(tyre, n) ? { cost: tables[tyre][n], stops: [] } : null;
+    let best = legal() && okFirst(n) ? { cost: first[n], stops: [] } : null;
     const better = (cost) => !best || cost < best.cost;
     for (const b of DRY_COMPOUNDS) {
       if (!legal(b)) continue;
-      for (let p = minStint; p <= n - minStint; p++) {
-        if (!ok(tyre, p) || !ok(b, n - p)) continue;
-        const cost = tables[tyre][p] + tables[b][n - p] + pitCost;
+      for (let p = minFirst; p <= n - minStint; p++) {
+        if (!okFirst(p) || !ok(b, n - p)) continue;
+        const cost = first[p] + tables[b][n - p] + pitCost;
         if (better(cost)) best = { cost, stops: [{ lap: fromLap + p, tyre: b }] };
       }
     }
     for (const b of DRY_COMPOUNDS) {
       for (const c of DRY_COMPOUNDS) {
         if (!legal(b, c)) continue;
-        for (let p1 = minStint; p1 <= n - 2 * minStint; p1++) {
-          if (!ok(tyre, p1)) continue;
+        for (let p1 = minFirst; p1 <= n - 2 * minStint; p1++) {
+          if (!okFirst(p1)) continue;
           for (let p2 = p1 + minStint; p2 <= n - minStint; p2++) {
             if (!ok(b, p2 - p1) || !ok(c, n - p2)) continue;
-            const cost = tables[tyre][p1] + tables[b][p2 - p1] + tables[c][n - p2] + 2 * pitCost;
+            const cost = first[p1] + tables[b][p2 - p1] + tables[c][n - p2] + 2 * pitCost;
             if (better(cost)) best = { cost, stops: [{ lap: fromLap + p1, tyre: b }, { lap: fromLap + p2, tyre: c }] };
           }
         }
@@ -260,6 +272,18 @@ export function planFromTyre(world, circuit, fromLap, tyre, usedDry = null, wear
     }
     return best;
   };
-  const best = search(true) || search(false);
-  return best ? best.stops : null;
+  return search(true) || search(false);
+}
+
+/**
+ * 마른 노면에서 지금(fromLap 끝에) 피트인하면 남은 레이스에서 아끼는 예상 시간 (초, 음수면 손해). 5단계-11 피트 요청 판단.
+ * 그대로 달릴 때: 지금 타이어(마모 curWear)로 시작하는 가장 나은 남은 계획.
+ * 지금 들어갈 때: pitNow(지금 피트 손실, 세이프티카면 싸다) + 새 타이어 newTyre로 시작하는 가장 나은 남은 계획.
+ * usedDry: 지금까지 쓴 마른 타이어 (null이면 규정 없음). 계산할 수 없으면 null
+ */
+export function pitNowGain(world, circuit, fromLap, curTyre, curWear, newTyre, usedDry, wearFactor, pitNow) {
+  const stay = bestFromTyre(world, circuit, fromLap, curTyre, usedDry, wearFactor, curWear);
+  const go = bestFromTyre(world, circuit, fromLap, newTyre, usedDry, wearFactor);
+  if (!stay || !go) return null;
+  return stay.cost - (go.cost + pitNow);
 }

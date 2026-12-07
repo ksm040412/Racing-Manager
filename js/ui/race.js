@@ -31,6 +31,7 @@ import {
   playerPitsNext,
   setPitGame,
   requestPit,
+  pitRequestOdds,
   controlledCar,
   driverPauseReason,
 } from '../sim/race.js';
@@ -388,17 +389,18 @@ export function renderRace(ctx) {
       box('decision-now', el('span', null, '지금 '), tyreTag(world, car.tyre), el('span', null, ` ${car.tyreLaps}랩째 · 마모 ${Math.round(car.wear)}%`)),
       el('span', 'decision-advice', plan));
     const req = button('📻 피트 요청', () => {
-      const r = requestPit(race, car.driverId);
+      const r = requestPit(world, race, car.driverId);
       live.pitAnswer = { lap: lapNo, ...r };
       onCommand();
     }, 'primary');
     req.classList.add('decision-btn');
     req.disabled = !!car.pendingPit || asked;
     const a = live.pitAnswer;
-    let answer = `팀이 받아줄 확률 약 ${race.teamTrust}%. 받아들이면 ${lapNo}랩 끝에 들어가요.`;
-    let cls = 'decision-chosen';
+    const odds = pitRequestOdds(world, race, car.driverId);
+    let answer = odds ? `${pitOddsText(world, odds)} 받아들이면 ${lapNo}랩 끝에 들어가요.` : '';
+    let cls = `decision-chosen${odds && odds.agree ? ' ok-text' : ''}`;
     if (car.pendingPit) {
-      answer = `✅ ${car.pendingPit.request ? '팀이 받아들였어요' : '팀도 들어오라고 해요'}. ${lapNo}랩 끝에 들어와요.`;
+      answer = `✅ ${pitAcceptText(car.pendingPit)} ${lapNo}랩 끝에 들어와요.`;
       cls += ' ok-text';
     } else if (a && a.lap === lapNo && !a.accepted) {
       answer = '❌ 팀이 계획대로 간다고 합니다.';
@@ -1009,7 +1011,7 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
   // 피트 요청
   node.appendChild(el('p', 'field-label', '피트 요청 (팀이 받아들이면 이번 랩 끝에 들어가요)'));
   const pitBtn = button('📻 피트 요청', () => {
-    const r = requestPit(race, driver.id);
+    const r = requestPit(world, race, driver.id);
     live.pitAnswer = { lap: race.lap + 1, ...r };
     onCommand();
   }, 'primary');
@@ -1060,13 +1062,17 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
     pitAnswer.className = 'drv-pit-answer';
     if (done) pitAnswer.textContent = '';
     else if (car.pendingPit) {
-      pitAnswer.textContent = `✅ 팀이 받아들였어요. ${lapNo}랩 끝에 들어와요.`;
+      pitAnswer.textContent = `✅ ${pitAcceptText(car.pendingPit)} ${lapNo}랩 끝에 들어와요.`;
       pitAnswer.classList.add('ok-text');
     } else if (a && a.lap === lapNo && !a.accepted) {
       pitAnswer.textContent = '❌ 팀이 계획대로 간다고 합니다.';
       pitAnswer.classList.add('warning-text');
     } else if (lastLap) pitAnswer.textContent = '마지막 랩에는 피트인할 수 없어요.';
-    else pitAnswer.textContent = `한 랩에 한 번 요청할 수 있어요. 팀이 받아줄 확률 약 ${race.teamTrust}%.`;
+    else {
+      const odds = pitRequestOdds(world, race, driver.id);
+      pitAnswer.textContent = `한 랩에 한 번 요청할 수 있어요. ${odds ? pitOddsText(world, odds) : ''}`;
+      if (odds && odds.agree) pitAnswer.classList.add('ok-text');
+    }
 
     const radio = race.radio || [];
     if (radio.length !== shownRadio) {
@@ -1167,4 +1173,22 @@ function radarPanel(world, mini = false) {
     setChildren(notes, ...(mini ? lines.slice(0, 3) : lines).map((t) => el('li', null, t)));
   }
   return { node, refresh };
+}
+
+/** 피트 요청 전에 보여 줄 팀 생각 (sim pitRequestOdds 결과) */
+function pitOddsText(world, odds) {
+  const tyre = odds.tyre && world.tyres.compounds[odds.tyre] ? world.tyres.compounds[odds.tyre].name : null;
+  if (odds.agree) {
+    if (odds.why === 'wrongTyre') return '팀도 지금 타이어가 노면에 안 맞는다고 봐요. 요청하면 꼭 받아줘요.';
+    return `팀 계산: 지금 ${tyre || '새 타이어'}로 바꾸면 약 ${odds.gain}초 이득. 요청하면 꼭 받아줘요.`;
+  }
+  const calc = odds.gain !== null && odds.gain !== undefined
+    ? `팀 계산: 지금 들어가면 ${odds.gain >= 0 ? `약 ${odds.gain}초 이득 (아주 작음)` : `약 ${-odds.gain}초 손해`}. `
+    : '';
+  if (odds.why === 'sc') return `${calc}받아줄 확률 약 ${odds.chance}% (세이프티카라 평소보다 잘 받아줘요).`;
+  return `${calc}받아줄 확률 약 ${odds.chance}%.`;
+}
+function pitAcceptText(pending) {
+  if (!pending.request) return '팀도 들어오라고 해요.';
+  return pending.agree ? '팀도 같은 생각이에요.' : '팀이 받아들였어요.';
 }

@@ -37,6 +37,7 @@ import {
   usesTwoDryCompounds,
   planDryFinish,
   planFromTyre,
+  pitNowGain,
 } from './strategy.js';
 
 /**
@@ -181,26 +182,71 @@ export function setTyreWish(world, race, driverId, tyre) {
 }
 
 /**
- * 드라이버 모드 지시: 피트 요청. 팀 신뢰도에 비례한 확률로 팀이 받아들인다 (한 랩에 한 번).
- * 받아들이면 이번에 계산할 랩 끝에 들어오고, 타이어는 희망(없으면 다음 계획 타이어)을 노면에 맞춰 팀이 고른다.
- * 돌려주는 값: { accepted, reason } reason: 'ok' | 'declined' | 'lastLap' | 'already' | 'notRunning' | 'noCar'
+ * 드라이버 모드: 지금 피트 요청을 하면 팀이 어떻게 볼지 (5단계-11). 상태를 바꾸지 않는다.
+ * 팀은 확률만 보지 않고 계산한다. 지금 들어가는 게 이득이면(agree) 신뢰도와 상관없이 받아 준다:
+ *   - 마른 노면: 지금 들어가서 새 타이어로 남은 랩을 달리는 것이 그대로 달리는 것보다 driverMode.trust.agreeGain초 넘게 빠름('gain')
+ *     (세이프티카 중이면 피트 손실이 줄어서 이득이 커진다)
+ *   - 노면에 안 맞는 타이어라 바꾸는 게 이득('wrongTyre')
+ * 그 밖에는 신뢰도 확률. 세이프티카 중이면 못 받을 확률이 driverMode.trust.scShare만큼 줄어든다.
+ * 돌려주는 값: { chance 받아줄 확률 %, agree, why: 'gain' | 'wrongTyre' | 'sc' | 'trust', gain 예상 이득 초(계산했을 때, 아니면 null), tyre 끼울 타이어 }
+ * (요청할 수 없으면 null)
  */
-export function requestPit(race, driverId) {
+export function pitRequestOdds(world, race, driverId) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId || race.finished || car.status !== 'running') return null;
+  const lapNo = race.lap + 1;
+  if (lapNo >= race.totalLaps) return null;
+  const underSC = race.safetyCar.lapsLeft > 0;
+  const rules = (world.driverMode && world.driverMode.trust) || {};
+  const advice = adviceFor(world, race, [driverId]).drivers[0];
+  if (advice && advice.wrong && advice.pit) return { chance: 100, agree: true, why: 'wrongTyre', gain: advice.gain, tyre: advice.suggest };
+  const est = advice && advice.wrong ? null : pitGainNow(world, race, car, lapNo);
+  if (est && est.gain >= (rules.agreeGain || 0)) return { chance: 100, agree: true, why: 'gain', gain: Math.round(est.gain), tyre: est.tyre };
+  const trust = race.teamTrust;
+  const chance = underSC ? Math.round(trust + (100 - trust) * (rules.scShare || 0)) : trust;
+  return { chance, agree: false, why: underSC ? 'sc' : 'trust', gain: est ? Math.round(est.gain) : null, tyre: est ? est.tyre : null };
+}
+
+/**
+ * 마른 노면에서 지금 피트 요청이 받아들여지면 아끼는 예상 시간. 끼울 타이어는 decidePit과 같게 고른다
+ * (희망 타이어 → 다음 계획 타이어 → 남은 랩을 버틸 타이어). 돌려주는 값: { gain 초, tyre } 또는 null (젖은 노면 등)
+ */
+function pitGainNow(world, race, car, lapNo) {
+  const want = conditionTyre(world, race.weather.wetness);
+  if (want !== 'dry' || tyreKind(world, car.tyre) !== 'dry') return null;
+  const circuit = findCircuit(world, race.circuitId);
+  const used = race.weather.wetRace ? null : car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
+  const tm = tyreManagementFactor(world, driverTm(world, car));
+  const asked = car.tyreWish;
+  const wish = legalWish(race, car, asked) || (asked && planFromTyre(world, circuit, lapNo, asked, used, tm) ? asked : null);
+  const tyre = wish || (car.plan[0] && car.plan[0].tyre) || bestDryTyre(world, race, car, lapNo);
+  if (tyreKind(world, tyre) !== 'dry') return null;
+  const gain = pitNowGain(world, circuit, lapNo, car.tyre, car.wear, tyre, used, tm, pitCostNow(world, race, car));
+  return gain === null ? null : { gain, tyre };
+}
+
+/**
+ * 드라이버 모드 지시: 피트 요청 (한 랩에 한 번). 팀이 이득이라고 보면 꼭 받아 주고, 아니면 팀 신뢰도에 비례한 확률 (pitRequestOdds).
+ * 받아들이면 이번에 계산할 랩 끝에 들어오고, 타이어는 희망(없으면 다음 계획 타이어)을 노면에 맞춰 팀이 고른다.
+ * 돌려주는 값: { accepted, agree, chance, reason } reason: 'ok' | 'declined' | 'lastLap' | 'already' | 'notRunning' | 'noCar'
+ */
+export function requestPit(world, race, driverId) {
   const car = controlledCar(race);
   if (!car || car.driverId !== driverId) return { accepted: false, reason: 'noCar' };
   if (race.finished || car.status !== 'running') return { accepted: false, reason: 'notRunning' };
   if (race.lap + 1 >= race.totalLaps) return { accepted: false, reason: 'lastLap' };
   const lapNo = race.lap + 1;
   if (car.pendingPit || race.pitRequests.some((r) => r.lap === lapNo)) return { accepted: false, reason: 'already' };
+  const odds = pitRequestOdds(world, race, driverId);
   // 레이스 난수와 따로 뽑아서 다른 차 계산에 영향을 주지 않게
   const rng = createRng(`pitreq:${race.seed}:${race.circuitId}:${lapNo}`);
-  const accepted = rng.chance(race.teamTrust / 100);
-  race.pitRequests.push({ lap: lapNo, accepted });
-  if (accepted) car.pendingPit = { tyre: car.tyreWish, request: true };
-  return { accepted, reason: accepted ? 'ok' : 'declined' };
+  const roll = rng.chance(odds.chance / 100);
+  const accepted = odds.agree || roll;
+  race.pitRequests.push({ lap: lapNo, accepted, agree: odds.agree });
+  if (accepted) car.pendingPit = { tyre: car.tyreWish, request: true, agree: odds.agree };
+  return { accepted, agree: odds.agree, chance: odds.chance, reason: accepted ? 'ok' : 'declined' };
 }
 
-/** 지금 순위대로 정렬된 차 목록 (레이스 상태를 바꾸지 않는다) */
 export function getStandings(race) {
   return [...race.cars].sort((a, b) => a.position - b.position);
 }
