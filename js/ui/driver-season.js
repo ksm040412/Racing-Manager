@@ -117,6 +117,7 @@ function nextPanel(ctx, rv) {
   if (rv.retire.advise) panel.appendChild(box('drv-retire-advice', el('strong', null, '은퇴 권유'), el('p', null, RETIRE_TEXT[rv.retire.reason])));
 
   let go;
+  const retireLink = rv.retire.advise ? null : retireBtn(false); // 권유가 없어도 시즌 끝에는 언제든 은퇴할 수 있다
   if (rv.contractLeft) {
     panel.appendChild(el('p', null, `계약이 ${rv.contract.untilYear}년까지 남아 있어서 다음 시즌에도 같은 팀에서 달려요.`));
     go = button(rv.retire.advise ? '한 시즌 더 뛰기 →' : `${rv.year + 1} 시즌 시작 →`, () => ctx.driverNextSeason(null), 'primary');
@@ -130,7 +131,7 @@ function nextPanel(ctx, rv) {
   }
   go.classList.add('drv-next');
   if (rv.retire.advise) actions.append(retireBtn(false), go);
-  else actions.appendChild(go);
+  else actions.append(go, retireLink);
   panel.appendChild(actions);
   return panel;
 }
@@ -171,7 +172,7 @@ export function renderDriverCareer(ctx) {
   root.appendChild(box('screen-header', box('header-text',
     el('h1', 'screen-title', `${pd.name} 커리어`),
     el('p', 'header-sub', c.retired
-      ? `${c.firstYear}~${c.lastYear} · ${c.retired.age}세에 은퇴 (${WHY_LABEL[c.retired.why]})`
+      ? `${c.firstYear}~${c.lastYear} · ${c.retired.age}세에 은퇴 (${WHY_LABEL[c.retired.why]}${c.retired.mid ? ' · 시즌 중' : ''})`
       : `${c.firstYear}~ · 현역`))));
   root.appendChild(scoreCard(ctx, pd));
   if (c.retired) root.appendChild(coinCard(ctx, pd));
@@ -202,7 +203,7 @@ export function renderDriverCareer(ctx) {
   table.appendChild(head);
   for (const r of c.rows) {
     const tr = el('tr', r.ch ? 'drv-row-champ' : null);
-    tr.append(el('td', null, String(r.y)), el('td', null, teamById(world, r.t).name), el('td', 'num', String(r.a)), el('td', 'num', `${r.ch ? '🏆 ' : ''}${r.p}위`),
+    tr.append(el('td', null, r.part ? `${r.y} (${r.n || 0}레이스, 시즌 중 은퇴)` : String(r.y)), el('td', null, teamById(world, r.t).name), el('td', 'num', String(r.a)), el('td', 'num', `${r.ch ? '🏆 ' : ''}${r.p}위`),
       el('td', 'num', String(r.pts)), el('td', 'num', String(r.w)), el('td', 'num', String(r.pd)), el('td', 'num', r.g ? '✓' : '-'));
     table.appendChild(tr);
   }

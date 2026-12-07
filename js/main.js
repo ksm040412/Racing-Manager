@@ -270,15 +270,18 @@ const ctx = {
     toast(`${out.year} 시즌 시작! ${out.moved ? `${team}로 이적 · ` : ''}${ctx.save.playerDriver.age}세${grow}`);
   },
 
-  /** 드라이버 모드 은퇴: 이번 시즌을 기록하고 커리어 요약으로 */
-  retireDriver() {
+  /** 드라이버 모드 은퇴: 이번 시즌을 기록하고 커리어 요약으로. opts.now: 시즌 중 바로 은퇴 */
+  retireDriver(opts = {}) {
     try {
-      retireDriver(ctx.baseWorld, ctx.save);
+      retireDriver(ctx.baseWorld, ctx.save, opts);
     } catch (err) {
       toast(err.message);
       return;
     }
     ctx.driverChoice = null;
+    ctx.weekend = null; // 시즌 중 은퇴: 하던 레이스 주말은 버린다
+    ctx.lastRace = null;
+    ctx.race = null;
     ctx.commit(ctx.save);
     const coins = recordHall();
     ctx.go('driverCareer');

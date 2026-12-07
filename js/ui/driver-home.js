@@ -1,5 +1,5 @@
 // 드라이버 모드 홈 탭: 다음 레이스와 "레이스 주말 시작", 시즌 목표 막대, 내 드라이버(능력치·경험치·훈련 포인트·신뢰도), 순위, 최근 결과
-import { el, box, button } from './dom.js';
+import { el, box, button, confirmDialog } from './dom.js';
 import { starText } from './format.js';
 import { playerDriverView, driverSeasonView, goalProgress } from '../sim/career.js';
 import { statBars, growthSummary, goalPanel } from './driver-parts.js';
@@ -70,6 +70,27 @@ export function renderDriverHome(ctx) {
     recent.appendChild(list);
   }
 
-  root.append(season, goalPanel(goalProgress(ctx.world, ctx.save)), me, standings, recent);
+  // 시즌 중 은퇴 (원할 때 언제든). 시즌이 끝났으면 시즌 마무리 화면에서 은퇴할 수 있다
+  const parts = [season, goalPanel(goalProgress(ctx.world, ctx.save)), me, standings, recent];
+  if (sv.next) {
+    const careerRaces = driver.history.length > 0 || ctx.save.results.length > 0;
+    const quit = button('지금 은퇴하기', async () => {
+      const ok = await confirmDialog({
+        title: '시즌 중에 은퇴할까요?',
+        message: `${ctx.save.results.length ? `${ctx.save.seasonYear} 시즌은 지금까지 달린 ${ctx.save.results.length}레이스만 기록해요 (시즌 중이라 챔피언·시즌 목표는 없어요).` : `${ctx.save.seasonYear} 시즌은 아직 달린 레이스가 없어서 기록하지 않아요.`}\n은퇴하면 이 드라이버로는 더 달릴 수 없어요. 커리어 점수와 코인을 받고 커리어 요약을 보여줄게요.`,
+        confirmLabel: '은퇴하기',
+        danger: true,
+      });
+      if (ok) ctx.retireDriver({ now: true });
+    }, 'ghost');
+    quit.disabled = !careerRaces;
+    parts.push(box('panel drv-retire-now',
+      el('h2', 'panel-title', '은퇴'),
+      el('p', 'hint', careerRaces
+        ? '원할 때 언제든 은퇴할 수 있어요. 시즌이 끝날 때까지 기다리면 이번 시즌 성적(챔피언·목표)도 기록돼요.'
+        : '첫 레이스를 달린 뒤에 은퇴할 수 있어요.'),
+      quit));
+  }
+  root.append(...parts);
   return root;
 }
