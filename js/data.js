@@ -404,6 +404,10 @@ export function validateWorld(world) {
       || !c.map.every((q) => Array.isArray(q) && q.length === 2 && q.every((v) => isNum(v) && v >= 0 && v <= 100))) {
       err(`${label}: 서킷 맵은 [x, y] 점(0~100) 8~60개여야 해요`);
     }
+    // 온보드 보기 배경 (없으면 사막 낮)
+    if (c.scene !== undefined && (!['desert', 'city', 'green', 'mountain'].includes(c.scene?.theme) || typeof c.scene.night !== 'boolean')) {
+      err(`${label}: 배경(scene)은 theme(desert/city/green/mountain)과 night(true/false)가 있어야 해요`);
+    }
     if (isNum(c.powerWeight) && isNum(c.aeroWeight) && c.powerWeight + c.aeroWeight > 1) {
       err(`${label}: 파워+공력 가중치 합이 1을 넘어요`);
     }
