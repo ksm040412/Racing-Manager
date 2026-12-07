@@ -5,7 +5,7 @@
 // 드라이버 모드는 세이프티카 때만 멈추고, 판단 칸에서 "📻 피트 요청"을 할 수 있다 (5단계-8).
 // 계산은 js/sim/race.js 함수를 불러서 한다. 레이스 상태는 메모리에만 있어서 새로고침하면 처음부터 다시 한다.
 import { el, box, button, setChildren, confirmDialog } from './dom.js';
-import { teamById, teamView, formatTime, weatherNowLabel, RETIRE_REASON, TYRE_KIND_NAME } from './format.js';
+import { josa, teamById, teamView, formatTime, weatherNowLabel, RETIRE_REASON, TYRE_KIND_NAME } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import {
   stepLap,
@@ -33,6 +33,12 @@ import {
   requestPit,
   pitRequestOdds,
   setStayOut,
+  setRedFlagTyre,
+  neutralState,
+  setTyreWish,
+  answerRadioCall,
+  pitTyreChoices,
+  redFlagTeamTyre,
   teamScPitLikely,
   controlledCar,
   driverPauseReason,
@@ -239,12 +245,79 @@ export function renderRace(ctx) {
   const decisionBox = box('decision-sheet');
   root.appendChild(decisionBox);
 
+  // 드라이버 모드: 화면 아래 고정 조작 막대 (5단계-22). 스크롤해도 페이스·피트 요청·멈춤을 바로 누를 수 있다
+  const dock = driverMode ? raceDock() : null;
+  if (dock) {
+    root.appendChild(dock.node);
+    root.classList.add('has-dock');
+  }
+  function raceDock() {
+    const car = controlledCar(race);
+    const paceBtns = {};
+    const paceSeg = box('seg dock-pace');
+    for (const id of PACE_ORDER) {
+      const b = el('button', 'seg-btn', `${DOCK_PACE_ICON[id]} ${world.balance.paceModes[id].name}`);
+      b.type = 'button';
+      b.addEventListener('click', () => { setPaceMode(race, car.driverId, id); onCommand(); });
+      paceBtns[id] = b;
+      paceSeg.appendChild(b);
+    }
+    const pit = el('button', 'btn btn-primary dock-pit');
+    pit.type = 'button';
+    pit.addEventListener('click', () => {
+      const r = requestPit(world, race, car.driverId);
+      live.pitAnswer = { lap: race.lap + 1, ...r };
+      onCommand();
+    });
+    const play = el('button', 'btn btn-ghost dock-play');
+    play.type = 'button';
+    play.addEventListener('click', () => pauseBtn.click());
+    // 가장 최근 팀 무전 한 줄 (누르면 무전 목록으로). 팀이 묻는 중이면 그 질문으로
+    const radioLine = el('button', 'dock-radio');
+    radioLine.type = 'button';
+    radioLine.addEventListener('click', () => {
+      const target = root.querySelector('.radio-call-slot .radio-call-card') || root.querySelector('.drv-race-control .radio-log');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    const node = box('race-dock', radioLine, paceSeg, pit, play);
+    function refresh() {
+      const lapNo = race.lap + 1;
+      const done = race.finished || car.status !== 'running';
+      node.hidden = done;
+      if (done) return;
+      for (const id of PACE_ORDER) {
+        paceBtns[id].className = `seg-btn${car.paceMode === id ? ' seg-on' : ''}`;
+        paceBtns[id].setAttribute('aria-pressed', String(car.paceMode === id));
+      }
+      const asked = (race.pitRequests || []).some((r) => r.lap === lapNo);
+      const a = live.pitAnswer;
+      pit.disabled = !!car.pendingPit || asked || lapNo >= race.totalLaps;
+      pit.textContent = car.pendingPit ? `✅ ${lapNo}랩 피트` : a && a.lap === lapNo && !a.accepted ? '❌ 거절됨' : '📻 피트 요청';
+      play.textContent = live.paused ? '▶' : '❚❚';
+      const msgs = race.radio || [];
+      const last = msgs[msgs.length - 1];
+      if (race.radioCall) {
+        radioLine.textContent = `📻 팀이 묻고 있어요: ${radioText(world, names, { type: 'call', kind: race.radioCall.kind }).replace(/"/g, '')} 눌러서 고르기 ▸`;
+        radioLine.className = 'dock-radio dock-radio-call';
+      } else if (last && last.lap >= race.lap - 2) {
+        radioLine.textContent = `📻 ${last.lap}랩 ${radioText(world, names, last)}`;
+        radioLine.className = 'dock-radio';
+      } else {
+        radioLine.textContent = '📻 팀 무전 대기 중';
+        radioLine.className = 'dock-radio dock-radio-quiet';
+      }
+      play.setAttribute('aria-label', live.paused ? '계속' : '일시정지');
+    }
+    return { node, refresh };
+  }
+
   // ---------- 화면 갱신 ----------
   let shownEvents = -1;
   let shownAlerts = null;
 
   function refreshControls() {
     const done = race.finished;
+    if (dock) dock.refresh();
     lapText.textContent = `랩 ${Math.min(race.lap, race.totalLaps)} / ${race.totalLaps}`;
     if (done) statusText.textContent = '체커기! 레이스 종료';
     else if (race.lap === 0) statusText.textContent = live.paused ? '출발 대기' : '출발!';
@@ -254,7 +327,9 @@ export function renderRace(ctx) {
     const wx = weatherNowLabel(now, race.weather.sky);
     wxChip.textContent = `${wx.icon} ${wx.label}${now.wetness > 0 ? ` · 젖음 ${now.wetness}%` : ''}`;
     wxChip.className = `wx-chip${now.rain > 0 ? ' wx-rain' : now.wetness > 0 ? ' wx-wet' : ''}`;
-    scChip.style.display = !done && race.safetyCar.lapsLeft > 0 ? '' : 'none';
+    const flag = done ? null : race.redFlag ? ['🟥 적색기', 'flag-red'] : race.safetyCar.lapsLeft > 0 ? ['SC 세이프티카', ''] : race.vsc && race.vsc.lapsLeft > 0 ? ['VSC 가상 세이프티카', ''] : race.yellowLap === race.lap + 1 ? ['🟨 황색기', 'flag-yellow'] : null;
+    scChip.style.display = flag ? '' : 'none';
+    if (flag) { scChip.textContent = flag[0]; scChip.className = `sc-chip${flag[1] ? ` ${flag[1]}` : ''}`; }
     if (done) {
       setChildren(controls, resultBtn);
       return;
@@ -355,6 +430,14 @@ export function renderRace(ctx) {
       setChildren(decisionBox);
       return;
     }
+    if (race.redFlag) {
+      setChildren(decisionBox, ...redFlagDecision(dp));
+      return;
+    }
+    if (dp.driverMode && race.radioCall && !neutralState(race)) {
+      setChildren(decisionBox, ...radioCallDecision());
+      return;
+    }
     if (dp.driverMode) {
       setChildren(decisionBox, ...driverDecision(dp));
       return;
@@ -407,15 +490,82 @@ export function renderRace(ctx) {
     setChildren(decisionBox, ...parts);
   }
 
+  /** 팀 무전 선택 판단 칸 (5단계-22): 팀이 묻는 말과 고를 버튼. 누르면 바로 다시 달린다 */
+  function radioCallDecision() {
+    const call = race.radioCall;
+    const parts = [box('decision-head',
+      el('strong', 'decision-title', '📻 팀 무전 · 지금 정해야 해요'),
+      el('span', 'decision-sub', '아래 버튼 중 하나를 누르면 바로 다시 달려요. (▶ 계속을 누르면 팀이 정한 기본 답으로 가요)'))];
+    parts.push(radioCallBox(world, race, names, call, () => {
+      live.paused = false;
+      live.decision = null;
+      onCommand();
+      refreshControls();
+      refreshDecision();
+      schedule(0);
+    }));
+    const go = button('▶ 계속 (기본 답)', () => {
+      live.paused = false;
+      live.decision = null;
+      refreshControls();
+      refreshDecision();
+      schedule(0);
+    });
+    go.classList.add('decision-go');
+    parts.push(box('decision-foot', go));
+    return parts;
+  }
+
+  /** 적색기 판단 칸: 내 드라이버마다 재출발 타이어 고르기 (공짜 교체). 고르지 않으면 팀이 고른 타이어 */
+  function redFlagDecision(dp) {
+    const rf = race.redFlag;
+    const parts = [box('decision-head',
+      el('strong', 'decision-title', decisionTitle(world, dp) || '🟥 적색기! 레이스 중단'),
+      el('span', 'decision-sub', '모두 피트 레인에 줄을 섰어요. 재출발 때 타이어를 공짜로 바꿔요. 끼울 타이어를 고른 뒤 ▶ 계속을 누르면 순서대로 다시 출발해요.'))];
+    const ids = driverMode ? [controlledCar(race) && controlledCar(race).driverId].filter(Boolean) : myIds;
+    for (const id of ids) {
+      const car = race.cars.find((c) => c.driverId === id);
+      if (!car || car.status !== 'running') continue;
+      const team = redFlagTeamTyre(world, race, id);
+      const picked = rf.tyres[id] || team;
+      const kinds = Object.keys(world.tyres.compounds).filter((t) => world.tyres.compounds[t].dry === world.tyres.compounds[team].dry);
+      const btns = kinds.map((t) => {
+        const b = el('button', `btn ${picked === t ? 'btn-primary' : 'btn-ghost'} decision-btn`);
+        b.type = 'button';
+        b.append(tyreTag(world, t), el('span', null, ` ${world.tyres.compounds[t].name}${t === team ? ' (팀 추천)' : ''}`));
+        b.setAttribute('aria-pressed', String(picked === t));
+        b.addEventListener('click', () => { setRedFlagTyre(world, race, id, t); onCommand(); });
+        return b;
+      });
+      parts.push(box('decision-row',
+        box('decision-info',
+          teamTag(teamById(world, car.teamId), names.get(id)),
+          box('decision-now', el('span', null, `${car.position}위 · 지금 `), tyreTag(world, car.tyre), el('span', null, ` 마모 ${Math.round(car.wear)}%`))),
+        box('decision-actions', ...btns),
+        el('p', 'decision-chosen ok-text', `재출발 타이어: ${world.tyres.compounds[picked].name} (새 타이어)`)));
+    }
+    const go = button('▶ 계속 (재출발)', () => {
+      live.paused = false;
+      live.decision = null;
+      refreshControls();
+      refreshDecision();
+      schedule(0);
+    }, 'primary');
+    go.classList.add('decision-go');
+    parts.push(box('decision-foot', go));
+    return parts;
+  }
+
   /** 드라이버 모드 판단 칸: 세이프티카가 나왔다는 것, 내 타이어·팀 계획, 📻 피트 요청, 계속 */
   function driverDecision(dp) {
     const car = controlledCar(race);
     const lapNo = race.lap + 1;
     const asked = (race.pitRequests || []).some((r) => r.lap === lapNo);
     const nameOf = (id) => world.tyres.compounds[id].name;
+    const scName = neutralState(race) === 'vsc' ? '가상 세이프티카(VSC)' : '세이프티카';
     const parts = [box('decision-head',
       el('strong', 'decision-title', decisionTitle(world, dp)),
-      el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 세이프티카 때 들어가면 시간을 덜 잃어요. 들어가고 싶으면 📻 피트 요청, 들어가기 싫으면 🚫 밖에 남기를 누른 뒤 ▶ 계속을 누르세요.`))];
+      el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. ${scName} 때 들어가면 시간을 덜 잃어요. 끼울 타이어를 고르고, 들어가고 싶으면 📻 피트 요청, 들어가기 싫으면 🚫 밖에 남기를 누른 뒤 ▶ 계속을 누르세요.`))];
     const plan = car.pendingPit
       ? `팀 계획: ${lapNo}랩 끝에 피트인 · 남은 전략은 새 타이어에 맞게 다시 짜요`
       : car.plan.length ? `팀 계획: ${car.plan.map((x) => `${x.lap}랩 ${nameOf(x.tyre)}`).join(' → ')}` : '팀 계획: 남은 피트 없음';
@@ -448,12 +598,14 @@ export function renderRace(ctx) {
     });
     stay.classList.add('decision-btn');
     if (car.stayOut) {
-      answer = '🚫 이번 세이프티카 동안 밖에 남아요. 팀이 불러들이지 않아요 (타이어가 아주 닳으면 예외).';
+      answer = `🚫 이번 ${scName} 동안 밖에 남아요. 팀이 불러들이지 않아요 (타이어가 아주 닳으면 예외).`;
       cls = 'decision-chosen ok-text';
     } else if (!car.pendingPit && teamScPitLikely(world, race, car.driverId)) {
-      answer = `팀 생각: 이번 세이프티카 때 불러들일 수 있어요. 싫으면 "밖에 남기"를 누르세요. ${answer}`;
+      answer = `팀 생각: 이번 ${scName} 때 불러들일 수 있어요. 싫으면 "밖에 남기"를 누르세요. ${answer}`;
     }
-    const row = box('decision-row', info, box('decision-actions', req, stay), el('p', cls, answer));
+    const wishPick = tyreWishPicker(world, race, car.driverId, onCommand);
+    wishPick.refresh();
+    const row = box('decision-row', info, wishPick.node, box('decision-actions', req, stay), el('p', cls, answer));
     parts.push(row);
     const go = button('▶ 계속', () => {
       live.paused = false;
@@ -463,7 +615,7 @@ export function renderRace(ctx) {
       schedule(0);
     }, 'primary');
     go.classList.add('decision-go');
-    parts.push(box('decision-foot', go, el('span', 'hint', '세이프티카가 나올 때마다 자동으로 멈춰요. 위쪽 "자동 멈춤" 스위치로 끌 수 있어요.')));
+    parts.push(box('decision-foot', go, el('span', 'hint', '세이프티카·VSC·적색기 때 자동으로 멈춰요. 위쪽 "자동 멈춤" 스위치로 끌 수 있어요.')));
     return parts;
   }
 
@@ -486,6 +638,7 @@ export function renderRace(ctx) {
 
   // 사용자가 지시를 내리면 바로 다시 그린다
   function onCommand() {
+    if (dock) dock.refresh();
     refreshDecision();
     refreshAlerts();
     refreshTable();
@@ -562,6 +715,8 @@ function decisionTitle(world, dp) {
   const texts = [];
   for (const e of dp.reasons) {
     if (e.type === 'safetyCar') texts.push(`🚨 세이프티카 출동! 피트 손실 약 ${e.normalPitLoss}초 → ${e.pitLoss}초`);
+    else if (e.type === 'vsc') texts.push(`🟡 가상 세이프티카(VSC)! 피트 손실 약 ${e.normalPitLoss}초 → ${e.pitLoss}초`);
+    else if (e.type === 'redFlag') texts.push(e.reason === 'rain' ? '🟥 적색기! 비가 너무 많이 와서 레이스 중단' : '🟥 적색기! 큰 사고로 레이스 중단');
     else if (e.type === 'trackSoon') {
       let sky;
       if (e.rainNext > e.rainNow) sky = e.rainNow === 0 ? '🌧 비가 오기 시작해요' : '🌧 비가 강해지고 있어요';
@@ -598,7 +753,7 @@ function adviceText(world, d) {
 // 모두에게 중요한 사건 (사건 기록에서 눈에 띄게)
 // 사건 기록 거르기: 중요한 것(날씨·세이프티카·DRS·리타이어·실격 + 내 팀 사건) / 내 팀 / 전체
 const LOG_FILTERS = [['key', '중요'], ['mine', '내 팀'], ['all', '전체']];
-const KEY_EVENTS = ['safetyCar', 'safetyCarIn', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
+const KEY_EVENTS = ['safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
 function logShows(e, filter, myIds) {
   if (filter === 'all') return true;
   const mine = e.type === 'reaction' || myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
@@ -606,7 +761,7 @@ function logShows(e, filter, myIds) {
   return mine || KEY_EVENTS.includes(e.type);
 }
 
-const ALERT_EVENTS = ['safetyCar', 'safetyCarIn', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange'];
+const ALERT_EVENTS = ['safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange'];
 
 /** 알림 한 줄 (raceAlerts 결과 하나) */
 function alertItem(world, names, a) {
@@ -614,6 +769,16 @@ function alertItem(world, names, a) {
     return box('race-alert alert-sc',
       el('strong', null, `🚨 세이프티카 출동! (${a.lapsLeft}랩 남음)`),
       el('span', null, ` 지금 피트인하면 유리해요: 피트 손실 약 ${a.normalPitLoss}초 → ${a.pitLoss}초. 추월 금지, 간격이 좁혀져요.`));
+  }
+  if (a.type === 'vsc') {
+    return box('race-alert alert-sc',
+      el('strong', null, `🟡 가상 세이프티카(VSC) (${a.lapsLeft}랩 남음)`),
+      el('span', null, ` 모두 정해진 느린 속도로 달려 간격은 그대로예요. 추월 금지. 피트 손실 약 ${a.normalPitLoss}초 → ${a.pitLoss}초.`));
+  }
+  if (a.type === 'redFlag') {
+    return box('race-alert alert-red',
+      el('strong', null, '🟥 적색기: 레이스 중단'),
+      el('span', null, ' 모두 피트 레인에 줄을 서요. 타이어를 공짜로 바꾸고 순서대로 다시 출발해요.'));
   }
   if (a.type === 'wetStart') {
     return box('race-alert alert-rain',
@@ -683,7 +848,7 @@ function trackBar(world, myIds) {
 function eventItem(world, names, myIds, e) {
   const mine = e.type === 'reaction' || myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
   const alert = ALERT_EVENTS.includes(e.type);
-  const sc = e.type === 'safetyCar' || e.type === 'safetyCarIn';
+  const sc = ['safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow'].includes(e.type);
   const li = el('li', `event${mine ? ' event-mine' : ''}${alert ? (sc ? ' event-alert-sc' : ' event-alert') : ''}`);
   li.appendChild(el('span', 'event-lap', `${e.lap}랩`));
   const tyreName = (id) => (world.tyres.compounds[id] ? world.tyres.compounds[id].name : id);
@@ -717,7 +882,7 @@ function eventItem(world, names, myIds, e) {
   } else if (e.type === 'pit') {
     kind = '피트';
     const game = e.game === undefined ? '' : `, 미니게임 ${e.game <= 0 ? '−' : '+'}${Math.abs(e.game).toFixed(2)}초`;
-    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${game})`;
+    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.vsc ? ', VSC 중' : e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${game})`;
   } else if (e.type === 'fastestLap') {
     kind = '최고 랩';
     text = `${names.get(e.driverId)} ${formatTime(e.time)}`;
@@ -733,6 +898,21 @@ function eventItem(world, names, myIds, e) {
   } else if (e.type === 'safetyCarIn') {
     kind = 'SC';
     text = '세이프티카가 들어가요. 다음 랩부터 다시 경주!';
+  } else if (e.type === 'yellow') {
+    kind = '황색기';
+    text = `🟨 ${e.cause ? `${names.get(e.cause)} 사고 지점` : '사고 지점'} 황색기: 다음 랩 그 구간은 천천히, 추월 금지`;
+  } else if (e.type === 'vsc') {
+    kind = 'VSC';
+    text = `🟡 가상 세이프티카 ${e.laps}랩${e.cause ? ` (${names.get(e.cause)} 차를 치우는 중)` : ''}. 간격 그대로, 추월 금지. 피트 손실 약 ${e.normalPitLoss}초 → ${e.pitLoss}초`;
+  } else if (e.type === 'vscIn') {
+    kind = 'VSC';
+    text = 'VSC가 끝나요. 다음 랩부터 다시 경주!';
+  } else if (e.type === 'redFlag') {
+    kind = '적색기';
+    text = e.reason === 'rain' ? '🟥 적색기! 비가 너무 많이 와서 레이스 중단. 모두 피트 레인에 줄을 서요' : `🟥 적색기! ${e.cause ? `${names.get(e.cause)} 큰 사고` : '큰 사고'}로 레이스 중단. 모두 피트 레인에 줄을 서요`;
+  } else if (e.type === 'restart') {
+    kind = '재출발';
+    text = '타이어를 바꾸고 순서대로 다시 출발! (출발 대열처럼 간격이 좁아요)';
   } else if (e.type === 'rainStart') {
     kind = '날씨';
     text = e.rain >= 2 ? '🌧 강한 비가 내리기 시작했어요' : '🌦 비가 내리기 시작했어요';
@@ -973,7 +1153,7 @@ function driverControl(ctx, live, driver, onCommand) {
     const net = rcs.dirty - rcs.slip;
     const netText = net >= 0.05 ? `합쳐서 랩당 약 ${net.toFixed(1)}초 손해` : net <= -0.05 ? `합쳐서 랩당 약 ${(-net).toFixed(1)}초 이득` : '합쳐서 비슷해요';
     const gapText = rcs.gapAhead === null ? '' : `앞차와 ${rcs.gapAhead.toFixed(1)}초 · `;
-    const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
+    const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', vsc: 'VSC 때문에 닫혀 있어요', restart: '재출발 뒤 2랩 동안 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
     const drsText = rcs.drs.on ? `DRS: 앞차 ${rcs.window}초 안이면 DRS 구간(이 서킷 ${drsCount}곳, 온보드에 DRS 표지판·지도에 초록 선)에서 열려 랩당 ${rcs.drsGain.toFixed(1)}초 빨라지고 추월이 쉬워져요` : `DRS: ${drsWhy[rcs.drs.reason] || '닫혀 있어요'}`;
     const drsNow = rcs.last && rcs.last.drs ? 'DRS 열림 · ' : '';
     let line = '';
@@ -1067,10 +1247,16 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
     onCommand();
   }, 'primary');
   pitBtn.classList.add('drv-pit-btn');
+  const wishPick = tyreWishPicker(world, race, driver.id, onCommand);
+  node.appendChild(wishPick.node);
   const pitAnswer = el('p', 'drv-pit-answer');
   pitAnswer.setAttribute('aria-live', 'polite');
   node.append(pitBtn, pitAnswer);
 
+  // 팀 무전 선택 (멈춤이 꺼져 있을 때도 여기서 고를 수 있다)
+  const callSlot = box('radio-call-slot');
+  node.appendChild(callSlot);
+  let shownCall = null;
   // 팀 무전
   const radioList = el('ol', 'radio-log');
   radioList.setAttribute('aria-live', 'polite');
@@ -1109,6 +1295,7 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
     const asked = (race.pitRequests || []).some((r) => r.lap === lapNo);
     const lastLap = lapNo >= race.totalLaps;
     pitBtn.disabled = done || lastLap || !!car.pendingPit || asked;
+    wishPick.refresh();
     const a = live.pitAnswer;
     pitAnswer.className = 'drv-pit-answer';
     if (done) pitAnswer.textContent = '';
@@ -1125,6 +1312,11 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
       if (odds && odds.agree) pitAnswer.classList.add('ok-text');
     }
 
+    const call = race.radioCall && !done && !live.decision ? race.radioCall : null;
+    if (call !== shownCall) {
+      shownCall = call;
+      setChildren(callSlot, ...(call ? [radioCallBox(world, race, names, call, onCommand)] : []));
+    }
     const radio = race.radio || [];
     if (radio.length !== shownRadio) {
       shownRadio = radio.length;
@@ -1137,6 +1329,93 @@ function driverModeControl(ctx, live, driver, names, onCommand) {
     }
   }
   return { node, refresh };
+}
+
+/**
+ * 피트 요청 타이어 고르기 (5단계-22): 소프트/미디엄/하드 버튼 + 팀 계산. 젖은 노면이면 숨긴다 (팀이 노면에 맞춰 고름).
+ * 돌려주는 값: { node, refresh }
+ */
+function tyreWishPicker(world, race, driverId, onCommand) {
+  const node = box('tyre-wish');
+  const label = el('p', 'field-label', '끼울 타이어');
+  const seg = box('seg tyre-wish-seg');
+  const btns = {};
+  const note = el('p', 'hint tyre-wish-note');
+  node.append(label, seg, note);
+  function refresh() {
+    const tc = pitTyreChoices(world, race, driverId);
+    node.hidden = !tc;
+    if (!tc) return;
+    const chosen = tc.wish || tc.team;
+    for (const c of tc.choices) {
+      let b = btns[c.tyre];
+      if (!b) {
+        b = el('button', 'seg-btn tyre-wish-btn');
+        b.type = 'button';
+        b.addEventListener('click', () => {
+          const cur = pitTyreChoices(world, race, driverId);
+          setTyreWish(world, race, driverId, cur && c.tyre === cur.team ? null : c.tyre);
+          onCommand();
+        });
+        btns[c.tyre] = b;
+        seg.appendChild(b);
+      }
+      const gain = c.gain === null ? '' : c.gain >= 0 ? `+${c.gain}초` : `${c.gain}초`;
+      setChildren(b, tyreTag(world, c.tyre), el('span', 'tw-name', world.tyres.compounds[c.tyre].name),
+        el('span', `tw-gain ${c.gain === null ? '' : c.gain >= 0 ? 'ok-text' : 'warning-text'}`, c.tyre === tc.team ? `팀 ${gain}` : gain));
+      b.classList.toggle('seg-on', chosen === c.tyre);
+      b.setAttribute('aria-pressed', String(chosen === c.tyre));
+    }
+    note.textContent = '숫자: 지금 들어가면 팀 계산 (+ 이득 / − 손해). "팀" = 팀 계획.';
+  }
+  return { node, refresh };
+}
+
+const CALL_SHORT = {
+  teamOrder: '"팀 오더 요청이에요. 아래에서 골라요."',
+  defend: '"뒤차가 빠르게 다가와요. 막을지 보낼지 골라요."',
+  planB: '"플랜 B 제안! 일찍 들어갈지 골라요."',
+  extend: '"타이어가 좋아요. 피트를 늦출지 골라요."',
+  pushEnd: '"막판이에요. 밀어붙일지 골라요."',
+};
+
+/** 팀 무전 선택 (race.radioCall) 상자: 팀이 하는 말 + 고르는 버튼 */
+function radioCallBox(world, race, names, call, after) {
+  const car = controlledCar(race);
+  const other = call.otherId ? race.cars.find((c) => c.driverId === call.otherId) : null;
+  const who = other ? names.get(other.driverId) : '';
+  const tyre = (id) => (id && world.tyres.compounds[id] ? world.tyres.compounds[id].name : '새 타이어');
+  let say = '';
+  let labels = {};
+  if (call.kind === 'teamOrder') {
+    say = `팀메이트 ${josa(who, '이', '가')} ${car.tyreLaps - other.tyreLaps}랩 더 새 타이어로 바로 뒤에 붙었어요. 팀은 자리를 바꿔 주길 원해요.`;
+    labels = { obey: '🤝 양보하기 (팀 신뢰 올라감)', refuse: '✋ 거절하기 (팀 신뢰 내려감)' };
+  } else if (call.kind === 'defend') {
+    const gap = other ? Math.max(0, other.totalTime - car.totalTime).toFixed(1) : '?';
+    say = `뒤차 ${josa(who, '이', '가')} ${gap}초 뒤예요. 타이어가 ${car.tyreLaps - other.tyreLaps}랩 더 새것이라 빨라요.`;
+    labels = { defend: '🛡 막기 (추월 어려워짐, 타이어 조금 더 닳음)', letBy: '↪ 보내 주기 (자리 잃지만 타이어 아낌)', normal: '그냥 평소대로' };
+  } else if (call.kind === 'planB') {
+    const gap = other ? Math.max(0, car.totalTime - other.totalTime).toFixed(1) : '?';
+    const next = car.plan[0];
+    say = `플랜 B 제안: 앞차 ${josa(who, '과', '와')} ${gap}초. 계획보다 일찍 들어가면 새 타이어로 앞지를 수 있어요 (언더컷). 팀 계산: 지금 들어가면 ${call.gain >= 0 ? `약 ${call.gain}초 이득` : `약 ${-call.gain}초 손해`}지만 자리를 바꿀 기회예요.`;
+    labels = { boxNow: `📦 플랜 B: 이번 랩 끝 피트인 (${tyre(call.tyre)})`, planA: `플랜 A 그대로 (${next ? `${next.lap}랩 피트` : '계획대로'})` };
+  } else if (call.kind === 'extend') {
+    say = `타이어가 아직 좋아요 (마모 ${call.wear}%). 피트를 ${call.laps}랩 늦추면 나중에 더 새 타이어로 달릴 수 있어요 (오버컷).`;
+    labels = { extend: `⏩ ${call.laps}랩 더 버티기 (${call.pitLap + call.laps}랩 피트)`, planA: `계획대로 ${call.pitLap}랩 피트` };
+  } else if (call.kind === 'pushEnd') {
+    say = `남은 ${race.totalLaps - race.lap}랩, 앞차 ${who}까지 ${call.gap.toFixed(1)}초! 끝까지 밀어붙일까요?`;
+    labels = { push: '🔥 공격 모드로 끝까지 (실수·마모 위험)', keep: '지금 페이스 유지' };
+  }
+  const btns = call.options.map((o) => {
+    const b = button(labels[o] || o, () => {
+      answerRadioCall(world, race, o);
+      after();
+    }, o === call.options[0] ? 'primary' : 'ghost');
+    b.classList.add('radio-call-btn');
+    return b;
+  });
+  return box('radio-call-card', el('p', 'radio-call-say', `📻 "${say}"`), box('radio-call-actions', ...btns),
+    el('p', 'hint', `기본 답(고르지 않으면): ${labels[call.def] || call.def}`));
 }
 
 /** 팀 무전 한 줄 (race.js teamRadioLap 메시지) */
@@ -1157,10 +1436,36 @@ function radioText(world, names, m) {
   }
   if (m.type === 'finish') return m.status === 'finished' ? `"체커기! ${m.position}위로 들어왔어요. 수고했어요!"` : '"레이스가 끝났어요."';
   if (m.type === 'out') return `"차를 세워요. 리타이어예요 (${RETIRE_REASON[m.reason] || '문제'})."`;
+  if (m.type === 'flag') {
+    const f = {
+      yellow: '"황색기! 앞에 사고가 났어요. 그 구간은 추월 금지, 속도 줄여요."',
+      vsc: `"VSC, VSC! 모두 정해진 속도로 달려요. 간격은 그대로예요. 지금 피트인하면 ${m.pitLoss ?? '?'}초만 잃어요 (평소 ${m.normalPitLoss ?? '?'}초)."`,
+      vscIn: '"VSC 끝! 다시 레이스, 밀어붙여요!"',
+      safetyCar: `"세이프티카 출동! 뒤에 줄을 서요. 피트 손실이 ${m.pitLoss ?? '?'}초로 줄었어요."`,
+      safetyCarIn: '"세이프티카가 이번 랩에 들어가요. 재출발 준비!"',
+      redFlag: m.reason === 'rain' ? '"적색기! 비가 너무 많이 와요. 피트 레인으로 천천히 들어와요."' : '"적색기! 큰 사고예요. 피트 레인으로 천천히 들어와요."',
+      restart: '"재출발! 새 타이어로 출발 대열에서 다시 시작해요. 첫 코너 조심!"',
+    };
+    return f[m.flag] || m.flag;
+  }
+  if (m.type === 'rivalPit') {
+    const who = names.get(m.driverId);
+    return m.rel === 'behind'
+      ? `"뒤차 ${josa(who, '이', '가')} 피트인했어요 (${tyre(m.tyre)}). 언더컷 조심, 새 타이어라 빨라질 거예요!"`
+      : `"앞차 ${josa(who, '이', '가')} 피트인했어요 (${tyre(m.tyre)}). 지금 빈 도로에서 시간을 벌어요!"`;
+  }
+  if (m.type === 'pb') return m.overall ? `"가장 빠른 랩! ${formatTime(m.time)}. 전체 1등 기록이에요!"` : `"개인 최고 랩 ${formatTime(m.time)}. 좋아요, 그대로!"`;
+  if (m.type === 'rainSoon') return `"레이더에 비가 보여요. 약 ${m.inLaps}랩 뒤${m.heavy ? ' 강한 비' : ''}. 타이어 판단 준비해요."`;
+  if (m.type === 'tyreGap') {
+    const who = names.get(m.driverId);
+    return m.rel === 'ahead' ? `"앞차 ${who} 타이어가 ${m.diff}랩 더 낡았어요. 곧 느려질 거예요, 따라붙어요."` : `"뒤차 ${who} 타이어가 ${m.diff}랩 더 새것이에요. 빨리 올 거예요."`;
+  }
+  if (m.type === 'call') return CALL_SHORT[m.kind] || '"중요한 판단이 필요해요."';
   return m.type;
 }
 
 const RAIN_ICON = ['☀', '🌦', '🌧'];
+const DOCK_PACE_ICON = { attack: '🔥', normal: '⏺', save: '🌿' };
 const KIND_SHORT = { dry: '마름', intermediate: '인터', wet: '웨트' };
 const KIND_COLOR = { dry: '#f2f2f2', intermediate: '#3ddc84', wet: '#3d8bff' };
 const STRIP_LAPS = 10;
@@ -1236,7 +1541,7 @@ function pitOddsText(world, odds) {
   const calc = odds.gain !== null && odds.gain !== undefined
     ? `팀 계산: 지금 들어가면 ${odds.gain >= 0 ? `약 ${odds.gain}초 이득 (아주 작음)` : `약 ${-odds.gain}초 손해`}. `
     : '';
-  if (odds.why === 'sc') return `${calc}받아줄 확률 약 ${odds.chance}% (세이프티카라 평소보다 잘 받아줘요).`;
+  if (odds.why === 'sc') return `${calc}받아줄 확률 약 ${odds.chance}% (세이프티카·VSC 중이라 평소보다 잘 받아줘요).`;
   return `${calc}받아줄 확률 약 ${odds.chance}%.`;
 }
 function pitAcceptText(pending) {

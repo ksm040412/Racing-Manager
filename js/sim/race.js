@@ -143,6 +143,9 @@ export function createRace(world, options) {
       rainLaps: 0,
     },
     safetyCar: { lapsLeft: 0, count: 0, laps: [] },
+    vsc: { lapsLeft: 0, count: 0, laps: [] }, // 가상 세이프티카 (5단계-22)
+    redFlags: 0, // 적색기 횟수. 중단 중이면 redFlag: { lap, reason, tyres: { driverId: 희망 타이어 } }
+    yellowLap: 0, // 이 랩은 사고 지점 황색기 (추월이 어렵고 조금 느리다)
     drs: false, // 지금 DRS를 쓸 수 있는지 (바뀔 때 사건 기록)
     ...(controlled
       ? { controlledDriverId: controlledId, teamTrust: clampTrust(options.teamTrust ?? 50), pitRequests: [] }
@@ -187,6 +190,8 @@ export function setTyreWish(world, race, driverId, tyre) {
     return true;
   }
   car.tyreWish = tyre;
+  // 이미 받아 준 피트 요청이면 끼울 타이어도 바꾼다
+  if (car.pendingPit && car.pendingPit.request) car.pendingPit.tyre = tyre;
   return true;
 }
 
@@ -205,7 +210,7 @@ export function pitRequestOdds(world, race, driverId) {
   if (!car || car.driverId !== driverId || race.finished || car.status !== 'running') return null;
   const lapNo = race.lap + 1;
   if (lapNo >= race.totalLaps) return null;
-  const underSC = race.safetyCar.lapsLeft > 0;
+  const underSC = !!neutralState(race);
   const rules = (world.driverMode && world.driverMode.trust) || {};
   const advice = adviceFor(world, race, [driverId]).drivers[0];
   if (advice && advice.wrong && advice.pit) return { chance: 100, agree: true, why: 'wrongTyre', gain: advice.gain, tyre: advice.suggest };
@@ -232,6 +237,29 @@ function pitGainNow(world, race, car, lapNo) {
   if (tyreKind(world, tyre) !== 'dry') return null;
   const gain = pitNowGain(world, circuit, lapNo, car.tyre, car.wear, tyre, used, tm, pitCostNow(world, race, car));
   return gain === null ? null : { gain, tyre };
+}
+
+/**
+ * 드라이버 모드: 피트 요청할 때 고를 수 있는 타이어와 팀 계산 (5단계-22). 상태를 바꾸지 않는다.
+ * 마른 노면일 때만 (젖은 노면이면 팀이 노면에 맞는 타이어를 끼운다 → null).
+ * 돌려주는 값: { team 팀이 끼울 타이어, wish 지금 희망, choices: [{ tyre, gain 지금 들어가서 이 타이어로 끝까지 가면 그대로보다 몇 초 이득(계산 못 하면 null) }] }
+ */
+export function pitTyreChoices(world, race, driverId) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId || race.finished || car.status !== 'running') return null;
+  if (conditionTyre(world, race.weather.wetness) !== 'dry' || tyreKind(world, car.tyre) !== 'dry') return null;
+  const lapNo = race.lap + 1;
+  const circuit = findCircuit(world, race.circuitId);
+  const used = race.weather.wetRace ? null : car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
+  const tm = tyreManagementFactor(world, driverTm(world, car));
+  const next = car.plan[0] && tyreKind(world, car.plan[0].tyre) === 'dry' ? car.plan[0].tyre : null;
+  const team = next || bestDryTyre(world, race, car, lapNo);
+  const cost = pitCostNow(world, race, car);
+  const choices = DRY_COMPOUNDS.filter((t) => world.tyres.compounds[t]).map((t) => {
+    const g = pitNowGain(world, circuit, lapNo, car.tyre, car.wear, t, used, tm, cost);
+    return { tyre: t, gain: g === null ? null : Math.round(g) };
+  });
+  return { team, wish: car.tyreWish || null, choices };
 }
 
 /**
@@ -264,7 +292,7 @@ export function requestPit(world, race, driverId) {
 export function setStayOut(world, race, driverId, on = true) {
   const car = controlledCar(race);
   if (!car || car.driverId !== driverId || car.status !== 'running') return { ok: false, reason: 'noCar' };
-  if (!(race.safetyCar.lapsLeft > 0) && on) return { ok: false, reason: 'noSC' };
+  if (!neutralState(race) && on) return { ok: false, reason: 'noSC' };
   car.stayOut = !!on;
   if (on && car.pendingPit && car.pendingPit.request) car.pendingPit = null;
   return { ok: true, reason: 'ok' };
@@ -273,13 +301,19 @@ export function setStayOut(world, race, driverId, on = true) {
 /** 드라이버 모드: 이번 세이프티카 때 팀이 (요청이 없어도) 불러들일 것 같은지. 상태를 바꾸지 않는다 */
 export function teamScPitLikely(world, race, driverId) {
   const car = controlledCar(race);
-  if (!car || car.driverId !== driverId || !(race.safetyCar.lapsLeft > 0)) return false;
+  if (!car || car.driverId !== driverId || !neutralState(race)) return false;
   const lapNo = race.lap + 1;
   const lapsLeft = race.totalLaps - lapNo;
   if (lapsLeft <= 3) return false;
   const next = car.plan[0];
-  if (next) return next.lap - lapNo <= world.balance.incidents.aiScPitWindow;
+  if (next) return next.lap - lapNo <= scPitWindow(world, race);
   return car.wear >= 45 && lapsLeft >= 6;
+}
+
+/** 세이프티카(또는 가상 세이프티카) 때 AI가 계획 피트를 앞당기는 랩 수 */
+function scPitWindow(world, race) {
+  const inc = world.balance.incidents;
+  return neutralState(race) === 'vsc' ? inc.aiVscPitWindow : inc.aiScPitWindow;
 }
 
 export function getStandings(race) {
@@ -446,6 +480,8 @@ export function drsState(world, race, lapNo, wetness) {
   const rc = world.balance.racecraft;
   if (lapNo < rc.drsFromLap) return { on: false, reason: 'early' };
   if (race.safetyCar.lapsLeft > 0 || race.safetyCar.laps.includes(lapNo - 1)) return { on: false, reason: 'sc' };
+  if (race.vsc && (race.vsc.lapsLeft > 0 || race.vsc.laps.includes(lapNo - 1))) return { on: false, reason: 'vsc' };
+  if (race.redFlag || (race.restartLap && lapNo < race.restartLap + 2)) return { on: false, reason: 'restart' };
   if (wetness > rc.drsWetLimit) return { on: false, reason: 'wet' };
   return { on: true, reason: null };
 }
@@ -515,8 +551,74 @@ export function setPlayerAuto(race, on) {
 /** 지금 피트인하면 피트 레인에서 잃는 시간(초, 정비 시간 제외). 세이프티카 중이면 줄어든다 */
 export function pitLossNow(world, race) {
   const circuit = findCircuit(world, race.circuitId);
-  const factor = race.safetyCar.lapsLeft > 0 ? world.balance.incidents.scPitLossFactor : 1;
-  return circuit.pitLossTime * factor;
+  return circuit.pitLossTime * neutralPitFactor(world, race);
+}
+
+/** 지금 코스 상태: 'sc' 세이프티카 / 'vsc' 가상 세이프티카 / null 보통 (적색기는 race.redFlag) */
+export function neutralState(race) {
+  if (race.safetyCar.lapsLeft > 0) return 'sc';
+  if (race.vsc && race.vsc.lapsLeft > 0) return 'vsc';
+  return null;
+}
+
+/** 세이프티카·가상 세이프티카 중 피트 손실 배율 (보통 1) */
+function neutralPitFactor(world, race) {
+  const inc = world.balance.incidents;
+  const n = neutralState(race);
+  return n === 'sc' ? inc.scPitLossFactor : n === 'vsc' ? inc.vscPitLossFactor : 1;
+}
+
+/**
+ * 적색기 중 타이어 고르기 (감독 모드 내 차, 드라이버 모드 조작 차). 재출발 때 공짜로 바꿔 준다.
+ * tyre: 컴파운드 id (null이면 팀에 맡김). 돌려주는 값: true면 받아들임
+ */
+export function setRedFlagTyre(world, race, driverId, tyre) {
+  const rf = race.redFlag;
+  const car = findCar(race, driverId);
+  if (!rf || !car || car.status !== 'running') return false;
+  if (tyre !== null && !world.tyres.compounds[tyre]) return false;
+  rf.tyres[driverId] = tyre;
+  return true;
+}
+
+/** 적색기 재출발 때 팀이 고르는 타이어 (노면에 맞게, 마른 노면이면 다음 계획 타이어 또는 같은 종류 새 타이어) */
+export function redFlagTeamTyre(world, race, driverId) {
+  const car = findCar(race, driverId);
+  if (!car) return null;
+  const want = conditionTyre(world, race.weather.wetness);
+  if (want !== 'dry') return want;
+  if (car.plan[0] && tyreKind(world, car.plan[0].tyre) === 'dry') return car.plan[0].tyre;
+  return tyreKind(world, car.tyre) === 'dry' ? car.tyre : bestDryTyre(world, race, car, race.lap + 1);
+}
+
+/** 적색기 뒤 재출발: 모두 공짜로 타이어를 바꾸고, 순서대로 출발 대열처럼 줄을 선다 */
+function redFlagRestart(world, race, lapNo) {
+  const rf = race.redFlag;
+  const inc = world.balance.incidents;
+  const order = getStandings(race).filter((c) => c.status === 'running');
+  const leadTime = order.length ? order[0].totalTime : 0;
+  const circuit = findCircuit(world, race.circuitId);
+  order.forEach((car, i) => {
+    const chosen = rf.tyres[car.driverId];
+    const team = redFlagTeamTyre(world, race, car.driverId);
+    const tyre = chosen && tyreKind(world, chosen) === tyreKind(world, team) ? chosen : team;
+    car.tyre = tyre;
+    if (!car.compoundsUsed.includes(tyre)) car.compoundsUsed.push(tyre);
+    // 남은 계획을 새 타이어에 맞게 다시 세운다 (마른 노면). 젖은 노면이면 날씨에 맞춰 팀이 정한다
+    if (isDryTyre(world, tyre)) {
+      const used = race.weather.wetRace ? null : car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
+      const stops = planFromTyre(world, circuit, lapNo - 1, tyre, used, tyreManagementFactor(world, driverTm(world, car)));
+      if (stops) car.plan = stops.map((x) => ({ lap: x.lap, tyre: x.tyre }));
+    } else car.plan = [];
+    car.tyreLaps = 0;
+    car.wear = 0;
+    car.pendingPit = null;
+    car.stayOut = false;
+    car.totalTime = leadTime + i * inc.redRestartGap;
+  });
+  race.events.push({ lap: lapNo, type: 'restart' });
+  race.restartLap = lapNo;
+  race.redFlag = null;
 }
 
 /** 한 랩을 계산한다. 레이스가 끝나면 race.finished가 true가 된다. */
@@ -531,10 +633,20 @@ export function stepLap(world, race) {
   const lapNo = race.lap + 1;
   const lapsLeftBefore = race.totalLaps - race.lap;
 
+  if (!race.vsc) race.vsc = { lapsLeft: 0, count: 0, laps: [] }; // 예전 레이스 상태
+  // 답하지 않은 팀 무전 선택은 기본 답으로 간다
+  if (race.radioCall) answerRadioCall(world, race, race.radioCall.def, true);
+  // 적색기 뒤 첫 랩: 재출발 (공짜 타이어 교체, 출발 대열)
+  if (race.redFlag) redFlagRestart(world, race, lapNo);
+  const startLap = lapNo === 1 || race.restartLap === lapNo; // 출발 또는 재출발 랩
+  const yellow = race.yellowLap === lapNo;
+
   // 0) 날씨: 이번 랩의 비와 노면
   const wetness = advanceWeather(world, race, lapNo);
   const underSC = race.safetyCar.lapsLeft > 0;
-  const pitLoss = circuit.pitLossTime * (underSC ? inc.scPitLossFactor : 1);
+  const underVSC = !underSC && race.vsc.lapsLeft > 0;
+  const neutral = underSC || underVSC;
+  const pitLoss = circuit.pitLossTime * neutralPitFactor(world, race);
 
   const order = getStandings(race).filter((c) => c.status === 'running');
   const prevTimes = new Map(order.map((c) => [c.driverId, c.totalTime]));
@@ -576,7 +688,7 @@ export function stepLap(world, race) {
       rng.normal(lapNoiseSd(world, driver) * (1 + (wetness / 100) * b.weather.wetNoiseFactor));
 
     // 스타트: 드라이버 스타트 실력(일관성·추월)과 페이스 모드. 가끔 바퀴가 헛돈다
-    if (lapNo === 1) {
+    if (startLap) {
       const skill = (driver.consistency + driver.overtaking) / 2;
       time += Math.max(0, rc.startBase + rng.normal(rc.startSd) - (skill - 80) * rc.startPerPoint + (rc.startModePace[car.paceMode] ?? 0));
       if (reactionFx && (car.isPlayer || car.isControlled)) time += reactionFx.delta;
@@ -589,7 +701,8 @@ export function stepLap(world, race) {
     }
 
     // 앞차와 가까우면: 더티에어(느려지고 타이어가 더 닳음)·슬립스트림·DRS
-    const near = lapNo > 1 && !underSC && car.followMode === 'attack' && gapAheadOf.get(car.driverId) <= rc.window;
+    const near = !startLap && !neutral && car.followMode === 'attack' && gapAheadOf.get(car.driverId) <= rc.window;
+    if (yellow) time += inc.yellowLoss; // 사고 지점 황색기: 그 구간은 천천히
     const lapFx = { dirty: 0, slip: 0, drs: false };
     if (near) {
       lapFx.dirty = fx.dirty;
@@ -601,7 +714,7 @@ export function stepLap(world, race) {
       }
     }
     // 순위 앞차가 멀어도 코스 위 앞의 백마커와 가까우면 DRS (더티에어·슬립스트림은 따지지 않는다: 백마커는 파란 깃발에 비켜 준다)
-    if (!lapFx.drs && drs.on && lapNo > 1 && !underSC && lappedGapOf.get(car.driverId) <= rc.window) {
+    if (!lapFx.drs && drs.on && !startLap && !neutral && lappedGapOf.get(car.driverId) <= rc.window) {
       lapFx.drs = true;
       lapFx.drsBackmarker = true;
       time -= fx.drs;
@@ -616,21 +729,21 @@ export function stepLap(world, race) {
 
     // 타이어 마모
     car.wear += tyreWearRate(world, car.tyre, wetness) * mode.wear *
-      tyreManagementFactor(world, driver.tyreManagement) * (underSC ? inc.scWearFactor : 1) * (near ? rc.dirtyAirWear : 1);
+      tyreManagementFactor(world, driver.tyreManagement) * (underSC ? inc.scWearFactor : underVSC ? inc.vscWearFactor : 1) * (near ? rc.dirtyAirWear : 1);
     car.tyreLaps += 1;
 
     const failChance = (100 - carOf(car.carId).reliability) * inc.mechanicalPerPoint;
     if (failRoll < failChance) {
       retire(race, car, lapNo, 'mechanical');
-      incidents.push('mechanical');
+      incidents.push({ kind: 'mechanical', driverId: car.driverId });
       continue;
     }
-    if (crashRoll < crashChance(world, car, driver, wetness, lapNo, underSC)) {
+    if (crashRoll < crashChance(world, car, driver, wetness, lapNo, neutral)) {
       retire(race, car, lapNo, 'crash');
-      incidents.push('crash');
+      incidents.push({ kind: 'crash', driverId: car.driverId });
       continue;
     }
-    if (!underSC && mistakeRoll < mistakeChance(world, car, driver, wetness, gapBehindOf.get(car.driverId) <= rc.window)) {
+    if (!neutral && mistakeRoll < mistakeChance(world, car, driver, wetness, gapBehindOf.get(car.driverId) <= rc.window)) {
       const loss = rng.range(rc.mistakeLossMin, rc.mistakeLossMax);
       time += loss;
       race.events.push({ lap: lapNo, type: 'mistake', driverId: car.driverId, reason: 'lockup', loss: round3(loss) });
@@ -639,15 +752,16 @@ export function stepLap(world, race) {
     // 피트스톱 (이번 랩 끝에 들어온다)
     car.pittedThisLap = false;
     car.pitTime = 0;
-    const pitTyre = decidePit(world, race, circuit, car, lapNo, { wetness, underSC }, rng);
+    const pitTyre = decidePit(world, race, circuit, car, lapNo, { wetness, underSC: neutral, vsc: underVSC }, rng);
     if (pitTyre) {
       // 피트스톱 미니게임 결과(있으면)를 더한다. 난수는 늘 같은 순서로 쓴다
       const game = car.pitGame ? car.pitGame.delta : 0;
       const service = Math.max(1.5, rng.range(b.pitServiceMin, b.pitServiceMax) - ((race.pitCrew && race.pitCrew[car.teamId]) || 0) + game);
       const duration = pitLoss + service;
       car.pitTime = duration;
-      car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC });
-      race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC,
+      car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC: neutral });
+      race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC: neutral,
+        ...(underVSC ? { vsc: true } : {}),
         ...(car.undercut === lapNo ? { undercut: true } : {}),
         ...(car.pitGame ? { game: round3(game), grades: car.pitGame.grades } : {}) });
       car.pitGame = null;
@@ -677,6 +791,13 @@ export function stepLap(world, race) {
       car.totalTime = onTrack + car.pitTime;
       car.lastLap = car.totalTime - old;
     }
+  } else if (underVSC) {
+    // 가상 세이프티카: 모두 정해진 느린 기록으로 달려 간격이 그대로다. 추월 없음 (피트인한 차만 뒤로 밀린다)
+    const vscLap = circuit.baseLapTime * inc.vscLapFactor;
+    for (const car of running) {
+      car.totalTime = prevTimes.get(car.driverId) + vscLap + car.pitTime;
+      car.lastLap = car.totalTime - prevTimes.get(car.driverId);
+    }
   } else {
     for (const car of running) car.totalTime += car.lastLap;
     // 2) 추월 판정: 앞 순서부터, 따라잡은 차가 앞차를 넘을 수 있는지
@@ -684,7 +805,7 @@ export function stepLap(world, race) {
     // 거리 두기: 앞차와 backOffGap초보다 가까우면 그만큼 물러난다
     const now = sortCars(running);
     now.forEach((car, i) => {
-      if (i === 0 || lapNo === 1 || car.followMode !== 'back' || car.pittedThisLap) return;
+      if (i === 0 || startLap || car.followMode !== 'back' || car.pittedThisLap) return;
       const min = now[i - 1].totalTime + rc.backOffGap;
       if (car.totalTime < min) car.totalTime = min;
     });
@@ -699,7 +820,7 @@ export function stepLap(world, race) {
     if (lapNo === 1 && car.status === 'running' && (car.isPlayer || Math.abs(before - car.position) >= 3)) {
       race.events.push({ lap: lapNo, type: 'start', driverId: car.driverId, from: car.gridPosition, to: car.position });
     }
-    if (car.status !== 'running' || underSC) return;
+    if (car.status !== 'running' || neutral) return;
     // 피트인한 랩은 최고 랩에서 뺀다
     if (!car.pittedThisLap && (car.bestLap === null || car.lastLap < car.bestLap.time)) {
       car.bestLap = { time: round3(car.lastLap), lap: lapNo };
@@ -710,29 +831,55 @@ export function stepLap(world, race) {
     }
   });
 
-  // 4) 세이프티카: 진행 중이면 한 랩 줄이고, 아니면 이번 랩 사고·고장으로 나올지 판정
+  // 4) 깃발: 세이프티카·가상 세이프티카가 진행 중이면 한 랩 줄이고, 아니면 이번 랩 사고·고장에 따라
+  //    황색기(다음 랩 사고 지점) / 가상 세이프티카 / 세이프티카 / 적색기(레이스 중단) 중 하나. 아주 강한 비에도 적색기가 나올 수 있다
   const sc = race.safetyCar;
+  const vsc = race.vsc;
   if (underSC) {
     sc.lapsLeft -= 1;
     sc.laps.push(lapNo);
     if (sc.lapsLeft === 0 && lapNo < race.totalLaps) race.events.push({ lap: lapNo, type: 'safetyCarIn' });
+  } else if (underVSC) {
+    vsc.lapsLeft -= 1;
+    vsc.laps.push(lapNo);
+    if (vsc.lapsLeft === 0 && lapNo < race.totalLaps) race.events.push({ lap: lapNo, type: 'vscIn' });
   } else {
-    for (const kind of incidents) {
-      const p = kind === 'crash' ? inc.safetyCarAfterCrash : inc.safetyCarAfterFailure;
-      if (!rng.chance(p)) continue;
-      const laps = Math.min(rng.int(inc.safetyCarLapsMin, inc.safetyCarLapsMax), race.totalLaps - lapNo);
-      if (laps > 0) {
+    const lapsLeft = race.totalLaps - lapNo;
+    let flagged = false;
+    for (const it of incidents) {
+      const w = it.kind === 'crash' ? inc.responseAfterCrash : inc.responseAfterFailure;
+      const roll = rng.next();
+      let pick = 'none';
+      let acc = 0;
+      for (const k of ['yellow', 'vsc', 'sc', 'red']) { acc += w[k] || 0; if (roll < acc) { pick = k; break; } }
+      if (pick === 'red' && lapsLeft < inc.redMinLapsLeft) pick = 'sc';
+      if (pick === 'none' || lapsLeft <= 0) continue;
+      if (pick === 'yellow') {
+        race.yellowLap = lapNo + 1;
+        race.events.push({ lap: lapNo, type: 'yellow', cause: it.driverId });
+      } else if (pick === 'vsc') {
+        const laps = Math.min(rng.int(inc.vscLapsMin, inc.vscLapsMax), lapsLeft);
+        vsc.lapsLeft = laps;
+        vsc.count += 1;
+        race.events.push({ lap: lapNo, type: 'vsc', laps, cause: it.driverId, pitLoss: Math.round(circuit.pitLossTime * inc.vscPitLossFactor), normalPitLoss: circuit.pitLossTime });
+      } else if (pick === 'sc') {
+        const laps = Math.min(rng.int(inc.safetyCarLapsMin, inc.safetyCarLapsMax), lapsLeft);
         sc.lapsLeft = laps;
         sc.count += 1;
-        race.events.push({
-          lap: lapNo,
-          type: 'safetyCar',
-          laps,
-          pitLoss: Math.round(circuit.pitLossTime * inc.scPitLossFactor),
-          normalPitLoss: circuit.pitLossTime,
-        });
+        race.events.push({ lap: lapNo, type: 'safetyCar', laps, cause: it.driverId, pitLoss: Math.round(circuit.pitLossTime * inc.scPitLossFactor), normalPitLoss: circuit.pitLossTime });
+      } else {
+        race.redFlag = { lap: lapNo, reason: 'crash', tyres: {} };
+        race.redFlags = (race.redFlags || 0) + 1;
+        race.events.push({ lap: lapNo, type: 'redFlag', reason: 'crash', cause: it.driverId });
       }
+      flagged = true;
       break;
+    }
+    // 아주 강한 비: 랩마다 작은 확률로 적색기 (레이스당 한 번)
+    if (!flagged && !race.redFlags && race.weather.rain >= 2 && wetness >= inc.redRainWetness && lapsLeft >= inc.redMinLapsLeft && rng.chance(inc.redRainChance)) {
+      race.redFlag = { lap: lapNo, reason: 'rain', tyres: {} };
+      race.redFlags = 1;
+      race.events.push({ lap: lapNo, type: 'redFlag', reason: 'rain' });
     }
   }
 
@@ -785,12 +932,171 @@ function teamRadioLap(world, race) {
   const tyreKey = `tyre${car.pitStops.length}${level}`;
   if (level !== 'ok' && !race.radioSaid[tyreKey]) say({ type: 'tyre', level, wear: Math.round(car.wear) });
   race.radioSaid[tyreKey] = true;
-  if (lap === 1 || lap % 3 === 0) {
+  if (lap === 1 || lap % 5 === 0) {
     const order = getStandings(race).filter((c) => c.status === 'running');
     const i = order.indexOf(car);
     const gapTo = (other) => (other ? { driverId: other.driverId, gap: round3(Math.abs(other.totalTime - car.totalTime)) } : null);
     say({ type: 'gap', position: car.position, ahead: gapTo(order[i - 1]), behind: gapTo(order[i + 1]) });
   }
+  moreRadio(world, race, car, say);
+  maybeRadioCall(world, race, car, say);
+}
+
+const FLAG_RADIO = ['yellow', 'vsc', 'vscIn', 'safetyCar', 'safetyCarIn', 'redFlag', 'restart'];
+
+/**
+ * 더 다양한 팀 무전 (5단계-22, 난수 안 씀):
+ * - flag: 깃발 소식 { flag: 이벤트 type, pitLoss, normalPitLoss, reason }
+ * - rivalPit: 바로 앞·뒤 차가 피트인 { driverId, rel: 'ahead' | 'behind', tyre } (뒤차면 언더컷 경고)
+ * - pb: 내 최고 랩 { time, overall: 전체 가장 빠른 랩인지 }
+ * - rainSoon: 곧 비 { inLaps }
+ * - tyreGap: 가까운 앞·뒤 차와 타이어 나이 차이 { driverId, rel, diff }
+ */
+function moreRadio(world, race, car, say) {
+  const lap = race.lap;
+  const said = race.radioSaid;
+  for (const e of race.events) {
+    if (e.lap !== lap || !FLAG_RADIO.includes(e.type)) continue;
+    say({ type: 'flag', flag: e.type, pitLoss: e.pitLoss ?? null, normalPitLoss: e.normalPitLoss ?? null, reason: e.reason || null });
+  }
+  const order = getStandings(race).filter((c) => c.status === 'running');
+  const i = order.indexOf(car);
+  const prev = race.radioPrev || {};
+  if (!car.pittedThisLap) {
+    for (const rel of ['ahead', 'behind']) {
+      const other = prev[rel] && race.cars.find((c) => c.driverId === prev[rel]);
+      if (other && other.pittedThisLap && other.status === 'running') say({ type: 'rivalPit', driverId: other.driverId, rel, tyre: other.tyre });
+    }
+  }
+  race.radioPrev = { ahead: order[i - 1] ? order[i - 1].driverId : null, behind: order[i + 1] ? order[i + 1].driverId : null };
+  if (car.bestLap && car.bestLap.lap === lap && lap >= 4 && lap - (said.pbLap || -99) >= 6) {
+    said.pbLap = lap;
+    const overall = !!race.fastestLap && race.fastestLap.driverId === car.driverId;
+    say({ type: 'pb', time: car.bestLap.time, overall });
+  }
+  const wx = race.weather;
+  if (wx.rain === 0 && tyreKind(world, car.tyre) === 'dry') {
+    for (let k = 1; k <= 3; k++) {
+      const r = wx.rainByLap[lap + k - 1] || 0;
+      if (!r) continue;
+      const key = `rain${lap + k}`;
+      if (!said[key] && !said[`rain${lap + k - 1}`]) say({ type: 'rainSoon', inLaps: k, heavy: r >= 2 });
+      said[key] = true;
+      break;
+    }
+  }
+  if (lap >= 3 && !race.safetyCar.lapsLeft) {
+    for (const [rel, other] of [['ahead', order[i - 1]], ['behind', order[i + 1]]]) {
+      if (!other) continue;
+      const gap = Math.abs(other.totalTime - car.totalTime);
+      const diff = other.tyreLaps - car.tyreLaps;
+      const key = `tg${other.driverId}:${car.pitStops.length}:${other.pitStops.length}`;
+      if (gap < 3 && Math.abs(diff) >= 8 && !said[key] && (rel === 'ahead' ? diff > 0 : diff < 0)) {
+        said[key] = true;
+        say({ type: 'tyreGap', driverId: other.driverId, rel, diff: Math.abs(diff) });
+      }
+    }
+  }
+}
+
+/**
+ * 중요한 순간의 팀 무전 선택 (5단계-22). 한 레이스에 driverMode.radioCalls.max번까지, gap랩 넘게 떨어져서.
+ * race.radioCall = { lap, kind, options: [id], def 기본 답, otherId, ... } — 답하지 않고 다음 랩을 계산하면 기본 답으로 간다.
+ * kind:
+ * - teamOrder: 바로 뒤 팀메이트가 더 새 타이어로 붙어 있음 → 'obey'(자리 양보, 신뢰도 +) | 'refuse'(신뢰도 −)
+ * - defend: 바로 뒤 차가 더 새 타이어로 붙어 있음 → 'defend'(추월 어렵게, 타이어·시간 조금 손해) | 'letBy'(보내 주고 타이어 아끼기) | 'normal'
+ * - planB: 계획보다 일찍 들어가면 이득 (언더컷) → 'boxNow'(이번 랩 끝 피트) | 'planA'
+ * - extend: 계획 피트가 곧인데 타이어가 아직 좋음 → 'extend'(extendLaps랩 늦추기) | 'planA'
+ * - pushEnd: 마지막 몇 랩, 앞차가 가까움 → 'push'(공격 모드) | 'keep'
+ */
+function maybeRadioCall(world, race, car, say) {
+  const rc = world.driverMode.radioCalls;
+  if (!rc || race.radioCall || race.finished || car.status !== 'running') return;
+  const lap = race.lap;
+  const lapsLeft = race.totalLaps - lap;
+  const calls = race.radioCallLog || [];
+  if (calls.length >= rc.max || lapsLeft < 2 || lap < 3) return;
+  if (calls.length && lap - calls[calls.length - 1].lap < rc.gap) return;
+  if (race.redFlag || neutralState(race)) return;
+  const order = getStandings(race).filter((c) => c.status === 'running');
+  const i = order.indexOf(car);
+  const ahead = order[i - 1] || null;
+  const behind = order[i + 1] || null;
+  const gapB = behind ? behind.totalTime - car.totalTime : Infinity;
+  const gapA = ahead ? car.totalTime - ahead.totalTime : Infinity;
+  const done = (kind) => calls.some((c) => c.kind === kind);
+  let call = null;
+  if (behind && behind.teamId === car.teamId && gapB < rc.closeGap && behind.tyreLaps + rc.tyreDiff <= car.tyreLaps && !done('teamOrder')) {
+    call = { kind: 'teamOrder', otherId: behind.driverId, options: ['obey', 'refuse'], def: 'obey' };
+  } else if (behind && behind.teamId !== car.teamId && gapB < rc.defendGap && behind.tyreLaps + rc.tyreDiff <= car.tyreLaps && calls.filter((c) => c.kind === 'defend').length < 2) {
+    call = { kind: 'defend', otherId: behind.driverId, options: ['defend', 'letBy', 'normal'], def: 'normal' };
+  } else if (!car.pendingPit && car.plan[0] && tyreKind(world, car.tyre) === 'dry' && conditionTyre(world, race.weather.wetness) === 'dry') {
+    const next = car.plan[0];
+    const toPit = next.lap - (lap + 1);
+    const circuit = findCircuit(world, race.circuitId);
+    const used = race.weather.wetRace ? null : car.compoundsUsed.filter((c) => DRY_COMPOUNDS.includes(c));
+    const tm = tyreManagementFactor(world, driverTm(world, car));
+    if (toPit >= rc.planBMinLaps && ahead && gapA < rc.undercutGap && !done('planB')) {
+      const g = pitNowGain(world, circuit, lap + 1, car.tyre, car.wear, next.tyre, used, tm, pitCostNow(world, race, car));
+      if (g !== null && g > -rc.undercutWorth) call = { kind: 'planB', otherId: ahead.driverId, tyre: next.tyre, gain: Math.round(g), options: ['boxNow', 'planA'], def: 'planA' };
+    }
+    if (!call && toPit >= 0 && toPit <= 1 && car.wear < rc.extendWear && next.lap + rc.extendLaps < race.totalLaps - 1 && (!car.plan[1] || car.plan[1].lap > next.lap + rc.extendLaps + 3) && !done('extend')) {
+      call = { kind: 'extend', tyre: next.tyre, pitLap: next.lap, laps: rc.extendLaps, wear: Math.round(car.wear), options: ['extend', 'planA'], def: 'planA' };
+    }
+  }
+  if (!call && lapsLeft <= rc.pushLaps && lapsLeft >= 2 && ahead && gapA < rc.pushGap && car.paceMode !== 'attack' && !done('pushEnd')) {
+    call = { kind: 'pushEnd', otherId: ahead.driverId, gap: round3(gapA), options: ['push', 'keep'], def: 'keep' };
+  }
+  if (!call) return;
+  race.radioCall = { lap, ...call };
+  race.radioCallLog = [...calls, { lap, kind: call.kind, answer: null }];
+  say({ type: 'call', kind: call.kind, otherId: call.otherId || null });
+}
+
+/**
+ * 팀 무전 선택에 답한다 (5단계-22). option: race.radioCall.options 중 하나. auto: 답이 없어 기본 답으로 간 경우.
+ * 자리 바꾸기는 누적 시간을 바꿔서 한다 (바뀐 순위는 바로 반영). 돌려주는 값: true | false
+ */
+export function answerRadioCall(world, race, option, auto = false) {
+  const call = race.radioCall;
+  if (!call || !call.options.includes(option)) return false;
+  const rc = world.driverMode.radioCalls;
+  const car = controlledCar(race);
+  race.radioCall = null;
+  const log = race.radioCallLog[race.radioCallLog.length - 1];
+  log.answer = option;
+  log.auto = auto;
+  if (!car || car.status !== 'running') return true;
+  const other = call.otherId ? race.cars.find((c) => c.driverId === call.otherId) : null;
+  const swapBehind = () => {
+    if (!other || other.status !== 'running' || other.totalTime <= car.totalTime) return;
+    const t = car.totalTime;
+    other.totalTime = t;
+    car.totalTime = t + rc.swapLoss;
+    sortCars(race.cars).forEach((c, k) => { c.position = k + 1; });
+  };
+  if (call.kind === 'teamOrder') {
+    if (option === 'obey') swapBehind();
+    race.teamTrust = clampTrust(race.teamTrust + (option === 'obey' ? rc.obeyTrust : rc.refuseTrust));
+    race.events.push({ lap: race.lap, type: 'teamOrder', driverId: car.driverId, otherId: call.otherId, obeyed: option === 'obey' });
+  } else if (call.kind === 'defend') {
+    if (option === 'defend') {
+      race.defendCall = { lap: race.lap + 1, driverId: car.driverId };
+      car.totalTime += rc.defendLoss;
+      car.wear = Math.min(100, car.wear + rc.defendWear);
+    } else if (option === 'letBy') {
+      swapBehind();
+      car.wear = Math.max(0, car.wear - rc.letByWearSave);
+    }
+  } else if (call.kind === 'planB' && option === 'boxNow') {
+    car.pendingPit = { tyre: call.tyre, request: true, agree: true, planB: true };
+    car.stayOut = false;
+  } else if (call.kind === 'extend' && option === 'extend') {
+    if (car.plan[0] && car.plan[0].lap === call.pitLap) car.plan[0] = { ...car.plan[0], lap: call.pitLap + call.laps };
+  } else if (call.kind === 'pushEnd' && option === 'push') {
+    car.paceMode = 'attack';
+  }
+  return true;
 }
 
 /**
@@ -943,7 +1249,7 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
     if (!cond.underSC) car.stayOut = false;
     if (cond.underSC && lapsLeft > 3) {
       const next = car.plan[0];
-      if (next && next.lap - lapNo <= world.balance.incidents.aiScPitWindow && rng.chance(0.85) && !car.stayOut) {
+      if (next && next.lap - lapNo <= (cond.vsc ? world.balance.incidents.aiVscPitWindow : world.balance.incidents.aiScPitWindow) && rng.chance(0.85) && !car.stayOut) {
         car.plan.shift();
         return fitTyre(world, race, circuit, car, lapNo, want, next.tyre);
       }
@@ -1072,6 +1378,9 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, 
       p += rc.lateBrakeBonus[car.paceMode] ?? 0;
       p *= 1 - circuit.overtakingDifficulty * o.difficultyFactor;
       if (lapNo === 1) p *= rc.firstLapPassFactor;
+      if (race.restartLap === lapNo) p *= rc.firstLapPassFactor; // 적색기 뒤 재출발
+      if (race.yellowLap === lapNo) p *= world.balance.incidents.yellowPassFactor; // 황색기 구간은 추월 금지
+      if (race.defendCall && race.defendCall.lap === lapNo && race.defendCall.driverId === target.driverId) p *= world.driverMode.radioCalls.defendPassFactor;
       p = Math.min(o.max, Math.max(o.min, p));
       if (rng.chance(p)) {
         // 추월 성공: 넘긴 차는 조금 손해를 본다
@@ -1269,7 +1578,16 @@ export function raceAlerts(world, race, driverIds) {
       pitLoss: Math.round(circuit.pitLossTime * world.balance.incidents.scPitLossFactor),
       normalPitLoss: circuit.pitLossTime,
     });
+  } else if (race.vsc && race.vsc.lapsLeft > 0) {
+    const circuit = findCircuit(world, race.circuitId);
+    alerts.push({
+      type: 'vsc',
+      lapsLeft: race.vsc.lapsLeft,
+      pitLoss: Math.round(circuit.pitLossTime * world.balance.incidents.vscPitLossFactor),
+      normalPitLoss: circuit.pitLossTime,
+    });
   }
+  if (race.redFlag) alerts.push({ type: 'redFlag', reason: race.redFlag.reason });
   const want = conditionTyre(world, wetness);
   for (const id of driverIds) {
     const car = findCar(race, id);
@@ -1287,7 +1605,7 @@ export function raceAlerts(world, race, driverIds) {
 // 노면 변화는 한 랩 먼저 알려 준다 (팀 무전). 지금 피트인을 부르면 다음 랩 끝에 들어가서, 노면이 바뀐 랩에 바로 타이어를 바꾼다
 // (AI도 노면이 바뀐 그 랩 끝에 들어온다). 바로 다음 랩 노면은 비 계획으로 정확히 안다.
 // 타이어를 바꿀지는 기상 레이더 예보(조금 틀릴 수 있음)로 앞으로 몇 랩을 계산해서, 아끼는 시간이 피트 손실보다 클 때만 추천한다.
-const DECISION_EVENTS = ['safetyCar'];
+const DECISION_EVENTS = ['safetyCar', 'vsc', 'redFlag'];
 
 /** 기상 레이더: 지금 랩 기준 앞으로의 비·노면 예보 (weather.js radarForecast 참고) */
 export function weatherRadar(world, race) {
@@ -1339,7 +1657,7 @@ function adviceFor(world, race, driverIds) {
   const nextRain = wx.rainByLap[race.lap] || 0;
   const want = conditionTyre(world, Math.round(nextWetness(world, wx.wetness, nextRain) * 10) / 10);
   const circuit = findCircuit(world, race.circuitId);
-  const underSC = race.safetyCar.lapsLeft > 0;
+  const underSC = !!neutralState(race);
   const fc = weatherRadar(world, race);
   const drivers = [];
   for (const id of driverIds) {
@@ -1368,7 +1686,7 @@ function adviceFor(world, race, driverIds) {
       } else {
         why = v.back ? 'shortChange' : 'notWorth';
       }
-    } else if (underSC && lapsLeft > 3 && next && next.lap - lapNo <= world.balance.incidents.aiScPitWindow) {
+    } else if (underSC && lapsLeft > 3 && next && next.lap - lapNo <= scPitWindow(world, race)) {
       pit = true;
       why = 'scPlanned';
       if (tyreKind(world, next.tyre) === want) suggest = next.tyre;
@@ -1415,6 +1733,7 @@ export function driverPauseReason(race, sinceLap) {
   if (!car || car.status !== 'running') return null;
   if (race.lap + 1 >= race.totalLaps) return null;
   const reasons = race.events.filter((e) => e.lap > sinceLap && e.lap <= race.lap && DECISION_EVENTS.includes(e.type));
+  if (race.radioCall && race.radioCall.lap > sinceLap && !reasons.length) reasons.push({ lap: race.lap, type: 'radioCall', kind: race.radioCall.kind });
   return reasons.length ? { lap: race.lap, reasons, driverMode: true } : null;
 }
 

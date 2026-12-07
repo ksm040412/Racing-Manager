@@ -1116,6 +1116,8 @@ export function applyRaceResult(world, save, result, events = []) {
     else if (mate) add('mateOut', tr.mateOut);
     if (expected - me.position >= 3) add('aboveExpected', tr.aboveExpected);
   }
+  // 팀 오더 (5단계-22): 따르면 +, 무시하면 −
+  for (const e of events) if (e.type === 'teamOrder' && e.driverId === pd.id) add(e.obeyed ? 'obeyOrder' : 'ignoreOrder', e.obeyed ? (tr.obeyOrder || 0) : (tr.ignoreOrder || 0));
   const mistakes = events.filter((e) => e.type === 'mistake' && e.driverId === pd.id).length;
   if (mistakes) add('mistake', Math.max(tr.mistakeMax, mistakes * tr.mistake));
   const goal = goalProgress(world, save);

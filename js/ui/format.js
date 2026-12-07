@@ -157,3 +157,10 @@ export const DRIVER_STAT_LABELS = [
 export function starText(n) {
   return '★'.repeat(n) + '☆'.repeat(5 - n);
 }
+
+/** 한국어 조사: 마지막 글자에 받침이 있으면 withB(예: '이'), 없으면 without(예: '가')를 붙인다 */
+export function josa(word, withB, without) {
+  const ch = String(word).charCodeAt(String(word).length - 1);
+  if (!(ch >= 0xac00 && ch <= 0xd7a3)) return `${word}${without}`;
+  return `${word}${(ch - 0xac00) % 28 ? withB : without}`;
+}

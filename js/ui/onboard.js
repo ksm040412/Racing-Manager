@@ -6,8 +6,11 @@
 // 차 그림은 팀 색(color)과 두 번째 색(color2)으로만 칠한다. 로고·스폰서 없음 (CLAUDE.md 저작권 규칙).
 import { el, box } from './dom.js';
 import { teamById } from './format.js';
-import { getLiveStandings } from '../sim/race.js';
+import { getLiveStandings, neutralState } from '../sim/race.js';
 import { weatherNow } from '../sim/weather.js';
+const FLAG_CHIP = { red: '🟥 적색기 · 레이스 중단', sc: 'SC 세이프티카', vsc: 'VSC 가상 세이프티카', yellow: '🟨 황색기 · 추월 금지' };
+const FLAG_TOAST = { red: '🟥 적색기! 피트 레인으로', sc: '세이프티카 출동', vsc: 'VSC · 모두 속도를 줄여요', yellow: '🟨 황색기 · 사고 지점 조심' };
+const FLAG_SLOW = { red: 0.4, sc: 0.55, vsc: 0.68, yellow: 0.93 };
 import { sceneFor, placeScenery, drawBackdrop, drawSceneSprite, tone } from './onboard-scene.js';
 
 const SEG = 200; // 도로 한 구간 길이
@@ -633,6 +636,7 @@ export function onboardView(world, circuit, myIds, race, running) {
   let scOn = false;
   let drsRace = false; // 레이스 전체로 DRS를 쓸 수 있는지 (3랩 전·세이프티카·젖은 노면이면 꺼짐)
   let drsShown = ''; // HUD DRS 표시 상태 (바뀔 때만 글자를 바꾼다)
+  let flagOn = null; // 지금 깃발: 'red' | 'sc' | 'vsc' | 'yellow' | null (5단계-22)
   let started = false;
   const stats = { jumps: 0, held: 0 }; // 확인용: 앞차를 못 지나 결과대로 건너뛴 횟수, 막혀 있던 프레임 수
   let camBlend = race.lap > 0 ? 1 : 0; // 0 = 그리드 전체를 높이서 보기, 1 = 내 차 뒤
@@ -671,7 +675,9 @@ export function onboardView(world, circuit, myIds, race, running) {
 
   /** 계산 결과(누적 시간)를 내 차 기준 간격(초, +면 앞)으로 바꾼다 */
   function refresh(state, durationMs = 0) {
-    const sc = state.safetyCar.lapsLeft > 0 && !state.finished;
+    const flagNow = state.finished ? null : state.redFlag ? 'red' : neutralState(state)
+      || (state.yellowLap > 0 && state.yellowLap >= state.lap ? 'yellow' : null);
+    const sc = flagNow === 'sc';
     // 랩 다운 차를 코스 위 자리로 옮길 때 쓰는 한 바퀴 시간: 선두가 지금까지 달린 평균 랩 (세이프티카가 나와도 갑자기 바뀌지 않는다)
     const leadTime = Math.min(...state.cars.filter((c) => c.status !== 'dnf').map((c) => c.totalTime));
     const lapTime = state.lap > 0 && leadTime > 0 ? leadTime / state.lap : circuit.baseLapTime;
@@ -755,7 +761,8 @@ export function onboardView(world, circuit, myIds, race, running) {
         const t = world.tyres.compounds[meCar.tyre];
         showToast(`피트인 · ${t ? t.name : ''} 타이어`);
       }
-      if (sc && !scOn) showToast('세이프티카 출동');
+      if (flagNow !== flagOn && FLAG_TOAST[flagNow]) showToast(FLAG_TOAST[flagNow]);
+      else if (!flagNow && flagOn && flagOn !== 'yellow') showToast(flagOn === 'red' ? '재출발!' : '그린 플래그 · 다시 레이스');
     }
     if (meCar && meCar.status === 'dnf') showToast('리타이어');
     // 선두 차와 세이프티카: 나오면 피트 출구 쪽에서 들어와 선두 앞에 서고, 들어갈 때는 오른쪽으로 빠지며 사라진다
@@ -773,6 +780,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     }
     scOn = sc;
     drsRace = !!state.drs && state.lap > 0 && !state.finished;
+    flagOn = flagNow;
     lastPos = meCar ? meCar.position : null;
     lastLap = state.lap;
     const wx = weatherNow(world, state);
@@ -798,7 +806,11 @@ export function onboardView(world, circuit, myIds, race, running) {
       tyreRing.style.borderColor = t ? t.color : '#888';
       tyreText.textContent = `${t ? t.name : ''} · ${row.car.tyreLaps}랩째 · 마모 ${Math.round(row.car.wear)}%`;
     }
-    scText.style.display = sc ? '' : 'none';
+    scText.style.display = flagNow ? '' : 'none';
+    if (flagNow) {
+      scText.textContent = FLAG_CHIP[flagNow];
+      scText.className = `ob-chip ob-sc ob-flag-${flagNow}`;
+    }
     wake();
   }
 
@@ -963,7 +975,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     }
     if (anim && k >= 1) anim = null;
     // 2) 화면 속 속도 (커브 앞에서 줄고, 세이프티카 때 느리다, 출발 전엔 서 있다)
-    const want = !started ? 0 : targetSpeed(camZ) * (scOn ? 0.55 : 1);
+    const want = !started ? 0 : targetSpeed(camZ) * (FLAG_SLOW[flagOn] || 1);
     const slowing = want < speed - MAX * 0.02;
     speed += (want > speed ? MAX * 0.32 : -MAX * 1.3) * dt;
     if (slowing && speed < want) speed = want;
