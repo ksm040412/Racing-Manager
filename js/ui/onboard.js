@@ -1,0 +1,899 @@
+// 드라이버 모드 레이스 화면의 "온보드 보기" (5단계-12): 내 차 바로 뒤에서 보는 화면.
+// 도로는 world.json 서킷 map(직접 그린 단순한 윤곽 점)의 꺾이는 각도로 만든 커브와 언덕이다.
+// 순위·간격·피트·세이프티카·리타이어는 sim(js/sim/race.js)이 계산한 결과를 그대로 보여 주기만 한다.
+// 이 파일 안의 규칙(앞차를 뚫고 지나가지 않기, 나란히 달릴 때 옆 간격, 추월 줄 지키기, 부드러운 줄 바꾸기)은
+// 그림을 자연스럽게 보이게 하는 것일 뿐 레이스 결과를 바꾸지 않는다. 화면 속 속도(km/h)도 보여 주기용이다.
+// 차 그림은 팀 색(color)과 두 번째 색(color2)으로만 칠한다. 로고·스폰서 없음 (CLAUDE.md 저작권 규칙).
+import { el, box } from './dom.js';
+import { teamById } from './format.js';
+import { getLiveStandings } from '../sim/race.js';
+import { weatherNow } from '../sim/weather.js';
+
+const SEG = 200; // 도로 한 구간 길이
+const ROAD = 2000; // 도로 반폭
+const DRAW = 230; // 앞으로 그리는 구간 수
+const CAMH = 1000; // 카메라 높이
+const CAM_DEPTH = 1 / Math.tan((50 * Math.PI) / 180);
+const CAR_W = 760; // 차 폭 (도로 반폭 기준)
+const PER_UNIT = 2.8; // 지도 1칸 = 구간 수
+const CAM_BACK = (CAM_DEPTH * CAR_W) / 0.72; // 카메라와 내 차 사이 거리
+const MAX = SEG * 42; // 화면 속 최고 속도 (1초에 가는 거리)
+const GAP_TO_Z = MAX * 0.9; // 간격 1초 = 화면 거리
+const CAR_LEN = SEG * 2.4; // 앞뒤 최소 간격 (차 길이 + 여유)
+const CAR_SIDE = 0.48; // 나란히 달릴 때 최소 옆 간격 (도로 반폭 기준)
+const LANE_MAX = 0.78; // 도로 안쪽 한계
+const JUMP = 3; // 한 랩에 간격이 이보다(초) 크게 바뀌면 (피트·사고) 달려가지 않고 바로 옮긴다
+const MAX_LAG = 0.8; // 앞차에 막혀 계산 결과보다 뒤처져 보여도 되는 한계 (초). 넘으면 결과대로 지나간다
+const GRID_GAP = 0.22; // 출발 대기 때 그리드 앞뒤 간격 (초)
+const KMH = 318; // 화면 속 최고 속도 표시
+
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const clampLane = (x) => clamp(x, -LANE_MAX, LANE_MAX);
+const ease = (k) => k * k * (3 - 2 * k);
+function hex(c) { return [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; }
+const FOG = hex('#ece9d6');
+function fogged(c, f) {
+  const a = hex(c);
+  return `rgb(${Math.round(a[0] + (FOG[0] - a[0]) * f)},${Math.round(a[1] + (FOG[1] - a[1]) * f)},${Math.round(a[2] + (FOG[2] - a[2]) * f)})`;
+}
+
+/** 서킷 map 점 → 도로 구간 목록 (커브 세기·언덕·연석·표지판). 서킷마다 한 번 만들어 둔다 */
+const trackCache = new Map();
+function buildTrack(circuit) {
+  if (trackCache.has(circuit.id)) return trackCache.get(circuit.id);
+  const MAP = circuit.map;
+  const segs = [];
+  const n = MAP.length;
+  const edges = [];
+  for (let i = 0; i < n; i++) {
+    const a = MAP[i], b = MAP[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    edges.push({ a, b, len: Math.sqrt(dx * dx + dy * dy), head: Math.atan2(dy, dx) });
+  }
+  const starts = [];
+  for (let i = 0; i < n; i++) {
+    const e = edges[i];
+    const cnt = Math.max(6, Math.round(e.len * PER_UNIT));
+    starts.push(segs.length);
+    for (let k = 0; k < cnt; k++) segs.push({ index: segs.length, curve: 0, sprites: [], cars: [], p1: {}, p2: {} });
+  }
+  const N = segs.length;
+  // 언덕: 한 바퀴 돌면 처음 높이로 돌아오게 (출발선에서 끊기지 않게)
+  const k1 = Math.max(1, Math.round(N / (2 * Math.PI * 95)));
+  const k2 = Math.max(2, Math.round(N / (2 * Math.PI * 31)));
+  const hill = (i) => Math.sin((2 * Math.PI * k1 * i) / N) * 1500 + Math.sin((2 * Math.PI * k2 * i) / N + 1) * 320;
+  for (let i = 0; i < n; i++) {
+    const prev = edges[(i - 1 + n) % n], cur = edges[i];
+    let d = cur.head - prev.head;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    const deg = (d * 180) / Math.PI;
+    if (Math.abs(deg) < 4) continue;
+    const span = Math.max(10, Math.min(34, Math.round(Math.min(prev.len, cur.len) * PER_UNIT * 0.9)));
+    const per = clamp((deg / span) * 2.4, -9, 9);
+    // 커브 세기를 한꺼번에 주지 않고 들어갈 때 점점 세게, 나올 때 점점 약하게 (합은 같다)
+    let wsum = 0;
+    const ws = [];
+    for (let k = 0; k < span; k++) { const wv = Math.sin((Math.PI * (k + 0.5)) / span) ** 2; ws.push(wv); wsum += wv; }
+    for (let k = 0; k < span; k++) segs[(starts[i] - Math.floor(span / 2) + k + N) % N].curve += (per * span * ws[k]) / wsum;
+    // 브레이크 구간 타이어 자국
+    if (Math.abs(deg) > 25) {
+      const dir = deg > 0 ? 1 : -1;
+      for (let k = 0; k < 30; k++) segs[(starts[i] - Math.floor(span / 2) - 30 + k + N) % N].skid = -0.12 * dir + (dir * 0.45 * k) / 30;
+    }
+    // 큰 커브 앞 거리 표지판 (3 · 2 · 1)
+    if (Math.abs(deg) > 40) {
+      const side = deg > 0 ? -1 : 1;
+      [3, 2, 1].forEach((m) => {
+        const at = (starts[i] - Math.floor(span / 2) - m * 9 + N) % N;
+        segs[at].sprites.push({ type: 'board', num: m, offset: side * 1.55 });
+      });
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    const s = segs[i];
+    s.y1 = hill(i);
+    s.y2 = hill(i + 1);
+    s.kerb = Math.abs(s.curve) > 1.2;
+    if (i % 14 === 0) s.sprites.push({ type: 'ad', color: i % 28 ? '#2b6cb0' : '#c53030', offset: -1.9 });
+    if (i % 14 === 7) s.sprites.push({ type: 'ad', color: i % 28 === 7 ? '#2f855a' : '#b7791f', offset: 1.9 });
+    if (i % 45 === 10) s.sprites.push({ type: 'billboard', style: Math.floor(i / 45) % 4, offset: (Math.floor(i / 45) % 2 ? 1 : -1) * (3.4 + (i % 7) * 0.3) });
+    if (i % 110 === 55) s.sprites.push({ type: 'sign', offset: 2.25 });
+    if (i % 170 === 85) s.sprites.push({ type: 'gantry', offset: 0 });
+    s.fence = Math.floor(i / 70) % 3 === 0 ? 0 : Math.floor(i / 70) % 3 === 1 ? 1 : -1;
+  }
+  const t = { segs, N, hill };
+  trackCache.set(circuit.id, t);
+  return t;
+}
+
+// ---------- 차 그림: 팀 색마다 한 번 크게 그려 두고 크기만 바꿔 쓴다 (여러 레이스에서 같이 쓴다) ----------
+const SPR_W = 640, SPR_H = 384;
+const sprites = new Map();
+function shade(c, k) {
+  const a = hex(c);
+  const ch = (v) => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
+  return `rgb(${ch(a[0])},${ch(a[1])},${ch(a[2])})`;
+}
+function carSprite(color, color2, me, brake) {
+  var key = color + color2 + (me ? '!' : '') + (brake ? 'b' : '');
+  if (sprites.has(key)) return sprites.get(key);
+  var cv = document.createElement('canvas');
+  cv.width = SPR_W; cv.height = SPR_H;
+  var g = cv.getContext('2d');
+  var X = function (u) { return u * SPR_W; }, Y = function (v) { return v * SPR_H; };
+  var acc = color2 || '#111111';
+  var OUT = 'rgba(0,0,0,0.7)', OW = 0.0022 * SPR_W;
+  var BODY = function (k) { return shade(color, k); };
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  function shape(path, fill, outline) {
+    g.beginPath(); path(); if (fill) { g.fillStyle = fill; g.fill(); }
+    if (outline !== false) { g.lineWidth = OW; g.strokeStyle = OUT; g.stroke(); }
+  }
+  function rrect(x1, y1, x2, y2, r) {
+    return function () {
+      var x = X(x1), y = Y(y1), w = X(x2) - x, h = Y(y2) - y, rr = Math.min(r * SPR_W, w / 2, h / 2);
+      g.moveTo(x + rr, y); g.lineTo(x + w - rr, y); g.quadraticCurveTo(x + w, y, x + w, y + rr);
+      g.lineTo(x + w, y + h - rr); g.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      g.lineTo(x + rr, y + h); g.quadraticCurveTo(x, y + h, x, y + h - rr);
+      g.lineTo(x, y + rr); g.quadraticCurveTo(x, y, x + rr, y); g.closePath();
+    };
+  }
+  function poly(pts) { return function () { g.moveTo(X(pts[0][0]), Y(pts[0][1])); for (var i = 1; i < pts.length; i++) g.lineTo(X(pts[i][0]), Y(pts[i][1])); g.closePath(); }; }
+  function lin(x1, y1, x2, y2, stops) { var gr = g.createLinearGradient(X(x1), Y(y1), X(x2), Y(y2)); stops.forEach(function (s) { gr.addColorStop(s[0], s[1]); }); return gr; }
+  function stroke(pts, w, col, curve) {
+    g.beginPath(); g.moveTo(X(pts[0][0]), Y(pts[0][1]));
+    if (curve) g.quadraticCurveTo(X(pts[1][0]), Y(pts[1][1]), X(pts[2][0]), Y(pts[2][1]));
+    else for (var i = 1; i < pts.length; i++) g.lineTo(X(pts[i][0]), Y(pts[i][1]));
+    g.lineWidth = w * SPR_W; g.strokeStyle = col; g.stroke();
+  }
+  var M = function (f, u) { return f ? 1 - u : u; };
+  var SIDES = [false, true];
+  // 탄소(카본) 색
+  var C0 = '#060607', C1 = '#141518', C2 = '#24262b', C3 = '#3a3d44';
+
+  // 무광 타이어 (원통 그림자 + 거친 표면 + 옆면 글자 자리)
+  function tyre(x1, y1, x2, y2, r, outerLeft, sidewall) {
+    var p = rrect(x1, y1, x2, y2, r);
+    var stops = outerLeft
+      ? [[0, '#050505'], [0.12, '#1d1e20'], [0.45, '#2c2d30'], [0.8, '#1a1b1d'], [1, '#070708']]
+      : [[0, '#070708'], [0.2, '#1a1b1d'], [0.55, '#2c2d30'], [0.88, '#1d1e20'], [1, '#050505']];
+    shape(p, lin(x1, 0, x2, 0, stops));
+    g.save(); g.beginPath(); p(); g.clip();
+    g.fillStyle = lin(0, y1, 0, y2, [[0, 'rgba(0,0,0,0.6)'], [0.14, 'rgba(0,0,0,0)'], [0.82, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.55)']]);
+    g.fillRect(X(x1), Y(y1), X(x2 - x1), Y(y2 - y1));
+    // 고무 알갱이
+    for (var i = 0; i < 70; i++) {
+      var u = x1 + ((i * 0.6180339) % 1) * (x2 - x1), v = y1 + ((i * 0.4142135) % 1) * (y2 - y1);
+      g.fillStyle = i % 3 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.25)';
+      g.fillRect(X(u), Y(v), X(0.004), Y(0.004));
+    }
+    if (sidewall) {
+      // 바깥 옆면: 살짝 밝은 띠와 흰 글자 자리(글자 없이 짧은 줄)
+      var sx = outerLeft ? x1 : x2 - 0.022;
+      g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(X(sx), Y(y1), X(0.022), Y(y2 - y1));
+      g.fillStyle = 'rgba(235,235,235,0.55)';
+      for (var k = 0; k < 3; k++) g.fillRect(X(sx + 0.008), Y(y1 + 0.18 + k * 0.05), X(0.006), Y(0.03));
+      g.fillStyle = '#ffd400'; g.fillRect(X(sx + 0.007), Y(y1 + 0.38), X(0.008), Y(0.12));
+    }
+    g.restore();
+  }
+
+  // 1) 앞바퀴 (뒤바퀴 위로 윗부분만 보인다)
+  SIDES.forEach(function (f) {
+    var a = M(f, 0.065), b = M(f, 0.215);
+    tyre(Math.min(a, b), 0.27, Math.max(a, b), 0.6, 0.045, !f, false);
+  });
+  // 바닥판·기어박스 (차체 뒤 어두운 덩어리: 틈으로 배경이 보이지 않게)
+  shape(function () {
+    g.moveTo(X(0.2), Y(0.45)); g.lineTo(X(0.8), Y(0.45)); g.lineTo(X(0.8), Y(0.94)); g.lineTo(X(0.2), Y(0.94)); g.closePath();
+  }, lin(0, 0.45, 0, 0.94, [[0, '#1b1c20'], [1, '#050506']]), false);
+  shape(rrect(0.43, 0.55, 0.57, 0.72, 0.01), lin(0, 0.55, 0, 0.72, [[0, '#2a2c31'], [1, '#0c0c0e']]));
+  // 2) 사이드미러 (날개 양옆 위)
+  SIDES.forEach(function (f) {
+    stroke([[M(f, 0.22), 0.215], [M(f, 0.3), 0.27]], 0.006, C2);
+    shape(rrect(Math.min(M(f, 0.17), M(f, 0.235)), 0.19, Math.max(M(f, 0.17), M(f, 0.235)), 0.235, 0.012), C2);
+    shape(rrect(Math.min(M(f, 0.178), M(f, 0.227)), 0.197, Math.max(M(f, 0.178), M(f, 0.227)), 0.226, 0.008), lin(0, 0.197, 0, 0.226, [[0, '#b9c4cf'], [1, '#4d5661']]), false);
+  });
+  // 3) 헬멧·에어박스·T 카메라 (날개 위로 보인다)
+  shape(function () { g.ellipse(X(0.5), Y(0.175), X(0.04), Y(0.06), 0, 0, Math.PI * 2); },
+    lin(0.45, 0, 0.55, 0, me ? [[0, '#a37b00'], [0.5, '#ffd84a'], [1, '#8a6600']] : [[0, shade(acc, -0.3)], [0.5, shade(acc, 0.25)], [1, shade(acc, -0.4)]]));
+  shape(function () { g.ellipse(X(0.5), Y(0.13), X(0.026), Y(0.03), 0, Math.PI, Math.PI * 2); }, BODY(-0.35));
+  shape(rrect(0.494, 0.03, 0.506, 0.095, 0.003), C1);
+  shape(rrect(0.44, 0.015, 0.56, 0.042, 0.006), me ? '#ffd400' : C1);
+  // 4) 차체 (사이드포드 어깨 → 가운데로 좁아지는 코크병 모양)
+  var body = function () {
+    g.moveTo(X(0.235), Y(0.64));
+    g.bezierCurveTo(X(0.23), Y(0.5), X(0.25), Y(0.38), X(0.33), Y(0.35));
+    g.bezierCurveTo(X(0.4), Y(0.33), X(0.6), Y(0.33), X(0.67), Y(0.35));
+    g.bezierCurveTo(X(0.75), Y(0.38), X(0.77), Y(0.5), X(0.765), Y(0.64));
+    g.lineTo(X(0.62), Y(0.6)); g.lineTo(X(0.38), Y(0.6)); g.closePath();
+  };
+  shape(body, lin(0.235, 0, 0.765, 0, [[0, BODY(-0.75)], [0.15, BODY(-0.35)], [0.3, BODY(-0.05)], [0.5, BODY(0.08)], [0.7, BODY(-0.05)], [0.85, BODY(-0.35)], [1, BODY(-0.75)]]));
+  g.save(); g.beginPath(); body(); g.clip();
+  // 어깨 빛
+  g.fillStyle = lin(0, 0.33, 0, 0.42, [[0, 'rgba(255,255,255,0.22)'], [1, 'rgba(255,255,255,0)']]); g.fillRect(0, Y(0.33), SPR_W, Y(0.09));
+  // 팀 두 번째 색 무늬 (글자·로고 없이 곡선만)
+  SIDES.forEach(function (f) {
+    stroke([[M(f, 0.27), 0.5], [M(f, 0.33), 0.39], [M(f, 0.43), 0.37]], 0.012, acc, true);
+    stroke([[M(f, 0.28), 0.56], [M(f, 0.34), 0.46], [M(f, 0.42), 0.44]], 0.005, acc, true);
+  });
+  // 코크병 안쪽 그늘 (배기구 양옆이 깊게 파여 어둡다)
+  SIDES.forEach(function (f) {
+    g.beginPath();
+    g.moveTo(X(M(f, 0.33)), Y(0.62)); g.quadraticCurveTo(X(M(f, 0.36)), Y(0.45), X(M(f, 0.44)), Y(0.42));
+    g.lineTo(X(M(f, 0.47)), Y(0.47)); g.lineTo(X(M(f, 0.46)), Y(0.62)); g.closePath();
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fill();
+  });
+  // 아래쪽 그늘
+  g.fillStyle = lin(0, 0.52, 0, 0.64, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.7)']]); g.fillRect(0, Y(0.52), SPR_W, Y(0.12));
+  g.restore();
+  // 엔진 커버 꼬리 (가운데로 모여 배기구로)
+  var tail = function () {
+    g.moveTo(X(0.43), Y(0.34)); g.bezierCurveTo(X(0.45), Y(0.42), X(0.475), Y(0.48), X(0.478), Y(0.52));
+    g.lineTo(X(0.522), Y(0.52)); g.bezierCurveTo(X(0.525), Y(0.48), X(0.55), Y(0.42), X(0.57), Y(0.34)); g.closePath();
+  };
+  shape(tail, lin(0.43, 0, 0.57, 0, [[0, BODY(-0.5)], [0.45, BODY(0.18)], [1, BODY(-0.55)]]));
+  g.save(); g.beginPath(); tail(); g.clip();
+  g.beginPath(); g.ellipse(X(0.488), Y(0.4), X(0.007), Y(0.06), -0.15, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,0.3)'; g.fill();
+  g.restore();
+
+  // 5) 서스펜션 팔 (얇고 어둡게)
+  SIDES.forEach(function (f) {
+    stroke([[M(f, 0.23), 0.6], [M(f, 0.43), 0.58]], 0.006, C2);
+    stroke([[M(f, 0.23), 0.66], [M(f, 0.42), 0.63]], 0.006, C2);
+  });
+  // 6) 날개 끝판 지지대 (날개 끝에서 안쪽 아래 디퓨저로 비스듬히)
+  SIDES.forEach(function (f) {
+    shape(poly([[M(f, 0.185), 0.2], [M(f, 0.215), 0.2], [M(f, 0.29), 0.62], [M(f, 0.265), 0.64]]), lin(M(f, 0.185), 0, M(f, 0.29), 0, [[0, C1], [1, C3]]));
+    stroke([[M(f, 0.205), 0.24], [M(f, 0.275), 0.6]], 0.003, BODY(0.1));
+  });
+  // 7) 브레이크 덕트 날개 (바퀴 안쪽에 겹겹이)
+  SIDES.forEach(function (f) {
+    for (var i = 0; i < 6; i++) {
+      var v = 0.66 + i * 0.045, a = M(f, 0.232), b = M(f, 0.29);
+      shape(rrect(Math.min(a, b), v, Math.max(a, b), v + 0.016, 0.003), lin(0, v, 0, v + 0.016, [[0, C3], [1, C0]]));
+    }
+  });
+  // 8) 배기구 (큰 둥근 관) + 뒷날개 기둥
+  shape(rrect(0.495, 0.3, 0.505, 0.5, 0.003), C1);
+  shape(function () { g.arc(X(0.5), Y(0.535), X(0.036), 0, Math.PI * 2); }, lin(0.46, 0.5, 0.54, 0.57, [[0, '#4a4e56'], [0.5, '#1d1f23'], [1, '#0b0b0c']]));
+  var ex = g.createRadialGradient(X(0.5), Y(0.535), 0, X(0.5), Y(0.535), X(0.025));
+  ex.addColorStop(0, '#000'); ex.addColorStop(0.7, '#0b0b0c'); ex.addColorStop(1, '#2a2c31');
+  g.beginPath(); g.arc(X(0.5), Y(0.535), X(0.025), 0, Math.PI * 2); g.fillStyle = ex; g.fill();
+  // 9) 빔 윙 (가운데로 꺾여 내려가는 갈매기 모양, 두 장)
+  [[0.56, 0.645, 0.02], [0.6, 0.685, 0.016]].forEach(function (w) {
+    var top = function () {
+      g.moveTo(X(0.27), Y(w[0])); g.quadraticCurveTo(X(0.42), Y(w[0] + 0.01), X(0.5), Y(w[1]));
+      g.quadraticCurveTo(X(0.58), Y(w[0] + 0.01), X(0.73), Y(w[0]));
+      g.lineTo(X(0.73), Y(w[0] + w[2])); g.quadraticCurveTo(X(0.58), Y(w[0] + w[2] + 0.01), X(0.5), Y(w[1] + w[2]));
+      g.quadraticCurveTo(X(0.42), Y(w[0] + w[2] + 0.01), X(0.27), Y(w[0] + w[2])); g.closePath();
+    };
+    shape(top, lin(0, w[0], 0, w[1] + w[2], [[0, C3], [1, C0]]));
+  });
+  // 10) 디퓨저 (넓고 깊은 탄소 터널 + 세로 칸막이)
+  var diff = function () {
+    g.moveTo(X(0.255), Y(0.975)); g.lineTo(X(0.255), Y(0.73));
+    g.quadraticCurveTo(X(0.5), Y(0.68), X(0.745), Y(0.73));
+    g.lineTo(X(0.745), Y(0.975)); g.closePath();
+  };
+  shape(diff, lin(0, 0.7, 0, 0.975, [[0, '#2b2d32'], [0.35, '#101113'], [1, '#030303']]));
+  g.save(); g.beginPath(); diff(); g.clip();
+  [0.33, 0.4, 0.6, 0.67].forEach(function (u) {
+    g.fillStyle = lin(0, 0.72, 0, 0.97, [[0, 'rgba(120,125,135,0.55)'], [1, 'rgba(60,62,68,0.1)']]); g.fillRect(X(u), Y(0.7), X(0.006), Y(0.28));
+  });
+  // 터널 아치
+  [0.36, 0.5, 0.64].forEach(function (u) {
+    g.beginPath(); g.ellipse(X(u), Y(0.98), X(0.06), Y(0.17), 0, Math.PI, Math.PI * 2);
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
+  });
+  g.restore();
+  // 11) 후미등 (네모 LED 판)
+  shape(rrect(0.468, 0.665, 0.532, 0.775, 0.01), '#0a0a0b');
+  g.lineWidth = 0.004 * SPR_W; g.strokeStyle = brake ? '#ff6b4a' : '#5b6068'; g.beginPath(); rrect(0.468, 0.665, 0.532, 0.775, 0.01)(); g.stroke();
+  for (var r = 0; r < 4; r++) for (var c = 0; c < 3; c++) {
+    g.beginPath(); g.arc(X(0.482 + c * 0.018), Y(0.683 + r * 0.025), X(0.0055), 0, Math.PI * 2);
+    g.fillStyle = brake ? '#ff3b26' : '#3d0a06'; g.fill();
+    if (brake) { g.beginPath(); g.arc(X(0.481 + c * 0.018), Y(0.681 + r * 0.025), X(0.002), 0, Math.PI * 2); g.fillStyle = '#ffd2c4'; g.fill(); }
+  }
+  // 12) 뒷날개 (넓은 판, 가운데가 아래로 휘는 숟가락 모양)
+  var wing = function () {
+    g.moveTo(X(0.19), Y(0.175)); g.quadraticCurveTo(X(0.5), Y(0.19), X(0.81), Y(0.175));
+    g.lineTo(X(0.81), Y(0.285)); g.quadraticCurveTo(X(0.5), Y(0.4), X(0.19), Y(0.285)); g.closePath();
+  };
+  shape(wing, lin(0, 0.175, 0, 0.36, [[0, C3], [0.15, C2], [0.6, C1], [1, C0]]));
+  g.save(); g.beginPath(); wing(); g.clip();
+  // 플랩 이음매, 위쪽 반사, 팀 색 줄(날개 아랫단)
+  g.beginPath(); g.moveTo(X(0.19), Y(0.225)); g.quadraticCurveTo(X(0.5), Y(0.245), X(0.81), Y(0.225));
+  g.lineWidth = 0.003 * SPR_W; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, Y(0.178), SPR_W, Y(0.012));
+  g.beginPath(); g.moveTo(X(0.19), Y(0.278)); g.quadraticCurveTo(X(0.5), Y(0.392), X(0.81), Y(0.278));
+  g.lineWidth = 0.006 * SPR_W; g.strokeStyle = BODY(0); g.stroke();
+  g.restore();
+  // 날개 끝 판
+  SIDES.forEach(function (f) {
+    var a = M(f, 0.178), b = M(f, 0.2);
+    shape(rrect(Math.min(a, b), 0.16, Math.max(a, b), 0.3, 0.004), lin(Math.min(a, b), 0, Math.max(a, b), 0, [[0, C1], [1, C3]]));
+  });
+  // 13) 뒷바퀴 (가장 앞, 크고 넓다)
+  tyre(0.0, 0.385, 0.232, 0.985, 0.07, true, true);
+  tyre(0.768, 0.385, 1.0, 0.985, 0.07, false, true);
+  // 14) 브레이크 등 빛 번짐
+  if (brake) {
+    var bg = g.createRadialGradient(X(0.5), Y(0.72), 0, X(0.5), Y(0.72), X(0.11));
+    bg.addColorStop(0, 'rgba(255,60,40,0.5)'); bg.addColorStop(1, 'rgba(255,60,40,0)');
+    g.fillStyle = bg; g.beginPath(); g.arc(X(0.5), Y(0.72), X(0.11), 0, Math.PI * 2); g.fill();
+  }
+  sprites.set(key, cv);
+  return cv;
+}
+
+/**
+ * 온보드 보기. 돌려주는 값: { node, refresh(race, durationMs), setActive(on), wake() }
+ * - refresh: 랩이 끝날 때마다 부른다. durationMs 동안 차들이 새 간격으로 달려간다.
+ * - running(): 레이스가 진행 중인지 (일시정지면 화면도 멈춘다)
+ */
+export function onboardView(world, circuit, myIds, race, running) {
+  const { segs, N, hill } = buildTrack(circuit);
+  const segAt = (z) => segs[((Math.floor(z / SEG) % N) + N) % N];
+  const curveAhead = (z, from, to) => {
+    const base = Math.floor(z / SEG);
+    let m = 0;
+    for (let j = from; j < to; j++) m = Math.max(m, Math.abs(segs[(((base + j) % N) + N) % N].curve));
+    return m;
+  };
+  const lineAhead = (z) => {
+    const base = Math.floor(z / SEG);
+    let sum = 0;
+    for (let j = 4; j < 28; j++) sum += segs[(((base + j) % N) + N) % N].curve;
+    return sum / 24;
+  };
+  const targetSpeed = (z) => MAX * (1 - Math.min(0.45, curveAhead(z, 0, 18) * 0.06));
+
+  // ---------- 화면 ----------
+  const canvas = el('canvas', 'onboard-canvas');
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', `${circuit.name} 온보드 화면 (내 차 뒤에서 보기)`);
+  const ctx = canvas.getContext('2d');
+  const posText = el('div', 'ob-pos', 'P-');
+  const aheadText = el('span', 'ob-ahead', '앞차 -');
+  const behindText = el('span', 'ob-behind', '뒤차 -');
+  const tyreRing = el('span', 'ob-tyre-ring', '?');
+  const tyreText = el('span', null, '');
+  const speedText = el('div', 'ob-speed', '0 km/h');
+  const scText = el('div', 'ob-chip ob-sc', 'SC 세이프티카');
+  const toast = el('div', 'ob-toast');
+  const node = box('onboard',
+    canvas,
+    box('ob-hud',
+      box('ob-tl', box('ob-chip', posText), scText),
+      box('ob-tr', box('ob-chip ob-gaps', aheadText, el('span', 'ob-dot', ' · '), behindText)),
+      box('ob-bl', box('ob-chip', tyreRing, tyreText)),
+      box('ob-br', box('ob-chip', speedText)),
+      toast));
+  node.setAttribute('aria-hidden', 'false');
+
+  // ---------- 차들 ----------
+  const cars = new Map();
+  race.cars.forEach((c, i) => {
+    const t = teamById(world, c.teamId);
+    cars.set(c.driverId, {
+      id: c.driverId, color: t.color, color2: t.color2, me: c.driverId === myIds[0],
+      rel: 0, from: 0, to: 0, prevRel: 0, rv: 0, offset: 0, vx: 0, z: 0, tz: 0,
+      bias: ((i * 0.137) % 0.3) - 0.15, passCar: null, passSide: 1, brake: false, visible: true, lag: 0,
+    });
+  });
+  const me = cars.get(myIds[0]);
+  let camZ = 0; // 내 차가 있어야 할 자리 (계속 앞으로 간다)
+  let speed = 0;
+  let steer = 0;
+  let camXs = 0;
+  let bgX = 0;
+  let anim = null; // { t0, dur }
+  let lastLap = null;
+  let lastPos = null;
+  let scOn = false;
+  let started = false;
+  let wet = 0;
+  let toastT = 0;
+  let active = true;
+  let raf = 0;
+  let last = 0;
+  const puffs = [];
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.className = 'ob-toast on';
+    toastT = 1.8;
+  }
+
+  /** 계산 결과(누적 시간)를 내 차 기준 간격(초, +면 앞)으로 바꾼다 */
+  function refresh(state, durationMs = 0) {
+    const sc = state.safetyCar.lapsLeft > 0 && !state.finished;
+    const lapTime = circuit.baseLapTime * (sc ? world.balance.incidents.scLapFactor : 1);
+    const meCar = state.cars.find((c) => c.driverId === me.id);
+    const run = lastLap !== null && state.lap === lastLap + 1 && durationMs > 0;
+    started = state.lap > 0;
+    for (const c of state.cars) {
+      const v = cars.get(c.driverId);
+      if (!v) continue;
+      v.visible = c.status !== 'dnf';
+      let target;
+      if (!started) {
+        // 출발 대기: 그리드 순서대로 두 줄
+        target = (meCar.position - c.position) * GRID_GAP;
+        v.offset = c.position % 2 ? -0.3 : 0.3;
+      } else {
+        target = meCar.totalTime - c.totalTime;
+        // 한 바퀴 넘게 차이 나면 (랩 다운) 가까운 쪽으로
+        target -= Math.round(target / lapTime) * lapTime;
+      }
+      if (run && v.visible && Math.abs(target - v.rel) <= JUMP) {
+        v.from = v.rel;
+        v.to = target;
+      } else {
+        v.rel = v.from = v.to = target;
+        v.passCar = null;
+      }
+    }
+    if (run) anim = { t0: performance.now(), dur: durationMs };
+    else {
+      // 바로 옮길 때는 그림 자리도 바로 (출발 대기·건너뛰기)
+      anim = null;
+      for (const v of cars.values()) { v.tz = v.z = camZ + v.rel * GAP_TO_Z; v.lag = 0; }
+    }
+    // 알림: 추월·피트·세이프티카
+    if (run && meCar) {
+      if (lastPos !== null && meCar.position !== lastPos && meCar.status !== 'dnf') {
+        showToast(meCar.position < lastPos ? `추월! P${lastPos} → P${meCar.position}` : `추월당함 P${lastPos} → P${meCar.position}`);
+      }
+      if (meCar.pittedThisLap) {
+        const t = world.tyres.compounds[meCar.tyre];
+        showToast(`피트인 · ${t ? t.name : ''} 타이어`);
+      }
+      if (sc && !scOn) showToast('세이프티카 출동');
+    }
+    if (meCar && meCar.status === 'dnf') showToast('리타이어');
+    scOn = sc;
+    lastPos = meCar ? meCar.position : null;
+    lastLap = state.lap;
+    wet = weatherNow(world, state).wetness / 100;
+    // 순위·간격·타이어 글
+    const rows = getLiveStandings(state);
+    const i = rows.findIndex((r) => r.car.driverId === me.id);
+    if (i >= 0) {
+      const row = rows[i];
+      posText.textContent = `P${row.car.position}`;
+      const next = rows[i + 1];
+      aheadText.textContent = i === 0 ? '선두' : started && row.interval !== null ? `앞차 ${row.interval.toFixed(1)}초` : '앞차 -';
+      behindText.textContent = next && next.interval !== null && started ? `뒤차 ${next.interval.toFixed(1)}초` : '뒤차 -';
+      const t = world.tyres.compounds[row.car.tyre];
+      tyreRing.textContent = t ? t.short : '?';
+      tyreRing.style.borderColor = t ? t.color : '#888';
+      tyreText.textContent = `${t ? t.name : ''} · ${row.car.tyreLaps}랩째 · 마모 ${Math.round(row.car.wear)}%`;
+    }
+    scText.style.display = sc ? '' : 'none';
+    wake();
+  }
+
+  // ---------- 움직임 (그림용) ----------
+  const list = () => [...cars.values()].filter((c) => c.visible);
+  function carAhead(r, range, all) {
+    let best = null;
+    let bestG = range;
+    for (const o of all) {
+      if (o === r) continue;
+      const gz = o.z - r.z;
+      if (gz > 0 && gz < bestG && Math.abs(o.offset - r.offset) < CAR_SIDE) { best = o; bestG = gz; }
+    }
+    return best;
+  }
+  function laneFree(r, x, all) {
+    if (Math.abs(x) > LANE_MAX + 1e-6) return false;
+    return all.every((o) => {
+      if (o === r) return true;
+      const gz = o.z - r.z;
+      return gz < -CAR_LEN * 1.2 || gz > SEG * 5 || Math.abs(o.offset - x) >= CAR_SIDE;
+    });
+  }
+
+  function update(dt, now) {
+    // 1) 계산 결과 간격으로 천천히 옮겨 가기
+    const k = anim ? clamp((now - anim.t0) / anim.dur, 0, 1) : 1;
+    for (const c of cars.values()) {
+      c.prevRel = c.rel;
+      if (anim) c.rel = c.from + (c.to - c.from) * ease(k);
+      c.rv = dt > 0 ? (c.rel - c.prevRel) / dt : 0;
+    }
+    if (anim && k >= 1) anim = null;
+    // 2) 화면 속 속도 (커브 앞에서 줄고, 세이프티카 때 느리다, 출발 전엔 서 있다)
+    const want = !started ? 0 : targetSpeed(camZ) * (scOn ? 0.55 : 1);
+    const slowing = want < speed - MAX * 0.02;
+    speed += (want > speed ? MAX * 0.32 : -MAX * 1.3) * dt;
+    if (slowing && speed < want) speed = want;
+    if (!slowing && speed > want) speed = want;
+    camZ += speed * dt;
+    const all = list();
+    for (const c of all) c.tz = camZ + c.rel * GAP_TO_Z;
+    // 3) 옆으로 어디로 갈지 (추월 줄 지키기, 차 있는 쪽으로 꺾지 않기)
+    for (const r of all) {
+      const line = clampLane(clamp(lineAhead(r.z) * 0.07, -0.4, 0.4) + r.bias);
+      let tx = !started ? r.offset : line;
+      if (r.passCar) {
+        const pc = r.passCar;
+        const ahead = pc.z - r.z;
+        const x2 = clampLane(pc.offset + r.passSide * (CAR_SIDE + 0.12));
+        if (!pc.visible || ahead < -CAR_LEN * 1.3 || ahead > SEG * 16 || Math.abs(x2 - pc.offset) < CAR_SIDE - 0.01) r.passCar = null;
+        else tx = x2;
+      }
+      if (!r.passCar && started) {
+        const a = carAhead(r, SEG * 14, all);
+        if (a && (r.rv > a.rv + 0.01 || r.lag > 0.02)) {
+          const sides = r.offset <= a.offset ? [-1, 1] : [1, -1];
+          for (const sd of sides) {
+            const x = clampLane(a.offset + sd * (CAR_SIDE + 0.12));
+            if (Math.abs(x - a.offset) >= CAR_SIDE - 0.01 && laneFree(r, x, all)) { r.passCar = a; r.passSide = sd; tx = x; break; }
+          }
+        }
+      }
+      const blocked = all.some((o) => {
+        if (o === r) return false;
+        if (Math.abs(o.z - r.z) > CAR_LEN * 1.3) return false;
+        const lo = Math.min(r.offset, tx), hi = Math.max(r.offset, tx);
+        return o.offset > lo - CAR_SIDE && o.offset < hi + CAR_SIDE && Math.abs(o.offset - r.offset) >= CAR_SIDE * 0.98;
+      });
+      if (blocked) tx = r.offset;
+      const wantV = clamp((tx - r.offset) * 1.8, -0.7, 0.7);
+      r.vx += (wantV - r.vx) * Math.min(1, dt * 3.5);
+      r.offset = clampLane(r.offset + r.vx * dt);
+    }
+    // 4) 나란히면 옆으로 벌리기
+    for (let it = 0; it < 2; it++) {
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+        const A = all[i], B = all[j];
+        const dxo = B.offset - A.offset;
+        if (Math.abs(B.tz - A.tz) >= CAR_LEN * 0.6 || Math.abs(dxo) >= CAR_SIDE) continue;
+        const sg = dxo === 0 ? (A.bias < B.bias ? 1 : -1) : Math.sign(dxo);
+        const need = (CAR_SIDE - Math.abs(dxo)) / 2;
+        A.offset = clampLane(A.offset - sg * need);
+        B.offset = clampLane(B.offset + sg * need);
+        if (Math.abs(B.offset - A.offset) < CAR_SIDE) {
+          if (Math.abs(A.offset) >= LANE_MAX - 1e-6) B.offset = clampLane(A.offset + sg * CAR_SIDE);
+          else A.offset = clampLane(B.offset - sg * CAR_SIDE);
+        }
+      }
+    }
+    // 5) 앞뒤: 같은 줄의 앞차를 뚫고 지나가지 않게 (지난 화면에서 앞에 있던 차가 먼저 자리를 잡는다)
+    all.sort((a, b) => b.z - a.z);
+    const placed = [];
+    for (const r of all) {
+      let z = r.tz;
+      for (const p of placed) {
+        if (Math.abs(p.offset - r.offset) < CAR_SIDE && z > p.z - CAR_LEN) z = Math.min(z, p.z - CAR_LEN);
+      }
+      r.lag = (r.tz - z) / GAP_TO_Z;
+      if (r.lag > MAX_LAG) { z = r.tz; r.lag = 0; }
+      r.z = z;
+      r.brake = r.lag > 0.01 || (started && curveAhead(r.z, 1, 10) > 2.2 && Math.abs(segAt(r.z).curve) < 1.5) || (!started);
+      placed.push(r);
+    }
+    // 6) 내 차 기울기·카메라·배경
+    const curve = segAt(me.z).curve;
+    steer += (curve * 0.09 + me.vx * 0.7 - steer) * Math.min(1, dt * 4);
+    steer = clamp(steer, -1, 1);
+    camXs += (me.offset - camXs) * Math.min(1, dt * 2.5);
+    bgX += curve * (speed / MAX) * dt * 60;
+    me.brake = me.brake || slowing;
+    updatePuffs(dt);
+    speedText.textContent = `${Math.round((speed / MAX) * KMH)} km/h`;
+  }
+
+  function updatePuffs(dt) {
+    const sp = speed / MAX;
+    let chance = sp > 0.4 ? (0.25 + Math.abs(steer) * 1.2 + (me.brake ? 0.8 : 0) + wet * 2) * dt * 30 : 0;
+    while (chance > 0) {
+      if (rnd() < chance) {
+        const side = rnd() < 0.5 ? -1 : 1;
+        puffs.push({ x: side * 0.4, y: -0.02, vx: side * (0.08 + rnd() * 0.18) - steer * 0.15, vy: 0.02 + rnd() * 0.05, life: 0, max: 0.7 + rnd() * 0.5, r: 0.05 + rnd() * 0.04 });
+      }
+      chance -= 1;
+    }
+    for (let j = puffs.length - 1; j >= 0; j--) {
+      const p = puffs[j];
+      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 0.12;
+      if (p.life > p.max) puffs.splice(j, 1);
+    }
+  }
+
+  // ---------- 그리기 ----------
+  let W = 0, H = 0, DPR = 1, CY = 0, VY = 0;
+  function resize() {
+    const w = node.clientWidth;
+    if (!w || w === W) return;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = w;
+    H = Math.round(clamp(W * (W < 600 ? 0.78 : 0.56), 220, 460));
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    canvas.style.height = `${H}px`;
+    VY = Math.min(H / 2, W * 0.31);
+    CY = H * 0.86 - (CAM_DEPTH / CAM_BACK) * CAMH * VY;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  }
+
+  function project(p, camX, camY, camZ) {
+    p.cz = p.z - camZ;
+    p.scale = CAM_DEPTH / p.cz;
+    p.sx = Math.round(W / 2 + (p.scale * (p.x - camX) * W) / 2);
+    p.sy = Math.round(CY - p.scale * (p.y - camY) * VY);
+    p.sw = Math.round((p.scale * ROAD * W) / 2);
+  }
+  function quad(x1, y1, w1, x2, y2, w2, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x1 - w1, y1); ctx.lineTo(x2 - w2, y2); ctx.lineTo(x2 + w2, y2); ctx.lineTo(x1 + w1, y1);
+    ctx.closePath(); ctx.fill();
+  }
+
+  const CLOUDS = [[0.08, 0.1, 0.22], [0.35, 0.05, 0.3], [0.62, 0.13, 0.2], [0.85, 0.06, 0.26], [1.1, 0.11, 0.24]];
+  function drawSky() {
+    const g = ctx.createLinearGradient(0, 0, 0, CY);
+    g.addColorStop(0, '#93c9c9'); g.addColorStop(0.6, '#cfe4da'); g.addColorStop(1, '#eef0e2');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // 구름 (커브를 돌면 천천히 흐른다)
+    CLOUDS.forEach((c) => {
+      const span = W * 1.4;
+      const cx = ((((c[0] * W - bgX * 0.06) % span) + span) % span) - W * 0.2;
+      const cy = H * c[1], r = W * c[2];
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(1, 0.28);
+      const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      rg.addColorStop(0, 'rgba(255,255,255,0.75)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+    // 먼 산과 모래 언덕
+    layer(CY - H * 0.07, H * 0.035, 230, 0.1, '#c2c5ba');
+    layer(CY - H * 0.035, H * 0.045, 140, 0.22, '#e8cb95');
+    layer(CY - H * 0.005, H * 0.035, 75, 0.42, '#dfbd84');
+  }
+  function layer(baseY, amp, wave, spd, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) {
+      const u = x + bgX * spd;
+      ctx.lineTo(x, baseY - amp * (0.6 + 0.4 * Math.sin(u / wave) + 0.25 * Math.sin(u / (wave * 0.37))));
+    }
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+  }
+
+  function drawCar(cx, by, cw, c) {
+    const h = (cw * SPR_H) / SPR_W;
+    if (cw < 14) { ctx.fillStyle = c.color; ctx.fillRect(cx - cw / 2, by - h * 0.6, cw, h * 0.6); return; }
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath(); ctx.ellipse(cx, by - h * 0.01, cw * 0.56, h * 0.06, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.drawImage(carSprite(c.color, c.color2, c.me, c.brake), cx - cw / 2, by - h, cw, h);
+  }
+  function drawSprite(sp, x, y, scale, clip) {
+    let px = scale * W / 2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, clip); ctx.clip();
+    if (sp.type === 'ad') {
+      let w = 1300 * px, h = 260 * px;
+      ctx.fillStyle = sp.color; ctx.fillRect(x - w / 2, y - h, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(x - w * 0.35, y - h * 0.62, w * 0.7, h * 0.22);
+    } else if (sp.type === 'board') {
+      let bw = 380 * px, bh = 380 * px;
+      ctx.fillStyle = '#666'; ctx.fillRect(x - bw * 0.05, y - bh * 1.6, bw * 0.1, bh * 1.6);
+      ctx.fillStyle = '#fff'; ctx.fillRect(x - bw / 2, y - bh * 1.7, bw, bh);
+      if (bw > 8) {
+        ctx.fillStyle = '#111'; ctx.font = 'bold ' + Math.round(bh * 0.7) + 'px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(String(sp.num), x, y - bh * 0.92);
+      }
+    } else if (sp.type === 'billboard') {
+      let w2 = 2600 * px, h2 = 1350 * px, lift = 700 * px;
+      ctx.fillStyle = 'rgba(90,70,40,0.16)';
+      ctx.beginPath(); ctx.ellipse(x + w2 * 0.08, y, w2 * 0.55, w2 * 0.06, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#4a4e55';
+      ctx.fillRect(x - w2 * 0.33, y - lift - h2 * 0.2, w2 * 0.04, lift + h2 * 0.2);
+      ctx.fillRect(x + w2 * 0.29, y - lift - h2 * 0.2, w2 * 0.04, lift + h2 * 0.2);
+      let bx = x - w2 / 2, by2 = y - lift - h2;
+      ctx.fillStyle = '#3b3f46'; ctx.fillRect(bx, by2, w2, h2);
+      let inset = w2 * 0.035;
+      let pal = [['#2f8a4e', '#f2c230'], ['#f4f1ea', '#f08c2a'], ['#2d3138', '#e2463c'], ['#2c6fb5', '#f4f1ea']][sp.style];
+      ctx.fillStyle = pal[0]; ctx.fillRect(bx + inset, by2 + inset, w2 - inset * 2, h2 - inset * 2);
+      ctx.save(); ctx.beginPath(); ctx.rect(bx + inset, by2 + inset, w2 - inset * 2, h2 - inset * 2); ctx.clip();
+      ctx.fillStyle = pal[1];
+      if (sp.style === 0) { ctx.beginPath(); ctx.ellipse(bx + w2 * 0.72, by2 + h2 * 0.95, w2 * 0.42, h2 * 0.6, 0, Math.PI, Math.PI * 2); ctx.fill(); }
+      else if (sp.style === 1) { ctx.fillRect(bx + w2 * 0.12, by2 + h2 * 0.25, w2 * 0.4, h2 * 0.18); ctx.fillRect(bx + w2 * 0.45, by2 + h2 * 0.55, w2 * 0.42, h2 * 0.18); }
+      else if (sp.style === 2) { ctx.fillRect(bx + w2 * 0.1, by2 + h2 * 0.2, w2 * 0.28, h2 * 0.22); }
+      else { ctx.fillRect(bx + w2 * 0.1, by2 + h2 * 0.35, w2 * 0.8, h2 * 0.14); }
+      ctx.restore();
+    } else if (sp.type === 'sign') {
+      let pw2 = 160 * px, ph = 2300 * px, sw2 = 1500 * px, sh = 800 * px;
+      ctx.fillStyle = '#3d4148'; ctx.fillRect(x - pw2 / 2, y - ph, pw2, ph);
+      ctx.fillStyle = '#2f8a4e'; ctx.fillRect(x - sw2 - pw2 * 0.2, y - ph, sw2, sh);
+      ctx.strokeStyle = '#e8efe9'; ctx.lineWidth = Math.max(1, sh * 0.06);
+      ctx.strokeRect(x - sw2 - pw2 * 0.2 + sh * 0.1, y - ph + sh * 0.1, sw2 - sh * 0.2, sh * 0.8);
+    } else if (sp.type === 'gantry') {
+      let half = ROAD * px * 1.32, gh = 2400 * px, gp = 170 * px, beam = 260 * px;
+      ctx.fillStyle = '#5b6068';
+      ctx.fillRect(x - half - gp / 2, y - gh, gp, gh);
+      ctx.fillRect(x + half - gp / 2, y - gh, gp, gh);
+      ctx.fillRect(x - half, y - gh, half * 2, beam);
+      ctx.strokeStyle = '#5b6068'; ctx.lineWidth = Math.max(1, beam * 0.25);
+      ctx.beginPath();
+      for (let t2 = 0; t2 < 12; t2++) { let gx = x - half + half * 2 * t2 / 12; ctx.moveTo(gx, y - gh + beam); ctx.lineTo(gx + half / 6, y - gh + beam * 2); }
+      ctx.stroke();
+      ctx.fillRect(x - half, y - gh + beam * 1.9, half * 2, beam * 0.3);
+      ctx.fillStyle = '#2f8a4e'; ctx.fillRect(x - half * 0.32, y - gh - beam * 0.2, half * 0.64, beam * 2.2);
+      ctx.fillStyle = '#f4f1ea'; ctx.fillRect(x - half * 0.08, y - gh + beam * 0.25, half * 0.36, beam * 1.3);
+    }
+    ctx.restore();
+  }
+
+  function drawFence(s, side) {
+    let o = 1.75 * side, FH = 650;
+    let x1 = s.p1.sx + o * s.p1.sw, x2 = s.p2.sx + o * s.p2.sw;
+    let h1 = s.p1.scale * FH * W / 2, h2 = s.p2.scale * FH * W / 2;
+    let f = s.fogF;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    ctx.fillStyle = 'rgba(120,126,134,' + (0.35 * (1 - f * 0.6)).toFixed(3) + ')';
+    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x2, s.p2.sy); ctx.lineTo(x2, s.p2.sy - h2); ctx.lineTo(x1, s.p1.sy - h1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = fogged('#a3a8ae', f);
+    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x2, s.p2.sy); ctx.lineTo(x2, s.p2.sy - h2 * 0.28); ctx.lineTo(x1, s.p1.sy - h1 * 0.28); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = fogged('#6d727a', f); ctx.lineWidth = Math.max(1, h1 * 0.05);
+    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - h1); ctx.lineTo(x2, s.p2.sy - h2);
+    if (s.index % 2 === 0) { ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x1, s.p1.sy - h1); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPuffs(cx, by, pw) {
+    puffs.forEach((p) => {
+      const a = 0.4 * (1 - p.life / p.max);
+      const px = cx + p.x * pw, py = by + p.y * pw, r = p.r * pw;
+      const rg = ctx.createRadialGradient(px, py, 0, px, py, r);
+      rg.addColorStop(0, `rgba(225,225,222,${a.toFixed(3)})`); rg.addColorStop(1, 'rgba(225,225,222,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  const buckets = [];
+  for (let m = 0; m < DRAW; m++) buckets.push([]);
+  function render() {
+    drawSky();
+    // 카메라는 내 차 뒤에 있다. 내 차도 다른 차와 같은 방법으로 그려서 크기·위치가 맞는다
+    const camPos = me.z - CAM_BACK;
+    const baseAbs = Math.floor(camPos / SEG);
+    const base = segAt(camPos);
+    const basePct = (camPos - baseAbs * SEG) / SEG;
+    const camY = CAMH + hill(base.index + basePct);
+    const camX = camXs * ROAD;
+    let x = 0;
+    let dx = -(base.curve * basePct);
+    let maxy = H;
+    buckets.forEach((b) => { b.length = 0; });
+    for (const c of cars.values()) {
+      if (!c.visible) continue;
+      const m = Math.floor(c.z / SEG) - baseAbs;
+      if (m >= 0 && m < DRAW) buckets[m].push(c);
+    }
+    const drawn = [];
+    for (let m = 0; m < DRAW; m++) {
+      const s = segs[(base.index + m) % N];
+      const z0 = (baseAbs + m) * SEG;
+      s.p1.x = x; s.p1.y = s.y1; s.p1.z = z0;
+      s.p2.x = x + dx; s.p2.y = s.y2; s.p2.z = z0 + SEG;
+      project(s.p1, camX, camY, camPos);
+      project(s.p2, camX, camY, camPos);
+      x += dx; dx += s.curve;
+      s.clip = maxy;
+      s.fogF = (m / DRAW) ** 1.6 * 0.85;
+      s.cars = buckets[m];
+      drawn.push(s);
+      if (s.p1.cz <= CAM_DEPTH || s.p2.sy >= s.p1.sy || s.p2.sy >= maxy) continue;
+      const light = Math.floor((baseAbs + m) / 3) % 2 === 0;
+      const f = s.fogF;
+      ctx.fillStyle = fogged(light ? '#e7ca97' : '#e0c18b', f);
+      ctx.fillRect(0, s.p2.sy, W, s.p1.sy - s.p2.sy);
+      // 런오프 (아스팔트 띠)
+      quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.45, s.p2.sx, s.p2.sy, s.p2.sw * 1.45, fogged(light ? '#aaa598' : '#a39e91', f));
+      // 연석
+      const kerb = s.kerb ? (light ? '#d8322f' : '#f2f2f2') : light ? '#eeeeee' : '#7a7d83';
+      quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.14, s.p2.sx, s.p2.sy, s.p2.sw * 1.14, fogged(kerb, f));
+      quad(s.p1.sx, s.p1.sy, s.p1.sw, s.p2.sx, s.p2.sy, s.p2.sw, fogged(light ? '#5d6066' : '#575a60', f));
+      if (light) {
+        quad(s.p1.sx, s.p1.sy, s.p1.sw * 0.015, s.p2.sx, s.p2.sy, s.p2.sw * 0.015, fogged('#e6e6e6', f));
+        quad(s.p1.sx - s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx - s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged('#c9c9c9', f));
+        quad(s.p1.sx + s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx + s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged('#c9c9c9', f));
+      }
+      if (s.skid !== undefined) {
+        const sa = `rgba(28,28,32,${(0.32 * (1 - f)).toFixed(3)})`;
+        [0, 0.2].forEach((d0) => {
+          const o1 = s.skid + d0, o2 = s.skid + d0 + 0.015;
+          quad(s.p1.sx + o1 * s.p1.sw, s.p1.sy, s.p1.sw * 0.013, s.p2.sx + o2 * s.p2.sw, s.p2.sy, s.p2.sw * 0.013, sa);
+        });
+      }
+      maxy = s.p2.sy;
+    }
+    // 뒤에서 앞으로: 표지판·광고판·차
+    for (let m = drawn.length - 1; m > 0; m--) {
+      const s = drawn[m];
+      if (s.p1.cz <= CAM_DEPTH) continue;
+      if (s.fence && s.p2.cz > CAM_DEPTH) drawFence(s, s.fence);
+      for (const sp of s.sprites) drawSprite(sp, s.p1.sx + (s.p1.scale * sp.offset * ROAD * W) / 2, s.p1.sy, s.p1.scale, s.clip);
+      // 같은 구간 안에서는 먼 차부터
+      s.cars.sort((a, b) => b.z - a.z);
+      for (const c of s.cars) {
+        const pct = (c.z - (baseAbs + m) * SEG) / SEG;
+        const sc = s.p1.scale + (s.p2.scale - s.p1.scale) * pct;
+        const cx = s.p1.sx + (s.p2.sx - s.p1.sx) * pct + (sc * c.offset * ROAD * W) / 2;
+        const cy = s.p1.sy + (s.p2.sy - s.p1.sy) * pct;
+        if (cy > H + 40) continue;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+        const cw = (sc * CAR_W * W) / 2;
+        if (c === me) {
+          const bounce = Math.sin(performance.now() / 70) * (speed / MAX) * cw * 0.003;
+          ctx.translate(cx, cy + bounce);
+          ctx.rotate(steer * 0.035);
+          drawCar(0, 0, cw, c);
+          ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+          drawPuffs(cx, cy, cw);
+          ctx.restore();
+          continue;
+        }
+        drawCar(cx, cy, cw, c);
+        if (cw > 50 && started && (c.brake || Math.abs(segAt(c.z).curve) > 1 || wet > 0.2)) {
+          [-0.42, 0.42].forEach((o) => {
+            const rg = ctx.createRadialGradient(cx + o * cw, cy, 0, cx + o * cw, cy, cw * 0.18);
+            rg.addColorStop(0, 'rgba(225,225,222,0.35)'); rg.addColorStop(1, 'rgba(225,225,222,0)');
+            ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(cx + o * cw, cy, cw * 0.18, 0, Math.PI * 2); ctx.fill();
+          });
+        }
+        ctx.restore();
+      }
+    }
+    // 젖은 노면: 화면 전체를 흐리고 어둡게
+    if (wet > 0) {
+      ctx.fillStyle = `rgba(70,80,92,${(0.3 * Math.min(1, wet)).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  // ---------- 매 프레임 ----------
+  function frame(now) {
+    raf = 0;
+    if (!active || !document.body.contains(node)) { last = 0; return; }
+    resize();
+    if (!W) { last = 0; return; }
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+    last = now;
+    // 일시정지여도 지난 랩의 움직임은 끝까지 보여 준다
+    const moving = running() || !!anim;
+    if (moving) update(dt, now);
+    if (toastT > 0) {
+      toastT -= dt;
+      if (toastT <= 0) toast.className = 'ob-toast';
+    }
+    render();
+    if (moving || toastT > 0) raf = requestAnimationFrame(frame);
+    else last = 0;
+  }
+  function wake() {
+    if (!raf && active) raf = requestAnimationFrame(frame);
+  }
+  function setActive(on) {
+    active = on;
+    node.style.display = on ? '' : 'none';
+    if (on) { W = 0; wake(); }
+  }
+
+  refresh(race, 0);
+  // 확인용: 화면 속 차 자리 (겹침 검사에 쓴다)
+  node.obCars = () => [...cars.values()].filter((c) => c.visible).map((c) => ({ id: c.id, z: c.z, tz: c.tz, x: c.offset, me: c.me }));
+  return { node, refresh, setActive, wake };
+}
