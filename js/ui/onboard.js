@@ -8,6 +8,7 @@ import { el, box } from './dom.js';
 import { teamById } from './format.js';
 import { getLiveStandings } from '../sim/race.js';
 import { weatherNow } from '../sim/weather.js';
+import { sceneFor, placeScenery, drawBackdrop, drawSceneSprite, tone } from './onboard-scene.js';
 
 const SEG = 200; // 도로 한 구간 길이
 const ROAD = 2000; // 도로 반폭
@@ -24,18 +25,15 @@ const CAR_SIDE = 0.48; // 나란히 달릴 때 최소 옆 간격 (도로 반폭 
 const LANE_MAX = 0.78; // 도로 안쪽 한계
 const JUMP = 3; // 한 랩에 간격이 이보다(초) 크게 바뀌면 (피트·사고) 달려가지 않고 바로 옮긴다
 const MAX_LAG = 0.8; // 앞차에 막혀 계산 결과보다 뒤처져 보여도 되는 한계 (초). 넘으면 결과대로 지나간다
-const GRID_GAP = 0.22; // 출발 대기 때 그리드 앞뒤 간격 (초)
+const GRID_GAP = 0.11; // 출발 대기 때 그리드 앞뒤 간격 (초, 한 칸 약 8m)
+const GRID_CAM_H = CAMH * 4.5; // 출발 대기 때 카메라 높이 (그리드 전체가 보이게)
+const CAM_MOVE = 1.6; // 출발하면 카메라가 내 차 뒤로 내려오는 시간 (초)
 const KMH = 318; // 화면 속 최고 속도 표시
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const clampLane = (x) => clamp(x, -LANE_MAX, LANE_MAX);
 const ease = (k) => k * k * (3 - 2 * k);
 function hex(c) { return [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; }
-const FOG = hex('#ece9d6');
-function fogged(c, f) {
-  const a = hex(c);
-  return `rgb(${Math.round(a[0] + (FOG[0] - a[0]) * f)},${Math.round(a[1] + (FOG[1] - a[1]) * f)},${Math.round(a[2] + (FOG[2] - a[2]) * f)})`;
-}
 
 /** 서킷 map 점 → 도로 구간 목록 (커브 세기·언덕·연석·표지판). 서킷마다 한 번 만들어 둔다 */
 const trackCache = new Map();
@@ -95,13 +93,9 @@ function buildTrack(circuit) {
     s.y1 = hill(i);
     s.y2 = hill(i + 1);
     s.kerb = Math.abs(s.curve) > 1.2;
-    if (i % 14 === 0) s.sprites.push({ type: 'ad', color: i % 28 ? '#2b6cb0' : '#c53030', offset: -1.9 });
-    if (i % 14 === 7) s.sprites.push({ type: 'ad', color: i % 28 === 7 ? '#2f855a' : '#b7791f', offset: 1.9 });
-    if (i % 45 === 10) s.sprites.push({ type: 'billboard', style: Math.floor(i / 45) % 4, offset: (Math.floor(i / 45) % 2 ? 1 : -1) * (3.4 + (i % 7) * 0.3) });
-    if (i % 110 === 55) s.sprites.push({ type: 'sign', offset: 2.25 });
-    if (i % 170 === 85) s.sprites.push({ type: 'gantry', offset: 0 });
-    s.fence = Math.floor(i / 70) % 3 === 0 ? 0 : Math.floor(i / 70) % 3 === 1 ? 1 : -1;
   }
+  // 길가 물건 (서킷 배경에 따라: 광고판·나무·건물·가로등·관중석)
+  placeScenery(segs, sceneFor(circuit));
   const t = { segs, N, hill };
   trackCache.set(circuit.id, t);
   return t;
@@ -335,6 +329,21 @@ function carSprite(color, color2, me, brake) {
  */
 export function onboardView(world, circuit, myIds, race, running) {
   const { segs, N, hill } = buildTrack(circuit);
+  const scene = sceneFor(circuit);
+  const FOG = hex(scene.fog);
+  const fogCache = new Map();
+  // 멀수록 안개 색에 섞는다 (밤이면 어두운 색). 같은 색·거리는 다시 계산하지 않는다
+  function fogged(c, f) {
+    const key = c + Math.round(f * 50);
+    let v = fogCache.get(key);
+    if (!v) {
+      const a = hex(c), q = Math.round(f * 50) / 50;
+      v = `rgb(${Math.round(a[0] + (FOG[0] - a[0]) * q)},${Math.round(a[1] + (FOG[1] - a[1]) * q)},${Math.round(a[2] + (FOG[2] - a[2]) * q)})`;
+      fogCache.set(key, v);
+    }
+    return v;
+  }
+  const dim = (c) => (scene.night ? tone(c, -0.35) : c);
   const segAt = (z) => segs[((Math.floor(z / SEG) % N) + N) % N];
   const curveAhead = (z, from, to) => {
     const base = Math.floor(z / SEG);
@@ -394,6 +403,8 @@ export function onboardView(world, circuit, myIds, race, running) {
   let lastPos = null;
   let scOn = false;
   let started = false;
+  let camBlend = race.lap > 0 ? 1 : 0; // 0 = 그리드 전체를 높이서 보기, 1 = 내 차 뒤
+  let grid = null; // 출발 그리드 표시 (칸·출발선·신호등 자리)
   let wet = 0;
   let toastT = 0;
   let active = true;
@@ -443,6 +454,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       // 바로 옮길 때는 그림 자리도 바로 (출발 대기·건너뛰기)
       anim = null;
       for (const v of cars.values()) { v.tz = v.z = camZ + v.rel * GAP_TO_Z; v.lag = 0; }
+      if (!started) makeGrid();
     }
     // 알림: 추월·피트·세이프티카
     if (run && meCar) {
@@ -476,6 +488,24 @@ export function onboardView(world, circuit, myIds, race, running) {
     }
     scText.style.display = sc ? '' : 'none';
     wake();
+  }
+
+  /** 출발 대기: 차마다 그리드 칸(앞 막대 + 양옆 짧은 줄), 맨 앞 출발선, 그 위 신호등 */
+  function makeGrid() {
+    const vis = [...cars.values()].filter((v) => v.visible);
+    if (!vis.length) return;
+    const front = Math.max(...vis.map((v) => v.z));
+    const back = Math.min(...vis.map((v) => v.z));
+    const decals = [];
+    for (const v of vis) {
+      decals.push({ z: v.z + CAR_LEN * 0.85, len: SEG * 0.18, x: v.offset, w: 0.22 });
+      decals.push({ z: v.z - CAR_LEN * 0.05, len: CAR_LEN * 0.9, x: v.offset - 0.21, w: 0.018 });
+      decals.push({ z: v.z - CAR_LEN * 0.05, len: CAR_LEN * 0.9, x: v.offset + 0.21, w: 0.018 });
+    }
+    const startZ = front + CAR_LEN * 1.8;
+    decals.push({ z: startZ, len: SEG * 0.3, x: 0, w: 1, color: '#f4f4f4' });
+    grid = { decals, startZ, back, min: back - CAR_LEN, max: startZ + SEG };
+    camBlend = 0;
   }
 
   // ---------- 움직임 (그림용) ----------
@@ -639,37 +669,6 @@ export function onboardView(world, circuit, myIds, race, running) {
     ctx.closePath(); ctx.fill();
   }
 
-  const CLOUDS = [[0.08, 0.1, 0.22], [0.35, 0.05, 0.3], [0.62, 0.13, 0.2], [0.85, 0.06, 0.26], [1.1, 0.11, 0.24]];
-  function drawSky() {
-    const g = ctx.createLinearGradient(0, 0, 0, CY);
-    g.addColorStop(0, '#93c9c9'); g.addColorStop(0.6, '#cfe4da'); g.addColorStop(1, '#eef0e2');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    // 구름 (커브를 돌면 천천히 흐른다)
-    CLOUDS.forEach((c) => {
-      const span = W * 1.4;
-      const cx = ((((c[0] * W - bgX * 0.06) % span) + span) % span) - W * 0.2;
-      const cy = H * c[1], r = W * c[2];
-      ctx.save(); ctx.translate(cx, cy); ctx.scale(1, 0.28);
-      const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      rg.addColorStop(0, 'rgba(255,255,255,0.75)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    });
-    // 먼 산과 모래 언덕
-    layer(CY - H * 0.07, H * 0.035, 230, 0.1, '#c2c5ba');
-    layer(CY - H * 0.035, H * 0.045, 140, 0.22, '#e8cb95');
-    layer(CY - H * 0.005, H * 0.035, 75, 0.42, '#dfbd84');
-  }
-  function layer(baseY, amp, wave, spd, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.moveTo(0, H);
-    for (let x = 0; x <= W; x += 8) {
-      const u = x + bgX * spd;
-      ctx.lineTo(x, baseY - amp * (0.6 + 0.4 * Math.sin(u / wave) + 0.25 * Math.sin(u / (wave * 0.37))));
-    }
-    ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
-  }
-
   function drawCar(cx, by, cw, c) {
     const h = (cw * SPR_H) / SPR_W;
     if (cw < 14) { ctx.fillStyle = c.color; ctx.fillRect(cx - cw / 2, by - h * 0.6, cw, h * 0.6); return; }
@@ -681,7 +680,9 @@ export function onboardView(world, circuit, myIds, race, running) {
     let px = scale * W / 2;
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, clip); ctx.clip();
-    if (sp.type === 'ad') {
+    if (drawSceneSprite(ctx, sp, x, y, px, scene)) {
+      // 배경 테마 물건 (나무·건물·가로등·관중석)
+    } else if (sp.type === 'ad') {
       let w = 1300 * px, h = 260 * px;
       ctx.fillStyle = sp.color; ctx.fillRect(x - w / 2, y - h, w, h);
       ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(x - w * 0.35, y - h * 0.62, w * 0.7, h * 0.22);
@@ -752,6 +753,81 @@ export function onboardView(world, circuit, myIds, race, running) {
     ctx.restore();
   }
 
+  // 시가지 방호벽: 연석 바로 밖 낮은 콘크리트 벽 + 위쪽 철망
+  function drawWall(s, side) {
+    const o = 1.2 * side, WH = 300, FH = 1000;
+    const x1 = s.p1.sx + o * s.p1.sw, x2 = s.p2.sx + o * s.p2.sw;
+    const k1 = (s.p1.scale * W) / 2, k2 = (s.p2.scale * W) / 2;
+    const f = s.fogF;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    ctx.fillStyle = `rgba(${scene.night ? '60,66,76' : '150,156,164'},${(0.3 * (1 - f * 0.6)).toFixed(3)})`;
+    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - WH * k1); ctx.lineTo(x2, s.p2.sy - WH * k2); ctx.lineTo(x2, s.p2.sy - FH * k2); ctx.lineTo(x1, s.p1.sy - FH * k1); ctx.closePath(); ctx.fill();
+    const light = Math.floor(s.index / 2) % 2 === 0;
+    ctx.fillStyle = fogged(dim(light ? '#d9dadc' : '#c7c9cc'), f);
+    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x2, s.p2.sy); ctx.lineTo(x2, s.p2.sy - WH * k2); ctx.lineTo(x1, s.p1.sy - WH * k1); ctx.closePath(); ctx.fill();
+    if (s.index % 3 === 0) {
+      ctx.strokeStyle = fogged(dim('#6d727a'), f); ctx.lineWidth = Math.max(1, FH * k1 * 0.02);
+      ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - WH * k1); ctx.lineTo(x1, s.p1.sy - FH * k1); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 그리드 칸·출발선 (도로 위에 그린다)
+  function drawDecals(s, z0, f) {
+    for (const d of grid.decals) {
+      const a = Math.max(d.z, z0), b = Math.min(d.z + d.len, z0 + SEG);
+      if (a >= b) continue;
+      const t1 = (a - z0) / SEG, t2 = (b - z0) / SEG;
+      const ax = s.p1.sx + (s.p2.sx - s.p1.sx) * t1, ay = s.p1.sy + (s.p2.sy - s.p1.sy) * t1, aw = s.p1.sw + (s.p2.sw - s.p1.sw) * t1;
+      const bx = s.p1.sx + (s.p2.sx - s.p1.sx) * t2, by = s.p1.sy + (s.p2.sy - s.p1.sy) * t2, bw = s.p1.sw + (s.p2.sw - s.p1.sw) * t2;
+      quad(ax + d.x * aw, ay, d.w * aw, bx + d.x * bw, by, d.w * bw, fogged(dim(d.color || '#e4e4e4'), f));
+    }
+  }
+
+  // 출발 신호등: 도로 위 다리에 빨간 불 5쌍. 출발 전에는 켜져 있고 출발하면 꺼진다
+  function drawStartLights(s) {
+    const px = (s.p1.scale * W) / 2;
+    const x = s.p1.sx, y = s.p1.sy;
+    const half = ROAD * 1.25 * px, gh = 2300 * px, pole = Math.max(1, 140 * px), beam = 220 * px;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    ctx.fillStyle = dim('#4b5058');
+    ctx.fillRect(x - half - pole / 2, y - gh, pole, gh);
+    ctx.fillRect(x + half - pole / 2, y - gh, pole, gh);
+    ctx.fillRect(x - half, y - gh, half * 2, beam);
+    const bw = 230 * px, bh = 520 * px;
+    for (let i = 0; i < 5; i++) {
+      const bx = x + (i - 2) * bw * 1.5;
+      ctx.fillStyle = '#16181c';
+      ctx.fillRect(bx - bw / 2, y - gh + beam, bw, bh);
+      for (let j = 0; j < 2; j++) {
+        const ly = y - gh + beam + bh * (0.3 + j * 0.42);
+        ctx.fillStyle = started ? '#3a1210' : '#ff2a1a';
+        ctx.beginPath(); ctx.arc(bx, ly, bw * 0.32, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 출발 전 내 차 표시 (노란 화살표 + 글)
+  function drawMeMarker(cx, top, alpha) {
+    const a = Math.max(0, Math.min(1, alpha * 1.6));
+    if (a <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = a;
+    const y = top - 8;
+    ctx.fillStyle = '#ffd400';
+    ctx.beginPath(); ctx.moveTo(cx, y); ctx.lineTo(cx - 9, y - 12); ctx.lineTo(cx + 9, y - 12); ctx.closePath(); ctx.fill();
+    const label = `내 차 · P${lastPos ?? '-'}`;
+    ctx.font = 'bold 13px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+    const tw = ctx.measureText(label).width + 14;
+    ctx.fillStyle = 'rgba(10,12,18,0.82)';
+    ctx.fillRect(cx - tw / 2, y - 36, tw, 22);
+    ctx.fillStyle = '#ffd400';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, y - 25);
+    ctx.restore();
+  }
+
   function drawPuffs(cx, by, pw) {
     puffs.forEach((p) => {
       const a = 0.4 * (1 - p.life / p.max);
@@ -765,14 +841,19 @@ export function onboardView(world, circuit, myIds, race, running) {
   const buckets = [];
   for (let m = 0; m < DRAW; m++) buckets.push([]);
   function render() {
-    drawSky();
+    drawBackdrop(ctx, W, H, CY, bgX, scene);
     // 카메라는 내 차 뒤에 있다. 내 차도 다른 차와 같은 방법으로 그려서 크기·위치가 맞는다
-    const camPos = me.z - CAM_BACK;
+    // 출발 전에는 그리드 맨 뒤 높은 곳에서 보고, 출발하면 내 차 뒤로 내려온다
+    const kc = ease(camBlend);
+    const onCam = me.z - CAM_BACK;
+    const gridCam = grid ? grid.back - SEG * 8 : onCam;
+    const camPos = gridCam + (onCam - gridCam) * kc;
     const baseAbs = Math.floor(camPos / SEG);
     const base = segAt(camPos);
     const basePct = (camPos - baseAbs * SEG) / SEG;
-    const camY = CAMH + hill(base.index + basePct);
-    const camX = camXs * ROAD;
+    const camY = GRID_CAM_H + (CAMH - GRID_CAM_H) * kc + hill(base.index + basePct);
+    const camX = camXs * ROAD * kc;
+    if (grid && camBlend >= 1 && camPos > grid.max) grid = null;
     let x = 0;
     let dx = -(base.curve * basePct);
     let maxy = H;
@@ -798,19 +879,20 @@ export function onboardView(world, circuit, myIds, race, running) {
       if (s.p1.cz <= CAM_DEPTH || s.p2.sy >= s.p1.sy || s.p2.sy >= maxy) continue;
       const light = Math.floor((baseAbs + m) / 3) % 2 === 0;
       const f = s.fogF;
-      ctx.fillStyle = fogged(light ? '#e7ca97' : '#e0c18b', f);
+      ctx.fillStyle = fogged(scene.ground[light ? 0 : 1], f);
       ctx.fillRect(0, s.p2.sy, W, s.p1.sy - s.p2.sy);
-      // 런오프 (아스팔트 띠)
-      quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.45, s.p2.sx, s.p2.sy, s.p2.sw * 1.45, fogged(light ? '#aaa598' : '#a39e91', f));
+      // 런오프 (아스팔트 띠). 시가지는 없고 연석 바로 밖이 벽
+      if (scene.runoff) quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.45, s.p2.sx, s.p2.sy, s.p2.sw * 1.45, fogged(scene.runoff[light ? 0 : 1], f));
       // 연석
       const kerb = s.kerb ? (light ? '#d8322f' : '#f2f2f2') : light ? '#eeeeee' : '#7a7d83';
-      quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.14, s.p2.sx, s.p2.sy, s.p2.sw * 1.14, fogged(kerb, f));
-      quad(s.p1.sx, s.p1.sy, s.p1.sw, s.p2.sx, s.p2.sy, s.p2.sw, fogged(light ? '#5d6066' : '#575a60', f));
+      quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.14, s.p2.sx, s.p2.sy, s.p2.sw * 1.14, fogged(dim(kerb), f));
+      quad(s.p1.sx, s.p1.sy, s.p1.sw, s.p2.sx, s.p2.sy, s.p2.sw, fogged(scene.road[light ? 0 : 1], f));
       if (light) {
-        quad(s.p1.sx, s.p1.sy, s.p1.sw * 0.015, s.p2.sx, s.p2.sy, s.p2.sw * 0.015, fogged('#e6e6e6', f));
-        quad(s.p1.sx - s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx - s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged('#c9c9c9', f));
-        quad(s.p1.sx + s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx + s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged('#c9c9c9', f));
+        quad(s.p1.sx, s.p1.sy, s.p1.sw * 0.015, s.p2.sx, s.p2.sy, s.p2.sw * 0.015, fogged(dim('#e6e6e6'), f));
+        quad(s.p1.sx - s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx - s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
+        quad(s.p1.sx + s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx + s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
       }
+      if (grid && z0 + SEG > grid.min && z0 < grid.max) drawDecals(s, z0, f);
       if (s.skid !== undefined) {
         const sa = `rgba(28,28,32,${(0.32 * (1 - f)).toFixed(3)})`;
         [0, 0.2].forEach((d0) => {
@@ -825,6 +907,9 @@ export function onboardView(world, circuit, myIds, race, running) {
       const s = drawn[m];
       if (s.p1.cz <= CAM_DEPTH) continue;
       if (s.fence && s.p2.cz > CAM_DEPTH) drawFence(s, s.fence);
+      if (scene.wall && s.p2.cz > CAM_DEPTH) { drawWall(s, -1); drawWall(s, 1); }
+      const z0 = (baseAbs + m) * SEG;
+      if (grid && grid.startZ >= z0 && grid.startZ < z0 + SEG) drawStartLights(s);
       for (const sp of s.sprites) drawSprite(sp, s.p1.sx + (s.p1.scale * sp.offset * ROAD * W) / 2, s.p1.sy, s.p1.scale, s.clip);
       // 같은 구간 안에서는 먼 차부터
       s.cars.sort((a, b) => b.z - a.z);
@@ -843,6 +928,7 @@ export function onboardView(world, circuit, myIds, race, running) {
           drawCar(0, 0, cw, c);
           ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
           drawPuffs(cx, cy, cw);
+          if (camBlend < 1) drawMeMarker(cx, cy - (cw * SPR_H) / SPR_W, 1 - camBlend);
           ctx.restore();
           continue;
         }
@@ -873,8 +959,9 @@ export function onboardView(world, circuit, myIds, race, running) {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     // 일시정지여도 지난 랩의 움직임은 끝까지 보여 준다
-    const moving = running() || !!anim;
+    const moving = running() || !!anim || (started && camBlend < 1);
     if (moving) update(dt, now);
+    if (started && camBlend < 1) camBlend = Math.min(1, camBlend + dt / CAM_MOVE);
     if (toastT > 0) {
       toastT -= dt;
       if (toastT <= 0) toast.className = 'ob-toast';
