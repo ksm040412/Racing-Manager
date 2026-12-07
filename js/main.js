@@ -4,6 +4,8 @@ import { createNewGame, createDriverGame, saveGame, loadSavedGame, clearSavedGam
 import { payBoost, legacyWorld, buyPerm } from './sim/legacy.js';
 import { renderAcademy } from './ui/legacy.js';
 import { renderHallOfFame } from './ui/hall.js';
+import { renderCollect } from './ui/collect.js';
+import { buyItem } from './sim/collect.js';
 import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
@@ -21,7 +23,7 @@ import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/dri
 import { renderDriverHome } from './ui/driver-home.js';
 import { renderDriverTraining } from './ui/driver-training.js';
 import { renderDriverTeam } from './ui/driver-team.js';
-import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, syncPlayerDriver, endSeasonReview, startDriverSeason, retireDriver } from './sim/career.js';
+import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, buyCare, breakLimit, syncPlayerDriver, endSeasonReview, startDriverSeason, retireDriver } from './sim/career.js';
 import { renderDriverSeasonEnd, renderDriverContract, renderDriverCareer } from './ui/driver-season.js';
 import { renderDriverWeekend, renderDriverResult } from './ui/driver-weekend.js';
 import { renderHome } from './ui/home.js';
@@ -60,6 +62,8 @@ const SCREENS = {
   // 명예의 전당 (5단계-6): 타이틀에서는 전체 화면, 드라이버 모드에서는 탭
   hallOfFame: { layout: 'full', render: renderHallOfFame },
   driverHall: { layout: 'tabs', tab: 'driverHall', render: renderHallOfFame, needsDriver: true },
+  // 수집 (5단계-10): 연봉으로 수집품 사기
+  driverCollect: { layout: 'tabs', tab: 'driverCollect', render: renderCollect, needsDriver: true },
   // 코인 강화 (5단계-7): 돌아갈 화면은 ctx.academyBack
   academy: { layout: 'full', render: renderAcademy },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
@@ -261,7 +265,8 @@ const ctx = {
     ctx.commit(ctx.save);
     ctx.go('driverHome');
     const team = ctx.world.teams.find((t) => t.id === out.teamId).name;
-    const grow = out.changes.length ? ` · 나이 변화 ${out.changes.map((c) => `${STAT_NAMES[c.stat]} ${c.delta > 0 ? '+' : ''}${c.delta}`).join(', ')}` : '';
+    const grow = (out.changes.length ? ` · 나이 변화 ${out.changes.map((c) => `${STAT_NAMES[c.stat]} ${c.delta > 0 ? '+' : ''}${c.delta}`).join(', ')}` : '') +
+      (out.saved ? ` · 컨디션 관리로 하락 ${out.saved} 막음` : '');
     toast(`${out.year} 시즌 시작! ${out.moved ? `${team}로 이적 · ` : ''}${ctx.save.playerDriver.age}세${grow}`);
   },
 
@@ -422,6 +427,34 @@ const ctx = {
     if (!spendTrainingPoint(world, save.playerDriver, stat)) return false;
     syncPlayerDriver(save);
     ctx.commit(save);
+    return true;
+  },
+
+  /** 드라이버 모드: 훈련 포인트로 컨디션 +1 (5단계-10). 했으면 true */
+  careUp() {
+    const { world, save } = ctx;
+    if (!buyCare(world, save.playerDriver)) return false;
+    ctx.commit(save);
+    return true;
+  },
+
+  /** 드라이버 모드: 한계 돌파 (잠재력 한도 +1, 5단계-10). 했으면 true */
+  breakStat(stat) {
+    const { world, save } = ctx;
+    if (!breakLimit(world, save.playerDriver, stat)) return false;
+    ctx.commit(save);
+    return true;
+  },
+
+  /** 드라이버 모드: 수집품 사기 (5단계-10). 샀으면 true */
+  buyCollect(id) {
+    try {
+      buyItem(ctx.baseWorld, ctx.save.playerDriver, id);
+    } catch (err) {
+      toast(err.message);
+      return false;
+    }
+    ctx.commit(ctx.save);
     return true;
   },
 

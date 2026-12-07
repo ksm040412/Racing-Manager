@@ -35,7 +35,7 @@ export function renderAcademy(ctx) {
   const wallet = box('panel legacy-wallet',
     coinBadge(money.balance, 'coin-badge-big'),
     el('p', 'hint', `지금까지 받은 코인 ${money.earned} (은퇴한 드라이버 ${money.careers}명) · 쓴 코인 ${money.spent}`),
-    el('p', 'hint', `받는 코인 = 총점 + 챔피언 1번에 ${world.driverMode.legacy.coins.champion} + 우승 1번에 ${world.driverMode.legacy.coins.win} + 포디움 1번에 ${world.driverMode.legacy.coins.podium}`));
+    el('p', 'hint', `받는 코인 = 총점 + 챔피언 1번에 ${world.driverMode.legacy.coins.champion} + 우승 1번에 ${world.driverMode.legacy.coins.win} + 포디움 1번에 ${world.driverMode.legacy.coins.podium} + 수집품 1개에 ${world.driverMode.legacy.coins.item || 0} + 완성 세트 1개에 ${world.driverMode.legacy.coins.set || 0}`));
   root.appendChild(wallet);
 
   const list = box('panel');
