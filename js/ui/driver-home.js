@@ -54,6 +54,9 @@ export function renderDriverHome(ctx) {
     box('meta-item', el('span', 'meta-label', `${team.name} 컨스트럭터`), el('span', 'meta-value drv-rank', raced ? `${sv.constructor.position}위 / ${sv.constructor.of}팀` : '-')),
     box('meta-item', el('span', 'meta-label', '팀 포인트'), el('span', 'meta-value', `${sv.constructor.points}점`)),
   ));
+  const table = button('전체 순위표 보기 →', () => ctx.go('driverStandings'), 'ghost');
+  table.classList.add('drv-next');
+  standings.appendChild(table);
 
   // 최근 결과
   const recent = box('panel', el('h2', 'panel-title', '최근 결과'));

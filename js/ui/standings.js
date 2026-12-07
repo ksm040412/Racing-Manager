@@ -1,5 +1,5 @@
 // 순위 탭: 드라이버 순위 / 컨스트럭터 순위 / 지난 시즌 기록. 내 팀 강조.
-import { el, box, setChildren } from './dom.js';
+import { el, box, setChildren, button } from './dom.js';
 import { teamById, driverById } from './format.js';
 import { teamTag } from './widgets.js';
 import { seasonStandings } from '../sim/season.js';
@@ -8,7 +8,12 @@ export function renderStandings(ctx) {
   const { world, save } = ctx;
   const standings = seasonStandings(world, save);
   const root = box('screen');
-  root.appendChild(el('h1', 'screen-title', `${save.seasonYear} 순위`));
+  const driverMode = save.mode === 'driver';
+  if (driverMode) {
+    // 드라이버 모드 (5단계-26): 홈에서 들어오니 돌아가는 버튼, 기록 탭은 없음 (커리어 기록은 명예의 전당)
+    root.appendChild(box('screen-header', button('← 홈', () => ctx.go('driverHome'), 'ghost'),
+      box('header-text', el('h1', 'screen-title', `${save.seasonYear} 순위`))));
+  } else root.appendChild(el('h1', 'screen-title', `${save.seasonYear} 순위`));
   root.appendChild(el('p', 'hint', save.results.length
     ? `${save.results.length}/${world.circuits.length}라운드 결과까지 반영했어요.`
     : '아직 끝난 레이스가 없어요. 레이스가 끝나면 순위가 바뀌어요.'));
@@ -16,7 +21,8 @@ export function renderStandings(ctx) {
   const tabs = box('seg sub-tabs');
   tabs.setAttribute('role', 'tablist');
   const body = el('div');
-  const options = [['drivers', '드라이버'], ['constructors', '컨스트럭터'], ['history', '기록']];
+  const options = [['drivers', '드라이버'], ['constructors', '컨스트럭터']];
+  if (!driverMode) options.push(['history', '기록']);
   const btns = {};
   const show = (id) => {
     ctx.standingsTab = id;
@@ -55,17 +61,19 @@ function makeTable(headers) {
 }
 
 function driverTable(world, save, standings) {
-  const { table, tbody } = makeTable([['순위'], ['드라이버'], ['팀'], ['우승', 'num'], ['포디움', 'num'], ['포인트', 'num']]);
+  const { table, tbody } = makeTable([['순위'], ['드라이버'], ['팀', 'col-hide-narrow'], ['우승', 'num'], ['포디움', 'num'], ['포인트', 'num']]);
   for (const d of standings.drivers) {
     const t = teamById(world, d.teamId);
-    const tr = el('tr', d.teamId === save.playerTeamId ? 'row-mine' : null);
+    // 드라이버 모드는 내 드라이버만, 감독 모드는 내 팀 두 명을 강조
+    const mine = save.mode === 'driver' ? save.playerDriver && d.driverId === save.playerDriver.id : d.teamId === save.playerTeamId;
+    const tr = el('tr', mine ? 'row-mine' : null);
     const pos = el('td', 'num pos-cell', String(d.position));
     pos.style.boxShadow = `inset 5px 0 0 ${t.color}`;
     tr.appendChild(pos);
     const name = el('td');
     name.appendChild(teamTag(t, driverById(world, d.driverId).name));
     tr.appendChild(name);
-    tr.appendChild(el('td', 'dim', t.name));
+    tr.appendChild(el('td', 'dim col-hide-narrow', t.name));
     tr.appendChild(el('td', 'num', String(d.wins)));
     tr.appendChild(el('td', 'num', String(d.podiums)));
     tr.appendChild(el('td', 'num strong', String(d.points)));
@@ -75,7 +83,7 @@ function driverTable(world, save, standings) {
 }
 
 function constructorTable(world, save, standings) {
-  const { table, tbody } = makeTable([['순위'], ['팀'], ['드라이버'], ['우승', 'num'], ['포디움', 'num'], ['포인트', 'num']]);
+  const { table, tbody } = makeTable([['순위'], ['팀'], ['드라이버', 'col-hide-narrow'], ['우승', 'num'], ['포디움', 'num'], ['포인트', 'num']]);
   for (const c of standings.constructors) {
     const t = teamById(world, c.teamId);
     const tr = el('tr', c.teamId === save.playerTeamId ? 'row-mine' : null);
@@ -86,7 +94,7 @@ function constructorTable(world, save, standings) {
     name.appendChild(teamTag(t));
     tr.appendChild(name);
     const ids = save.teams[c.teamId] ? save.teams[c.teamId].driverIds : t.driverIds;
-    tr.appendChild(el('td', 'dim', ids.map((id) => driverById(world, id).name).join(', ')));
+    tr.appendChild(el('td', 'dim col-hide-narrow', ids.map((id) => driverById(world, id).name).join(', ')));
     tr.appendChild(el('td', 'num', String(c.wins)));
     tr.appendChild(el('td', 'num', String(c.podiums)));
     tr.appendChild(el('td', 'num strong', String(c.points)));
