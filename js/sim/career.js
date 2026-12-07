@@ -906,7 +906,7 @@ export function checkPlayerDriver(world, save) {
   if (!ss || !ss.stats || !DRIVER_STATS.every((k) => num(ss.stats[k], 0, 100)) || !num(ss.reputation, 0, 100)) throw new Error(CAREER);
   const HKEYS = ['y', 'a', 'p', 'pts', 'w', 'pd', 'c', 'ch', 'g', 'ss', 'rep'];
   // 버전 10에서 더한 칸(n, pf, dnf, tr, fw, fpd, rk, bg)은 예전 시즌 기록에는 없을 수 있다
-  const OPT = ['n', 'pf', 'dnf', 'tr', 'fw', 'fpd', 'rk'];
+  const OPT = ['n', 'pf', 'dnf', 'tr', 'fw', 'fpd', 'rk', 'part']; // part: 시즌 중 은퇴한 마지막 시즌 (5단계-17)
   const okEntry = (h) => h && world.teams.some((t) => t.id === h.t) && HKEYS.every((k) => num(h[k], 0, 100000)) &&
     OPT.every((k) => h[k] === undefined || num(h[k], 0, 100000)) &&
     (h.bg === undefined || (Array.isArray(h.bg) && h.bg.length === 3 && h.bg.every((v) => num(v, 0, 100))));
@@ -920,7 +920,7 @@ export function checkPlayerDriver(world, save) {
     !pd.breaks || typeof pd.breaks !== 'object' || !Object.entries(pd.breaks).every(([k, v]) => DRIVER_STATS.includes(k) && Number.isInteger(v) && v >= 0 && v <= 100)) throw new Error(BAD);
   if (ss.rk !== undefined && !num(ss.rk, 1, 100)) throw new Error(CAREER);
   const r = pd.retired;
-  if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why))) throw new Error(CAREER);
+  if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why) || (r.mid !== undefined && r.mid !== true))) throw new Error(CAREER);
 }
 
 /** 내 드라이버 화면용: { driver, team 정보는 화면에서, teammate, stars } */
@@ -1536,15 +1536,41 @@ export function startDriverSeason(world, save, choice = {}) {
   return { year: next, news: out.news, teamId: pd.contract.teamId, moved, changes, saved: savedNow };
 }
 
-/** 은퇴한다 (시즌이 끝났을 때). 이번 시즌을 기록하고 playerDriver.retired를 남긴다. why: shouldRetire의 reason이나 'choice' */
-export function retireDriver(world, save) {
+/**
+ * 은퇴한다. 이번 시즌을 기록하고 playerDriver.retired를 남긴다. why: shouldRetire의 reason이나 'choice'
+ * 시즌이 끝났을 때는 언제든 (권유가 없어도). opts.now: 시즌 중에도 바로 은퇴 (개발자 요청, 5단계-17):
+ *   이번 시즌은 지금까지 달린 레이스만 기록한다 (part: 1). 시즌 중이라 챔피언·시즌 목표·시즌 평판 변화는 없다.
+ *   이번 시즌 레이스를 하나도 안 달렸으면 이번 시즌은 기록하지 않는다. 커리어에서 레이스를 하나도 안 달렸으면 은퇴할 수 없다
+ */
+export function retireDriver(world, save, opts = {}) {
   const pd = save.playerDriver;
   if (pd.retired) return pd.retired;
-  if (save.round < world.circuits.length) throw new Error('시즌이 끝난 뒤에 은퇴할 수 있어요');
-  const review = endSeasonReview(world, save);
-  closeSeason(world, save, review);
-  pd.retired = { y: review.year, age: pd.age, why: review.retire.reason || 'choice' };
+  if (save.round >= world.circuits.length) {
+    const review = endSeasonReview(world, save);
+    closeSeason(world, save, review);
+    pd.retired = { y: review.year, age: pd.age, why: review.retire.reason || 'choice' };
+    return pd.retired;
+  }
+  if (!opts.now) throw new Error('시즌이 끝난 뒤에 은퇴할 수 있어요');
+  if (!pd.history.length && !pd.records.length) throw new Error('첫 레이스를 달린 뒤에 은퇴할 수 있어요');
+  if (pd.records.length) closeSeasonPart(world, save);
+  pd.retired = { y: save.seasonYear, age: pd.age, why: 'choice', mid: true };
   return pd.retired;
+}
+
+/** 시즌 중 은퇴: 지금까지 달린 레이스로 이번 시즌 기록을 남긴다 (챔피언·목표 없음, 평판은 그대로) */
+function closeSeasonPart(world, save) {
+  const pd = save.playerDriver;
+  const year = save.seasonYear;
+  if (pd.history.some((h) => h.y === year)) return;
+  const s = seasonSummary(worldForSave(world, save), save);
+  const entry = {
+    y: year, t: pd.contract.teamId, a: pd.age, p: s.position, pts: s.points, w: s.wins, pd: s.podiums,
+    c: s.team.position, ch: 0, g: 0, ss: statSum(pd.stats), rep: pd.reputation, part: 1,
+    ...seasonFacts(world, pd),
+  };
+  if (pd.seasonStart && Number.isInteger(pd.seasonStart.rk)) entry.rk = pd.seasonStart.rk;
+  pd.history.push(entry);
 }
 
 /**
