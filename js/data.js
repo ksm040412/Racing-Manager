@@ -168,13 +168,19 @@ export function validateWorld(world) {
   else for (const k of WX_KEYS) if (!isNum(wx[k]) || wx[k] < 0) err(`balance.weather.${k}: 0 이상의 숫자가 필요해요`);
   const ic = world.balance?.incidents;
   const IC_KEYS = ['mechanicalPerPoint', 'crashBase', 'wetCrashFactor', 'slickOnWetPerPoint', 'firstLapFactor', 'underSafetyCarFactor',
-    'safetyCarAfterCrash', 'safetyCarAfterFailure', 'safetyCarLapsMin', 'safetyCarLapsMax', 'scLapFactor', 'scGapClose', 'scMinGap',
-    'scPitLossFactor', 'scWearFactor', 'aiScPitWindow'];
+    'safetyCarLapsMin', 'safetyCarLapsMax', 'scLapFactor', 'scGapClose', 'scMinGap',
+    'scPitLossFactor', 'scWearFactor', 'aiScPitWindow', 'aiVscPitWindow', 'yellowLoss', 'yellowPassFactor', 'vscLapsMin', 'vscLapsMax',
+    'vscLapFactor', 'vscPitLossFactor', 'vscWearFactor', 'redRestartGap', 'redMinLapsLeft', 'redRainWetness', 'redRainChance'];
   if (!ic) err('balance.incidents: 고장·사고·세이프티카 수치가 필요해요');
   else {
     for (const k of IC_KEYS) if (!isNum(ic[k]) || ic[k] < 0) err(`balance.incidents.${k}: 0 이상의 숫자가 필요해요`);
     for (const mode of ['attack', 'normal', 'save']) {
       if (!isNum(ic.crashModeFactor?.[mode])) err(`balance.incidents.crashModeFactor.${mode}: 숫자가 필요해요`);
+    }
+    for (const key of ['responseAfterCrash', 'responseAfterFailure']) {
+      const r = ic[key];
+      const ks = ['yellow', 'vsc', 'sc', 'red'];
+      if (!r || !ks.every((k) => isNum(r[k]) && r[k] >= 0) || ks.reduce((a, k) => a + r[k], 0) > 1) err(`balance.incidents.${key}: 황색기·VSC·세이프티카·적색기 비율(합 1 이하)이 필요해요`);
     }
   }
   const eco = world.economy;
@@ -293,7 +299,7 @@ export function validateWorld(world) {
   }
   if (!(dm?.growth?.xpPerTrainingPoint > 0)) err('driverMode.growth.xpPerTrainingPoint: 0보다 커야 해요');
   const tr = dm?.trust;
-  for (const k of ['beatMate', 'loseMate', 'mateOut', 'aboveExpected', 'crash', 'mechanical', 'dsq', 'mistake', 'mistakeMax', 'goalDone', 'drift', 'softZone', 'maxChange', 'acceptMin', 'acceptMax']) {
+  for (const k of ['beatMate', 'loseMate', 'mateOut', 'aboveExpected', 'crash', 'mechanical', 'dsq', 'mistake', 'mistakeMax', 'goalDone', 'drift', 'softZone', 'maxChange', 'acceptMin', 'acceptMax', 'obeyOrder', 'ignoreOrder']) {
     if (!isNum(tr?.[k])) err(`driverMode.trust.${k}: 숫자가 필요해요`);
   }
   if (!Array.isArray(tr?.accept) || tr.accept.length !== 2 || !tr.accept.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum)) || tr.accept[0][0] === tr.accept[1][0]) {
@@ -301,6 +307,10 @@ export function validateWorld(world) {
   }
   if (!isNum(tr?.scShare) || tr.scShare < 0 || tr.scShare > 1) err('driverMode.trust.scShare: 0~1 숫자가 필요해요');
   if (!isNum(tr?.agreeGain)) err('driverMode.trust.agreeGain: 숫자가 필요해요');
+  const rcl = dm?.radioCalls;
+  for (const k of ['max', 'gap', 'closeGap', 'tyreDiff', 'obeyTrust', 'refuseTrust', 'swapLoss', 'defendGap', 'defendPassFactor', 'defendLoss', 'defendWear', 'letByWearSave', 'planBMinLaps', 'undercutGap', 'undercutWorth', 'extendWear', 'extendLaps', 'pushLaps', 'pushGap']) {
+    if (!isNum(rcl?.[k])) err(`driverMode.radioCalls.${k}: 숫자가 필요해요`);
+  }
   if (!Array.isArray(dm?.nationalities) || dm.nationalities.length < 2 || !dm.nationalities.every(isText)) err('driverMode.nationalities: 국적 목록이 필요해요');
   const st = world.staff;
   const staffFields = { technicalDirector: ['salary', 'delayFactor'], raceEngineer: ['salary', 'pitSave'], facility: ['cost', 'gainBonus'] };

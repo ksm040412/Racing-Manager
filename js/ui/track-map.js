@@ -146,7 +146,9 @@ export function trackMap(world, circuit, myIds, race) {
       anim = null;
     }
     lastLap = state.lap;
-    scMark.style.display = state.safetyCar.lapsLeft > 0 && !state.finished ? '' : 'none';
+    const fl = state.finished ? null : state.redFlag ? '적색기' : state.safetyCar.lapsLeft > 0 ? 'SC' : state.vsc && state.vsc.lapsLeft > 0 ? 'VSC' : null;
+    scMark.style.display = fl ? '' : 'none';
+    if (fl) { scMark.textContent = fl; scMark.classList.toggle('track-red', fl === '적색기'); }
   }
 
   return { node, refresh };

@@ -169,7 +169,7 @@
       "adviceCrashCost": 400
     },
     "incidents": {
-      "_설명": "고장·사고. 랩마다 차마다 판정. 고장 확률 = (100 - 신뢰성) × mechanicalPerPoint. 사고 확률 = crashBase × (0.5 + (100 - 일관성) ÷ 30) × 페이스 모드 배율(crashModeFactor) × (1 + 노면 젖음/100 × wetCrashFactor) × (마른 타이어로 젖은 노면이면 1 + (젖음 - 20) × slickOnWetPerPoint) × (첫 랩이면 firstLapFactor) × (세이프티카 중이면 underSafetyCarFactor). 고장·사고는 리타이어. 사고가 나면 safetyCarAfterCrash, 고장이면 safetyCarAfterFailure 확률로 세이프티카가 safetyCarLapsMin~Max랩 나온다. 세이프티카 중: 랩타임 = 서킷 기본 × scLapFactor, 앞차와 간격은 랩마다 scGapClose배로 줄어 scMinGap초까지, 추월 없음, 피트 손실 × scPitLossFactor, 타이어 마모 × scWearFactor. aiScPitWindow: AI는 세이프티카 때 계획 피트가 이 랩 수 안에 있으면 앞당겨 들어온다.",
+      "_설명": "고장·사고. 랩마다 차마다 판정. 고장 확률 = (100 - 신뢰성) × mechanicalPerPoint. 사고 확률 = crashBase × (0.5 + (100 - 일관성) ÷ 30) × 페이스 모드 배율(crashModeFactor) × (1 + 노면 젖음/100 × wetCrashFactor) × (마른 타이어로 젖은 노면이면 1 + (젖음 - 20) × slickOnWetPerPoint) × (첫 랩이면 firstLapFactor) × (세이프티카 중이면 underSafetyCarFactor). 고장·사고는 리타이어. 사고가 나면 responseAfterCrash, 고장이면 responseAfterFailure 비율로 깃발이 나온다 (나머지는 아무 일 없음): yellow 황색기(다음 랩 사고 지점, 모두 yellowLoss초 느리고 추월 확률 × yellowPassFactor) / vsc 가상 세이프티카(vscLapsMin~Max랩, 모두 서킷 기본 × vscLapFactor로 달려 간격 그대로, 추월 없음, 피트 손실 × vscPitLossFactor, 마모 × vscWearFactor, AI는 계획 피트가 aiVscPitWindow랩 안이면 들어온다) / sc 세이프티카(safetyCarLapsMin~Max랩) / red 적색기(레이스 중단: 남은 랩이 redMinLapsLeft보다 적으면 세이프티카로. 모두 공짜로 타이어를 바꾸고 순서대로 redRestartGap초 간격 출발 대열로 재출발, 재출발 랩은 첫 랩처럼 출발 손해·추월). 강한 비에서 노면 젖음이 redRainWetness 이상이면 랩마다 redRainChance 확률로 적색기 (레이스당 한 번). 세이프티카 중: 랩타임 = 서킷 기본 × scLapFactor, 앞차와 간격은 랩마다 scGapClose배로 줄어 scMinGap초까지, 추월 없음, 피트 손실 × scPitLossFactor, 타이어 마모 × scWearFactor. aiScPitWindow: AI는 세이프티카 때 계획 피트가 이 랩 수 안에 있으면 앞당겨 들어온다.",
       "mechanicalPerPoint": 0.000038,
       "crashBase": 0.00045,
       "crashModeFactor": { "attack": 1.6, "normal": 1, "save": 0.6 },
@@ -177,8 +177,8 @@
       "slickOnWetPerPoint": 0.04,
       "firstLapFactor": 6,
       "underSafetyCarFactor": 0.2,
-      "safetyCarAfterCrash": 0.6,
-      "safetyCarAfterFailure": 0.15,
+      "responseAfterCrash": { "yellow": 0.2, "vsc": 0.18, "sc": 0.5, "red": 0.11 },
+      "responseAfterFailure": { "yellow": 0.45, "vsc": 0.33, "sc": 0.17, "red": 0 },
       "safetyCarLapsMin": 3,
       "safetyCarLapsMax": 5,
       "scLapFactor": 1.35,
@@ -186,7 +186,19 @@
       "scMinGap": 0.4,
       "scPitLossFactor": 0.5,
       "scWearFactor": 0.4,
-      "aiScPitWindow": 10
+      "aiScPitWindow": 10,
+      "aiVscPitWindow": 4,
+      "yellowLoss": 0.35,
+      "yellowPassFactor": 0.25,
+      "vscLapsMin": 1,
+      "vscLapsMax": 2,
+      "vscLapFactor": 1.35,
+      "vscPitLossFactor": 0.6,
+      "vscWearFactor": 0.5,
+      "redRestartGap": 0.35,
+      "redMinLapsLeft": 4,
+      "redRainWetness": 92,
+      "redRainChance": 0.1
     },
     "trackPosition": {
       "_설명": "추월이 어려운 서킷의 팀 전략. 전략을 고를 때 피트 한 번마다 (추월 난이도 - fromDifficulty) × perPoint초를 더 손해로 본다 (피트에서 잃은 자리를 되찾기 어려워서 피트를 적게 한다). 추월 난이도가 undercutFrom 이상이면 앞차에 undercutStuck랩 넘게 막힌 AI(드라이버 모드 내 팀 포함)는 계획 피트가 undercutWindow랩 안에 있으면 먼저 들어가 새 타이어로 앞지르기(언더컷)를 노린다.",
@@ -399,7 +411,31 @@
       "acceptMin": 10,
       "acceptMax": 95,
       "scShare": 0.5,
-      "agreeGain": 2
+      "agreeGain": 2,
+      "obeyOrder": 1,
+      "ignoreOrder": -3
+    },
+    "radioCalls": {
+      "_설명": "드라이버 모드 중요한 순간의 팀 무전 선택 (5단계-22). 한 레이스에 max번까지, gap랩 넘게 떨어져서. teamOrder: 바로 뒤 팀메이트가 closeGap초 안, 타이어가 tyreDiff랩 넘게 새것 → 양보(obeyTrust)·거절(refuseTrust)은 이번 레이스 수락 확률(%)에 더하고, 레이스 뒤 신뢰도는 trust.obeyOrder/ignoreOrder. 양보하면 swapLoss초 손해. defend: 바로 뒤 차가 defendGap초 안 → 방어하면 그 차 추월 확률 ×defendPassFactor, 대신 defendLoss초·마모 defendWear%, 보내 주면 마모 letByWearSave% 아낌. planB: 다음 계획 피트가 planBMinLaps랩 넘게 남았는데 앞차가 undercutGap초 안이고 지금 들어가도 손해가 undercutWorth초보다 작으면 일찍 들어가기(언더컷) 제안. extend: 계획 피트 직전인데 마모가 extendWear% 아래면 extendLaps랩 늦추기 제안. pushEnd: 남은 pushLaps랩 안, 앞차가 pushGap초 안이면 공격 모드 제안",
+      "max": 4,
+      "gap": 6,
+      "closeGap": 1.5,
+      "tyreDiff": 6,
+      "obeyTrust": 8,
+      "refuseTrust": -12,
+      "swapLoss": 0.6,
+      "defendGap": 0.9,
+      "defendPassFactor": 0.45,
+      "defendLoss": 0.25,
+      "defendWear": 2,
+      "letByWearSave": 2,
+      "planBMinLaps": 3,
+      "undercutGap": 2.5,
+      "undercutWorth": 3,
+      "extendWear": 55,
+      "extendLaps": 5,
+      "pushLaps": 6,
+      "pushGap": 2.5
     },
     "nationalities": ["대한민국", "일본", "중국", "태국", "호주", "뉴질랜드", "영국", "프랑스", "독일", "이탈리아", "스페인", "네덜란드", "핀란드", "덴마크", "모나코", "미국", "캐나다", "멕시코", "브라질", "아르헨티나"]
   },
