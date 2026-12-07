@@ -173,7 +173,16 @@ export function setTyreWish(world, race, driverId, tyre) {
     const old = car.tyre;
     car.tyre = tyre;
     car.compoundsUsed = [tyre];
-    if (car.plan.length && car.plan.every((s) => s.tyre === tyre)) car.plan[0] = { ...car.plan[0], tyre: old };
+    // 출발 타이어가 바뀌면 피트 계획(시점·타이어)도 새 타이어에 맞게 다시 세운다 (예: 소프트 → 하드면 첫 피트가 늦어진다)
+    const circuit = findCircuit(world, race.circuitId);
+    // 더 단단한 타이어면 원래 첫 피트보다 늦게, 더 무른 타이어면 더 일찍 들어간다 (그런 계획이 없으면 제한 없이)
+    const tm = tyreManagementFactor(world, driverTm(world, car));
+    const oldFirst = car.plan.length ? car.plan[0].lap : null;
+    const harder = DRY_COMPOUNDS.indexOf(tyre) > DRY_COMPOUNDS.indexOf(old);
+    const range = oldFirst == null ? null : harder ? { min: oldFirst + 1 } : { max: oldFirst - 1 };
+    const fresh = (range && planFromTyre(world, circuit, 0, tyre, [], tm, range)) || planFromTyre(world, circuit, 0, tyre, [], tm);
+    if (fresh) car.plan = fresh.map((s) => ({ ...s }));
+    else if (car.plan.length && car.plan.every((s) => s.tyre === tyre)) car.plan[0] = { ...car.plan[0], tyre: old };
     car.tyreWish = null;
     return true;
   }
