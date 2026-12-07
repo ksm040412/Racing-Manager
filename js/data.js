@@ -182,6 +182,16 @@ export function validateWorld(world) {
       const ks = ['yellow', 'vsc', 'sc', 'red'];
       if (!r || !ks.every((k) => isNum(r[k]) && r[k] >= 0) || ks.reduce((a, k) => a + r[k], 0) > 1) err(`balance.incidents.${key}: 황색기·VSC·세이프티카·적색기 비율(합 1 이하)이 필요해요`);
     }
+    const ct = ic.contact;
+    if (!ct) err('balance.incidents.contact: 차끼리 충돌 수치가 필요해요');
+    else {
+      for (const k of ['base', 'wetFactor', 'firstLapFactor', 'defendFactor', 'attackerOutShare', 'damageLossMin', 'damageLossMax', 'survivorLossMin', 'survivorLossMax', 'penaltyChance', 'penalty']) {
+        if (!isNum(ct[k]) || ct[k] < 0) err(`balance.incidents.contact.${k}: 0 이상의 숫자가 필요해요`);
+      }
+      if (!['attack', 'normal', 'save'].every((m) => isNum(ct.modeFactor?.[m]))) err('balance.incidents.contact.modeFactor: 공격·보통·절약 배율이 필요해요');
+      const oc = ct.outcome;
+      if (!oc || !['damage', 'oneOut', 'bothOut'].every((k) => isNum(oc[k]) && oc[k] >= 0) || Math.abs(oc.damage + oc.oneOut + oc.bothOut - 1) > 0.001) err('balance.incidents.contact.outcome: damage·oneOut·bothOut 비율(합 1)이 필요해요');
+    }
   }
   const eco = world.economy;
   if (!eco || !Array.isArray(eco.prizeByPosition) || !eco.prizeByPosition.every((x) => isNum(x) && x >= 0)) {
@@ -299,7 +309,7 @@ export function validateWorld(world) {
   }
   if (!(dm?.growth?.xpPerTrainingPoint > 0)) err('driverMode.growth.xpPerTrainingPoint: 0보다 커야 해요');
   const tr = dm?.trust;
-  for (const k of ['beatMate', 'loseMate', 'mateOut', 'aboveExpected', 'crash', 'mechanical', 'dsq', 'mistake', 'mistakeMax', 'goalDone', 'drift', 'softZone', 'maxChange', 'acceptMin', 'acceptMax', 'obeyOrder', 'ignoreOrder']) {
+  for (const k of ['beatMate', 'loseMate', 'mateOut', 'aboveExpected', 'crash', 'mechanical', 'dsq', 'mistake', 'mistakeMax', 'goalDone', 'drift', 'softZone', 'maxChange', 'acceptMin', 'acceptMax', 'obeyOrder', 'ignoreOrder', 'collisionFault']) {
     if (!isNum(tr?.[k])) err(`driverMode.trust.${k}: 숫자가 필요해요`);
   }
   if (!Array.isArray(tr?.accept) || tr.accept.length !== 2 || !tr.accept.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum)) || tr.accept[0][0] === tr.accept[1][0]) {

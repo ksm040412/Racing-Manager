@@ -75,6 +75,7 @@ export function resultRows(rows, opts) {
     if (r.bestLap) {
       info.append(el('span', 'res-sep', '·'), el('span', opts.fastestId === r.driverId ? 'fastest' : null, `최고 ${opts.timeText(r.bestLap.time)}`));
     }
+    if (r.penalty) info.append(el('span', 'res-sep', '·'), el('span', 'res-pen', `⚠ ${r.penalty}초 페널티`));
     main.append(name, info);
     let gap = '';
     if (finished) gap = r.position === 1 ? opts.timeText(r.totalTime) : `+${r.gap.toFixed(1)}초`;

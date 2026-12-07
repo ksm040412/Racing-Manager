@@ -1109,8 +1109,12 @@ export function applyRaceResult(world, save, result, events = []) {
   // 팀 신뢰도
   const parts = [];
   const add = (why, value) => { if (value) parts.push({ why, value }); };
-  if (me && me.status === 'dnf') add(me.retireReason === 'crash' ? 'crash' : 'mechanical', me.retireReason === 'crash' ? tr.crash : tr.mechanical);
-  else if (me && me.status === 'dsq') add('dsq', tr.dsq);
+  // 차끼리 충돌 (5단계-24): 내가 들이받아 잘못이면 −, 맞아서 리타이어한 건 내 탓이 아니라 변화 없음
+  const myFault = events.some((e) => e.type === 'collision' && e.driverId === pd.id && e.fault);
+  if (myFault) add('collisionFault', tr.collisionFault || 0);
+  if (me && me.status === 'dnf') {
+    if (me.retireReason !== 'collision') add(me.retireReason === 'crash' ? 'crash' : 'mechanical', me.retireReason === 'crash' ? tr.crash : tr.mechanical);
+  } else if (me && me.status === 'dsq') add('dsq', tr.dsq);
   else if (finished) {
     if (mate && mate.status === 'finished') add(me.position < mate.position ? 'beatMate' : 'loseMate', me.position < mate.position ? tr.beatMate : tr.loseMate);
     else if (mate) add('mateOut', tr.mateOut);

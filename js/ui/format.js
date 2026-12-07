@@ -94,7 +94,7 @@ export function placeLabel(row) {
 }
 
 /** 리타이어 이유 */
-export const RETIRE_REASON = { mechanical: '고장', crash: '사고' };
+export const RETIRE_REASON = { mechanical: '고장', crash: '사고', collision: '충돌' };
 
 /** 예보 하늘 */
 export const SKY = {

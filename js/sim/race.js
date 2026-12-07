@@ -482,6 +482,7 @@ export function drsState(world, race, lapNo, wetness) {
   if (race.safetyCar.lapsLeft > 0 || race.safetyCar.laps.includes(lapNo - 1)) return { on: false, reason: 'sc' };
   if (race.vsc && (race.vsc.lapsLeft > 0 || race.vsc.laps.includes(lapNo - 1))) return { on: false, reason: 'vsc' };
   if (race.redFlag || (race.restartLap && lapNo < race.restartLap + 2)) return { on: false, reason: 'restart' };
+  if (race.yellowLap === lapNo) return { on: false, reason: 'yellow' }; // 황색기 구간은 DRS도 못 쓴다
   if (wetness > rc.drsWetLimit) return { on: false, reason: 'wet' };
   return { on: true, reason: null };
 }
@@ -801,11 +802,11 @@ export function stepLap(world, race) {
   } else {
     for (const car of running) car.totalTime += car.lastLap;
     // 2) 추월 판정: 앞 순서부터, 따라잡은 차가 앞차를 넘을 수 있는지
-    resolveOvertakes(world, race, circuit, running, prevTimes, drivers, rng, lapNo);
+    resolveOvertakes(world, race, circuit, running, prevTimes, drivers, rng, lapNo, wetness, incidents);
     // 거리 두기: 앞차와 backOffGap초보다 가까우면 그만큼 물러난다
     const now = sortCars(running);
     now.forEach((car, i) => {
-      if (i === 0 || startLap || car.followMode !== 'back' || car.pittedThisLap) return;
+      if (i === 0 || startLap || car.followMode !== 'back' || car.pittedThisLap || car.status !== 'running' || now[i - 1].status !== 'running') return;
       const min = now[i - 1].totalTime + rc.backOffGap;
       if (car.totalTime < min) car.totalTime = min;
     });
@@ -956,6 +957,10 @@ function moreRadio(world, race, car, say) {
   const lap = race.lap;
   const said = race.radioSaid;
   for (const e of race.events) {
+    if (e.lap === lap && e.type === 'collision' && (e.driverId === car.driverId || e.otherId === car.driverId)) {
+      const mine = e.driverId === car.driverId;
+      say({ type: 'collision', otherId: mine ? e.otherId : e.driverId, out: e.out.includes(car.driverId), loss: e.losses[car.driverId] || 0, penalty: mine ? e.penalty : 0 });
+    }
     if (e.lap !== lap || !FLAG_RADIO.includes(e.type)) continue;
     say({ type: 'flag', flag: e.type, pitLoss: e.pitLoss ?? null, normalPitLoss: e.normalPitLoss ?? null, reason: e.reason || null });
   }
@@ -1347,14 +1352,14 @@ function driverTm(world, car) {
   return d ? d.tyreManagement : 80;
 }
 
-function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, lapNo) {
+function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, lapNo, wetness = 0, incidents = []) {
   const o = world.balance.overtake;
   const rc = world.balance.racecraft;
   const slipBonus = rc.slipPassBonus * (circuit.powerWeight / 0.4);
   const ahead = []; // 이미 자리가 정해진 차들 (이전 순위가 앞이었던 차)
   for (const car of order) {
     // 앞에 있던 차 중 이번 랩에 이 차보다 기록이 늦어진 차 = 이 차가 넘으려는 차
-    const targets = ahead.filter((a) => a.totalTime > car.totalTime).sort((x, y) => y.totalTime - x.totalTime);
+    const targets = ahead.filter((a) => a.status === 'running' && a.totalTime > car.totalTime).sort((x, y) => y.totalTime - x.totalTime);
     for (const target of targets) {
       // 피트인한 차를 지나가는 건 추월 다툼이 아니다
       if (target.pittedThisLap || car.pittedThisLap) continue;
@@ -1382,6 +1387,13 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, 
       if (race.yellowLap === lapNo) p *= world.balance.incidents.yellowPassFactor; // 황색기 구간은 추월 금지
       if (race.defendCall && race.defendCall.lap === lapNo && race.defendCall.driverId === target.driverId) p *= world.driverMode.radioCalls.defendPassFactor;
       p = Math.min(o.max, Math.max(o.min, p));
+      // 바퀴를 맞대고 싸우다 부딪힘 (5단계-24)
+      const cp = contactChance(world, race, car, attacker, target, wetness, lapNo);
+      if (cp > 0 && rng.chance(cp)) {
+        collide(world, race, car, target, rng, lapNo, incidents);
+        if (car.status === 'running' && target.status === 'running') car.totalTime = Math.max(car.totalTime, target.totalTime + o.blockedGap);
+        break;
+      }
       if (rng.chance(p)) {
         // 추월 성공: 넘긴 차는 조금 손해를 본다
         target.totalTime = Math.max(target.totalTime, car.totalTime + o.passLoss);
@@ -1397,7 +1409,56 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, 
         break;
       }
     }
-    ahead.push(car);
+    if (car.status === 'running') ahead.push(car);
+  }
+}
+
+/** 추월 싸움 한 번에 두 차가 부딪힐 확률 (balance.incidents.contact) */
+function contactChance(world, race, car, attacker, target, wetness, lapNo) {
+  const ct = world.balance.incidents.contact;
+  if (!ct) return 0;
+  let p = ct.base * (0.5 + (100 - attacker.consistency) / 30);
+  p *= ct.modeFactor[car.paceMode] ?? 1;
+  p *= 1 + (wetness / 100) * ct.wetFactor;
+  if (lapNo === 1 || race.restartLap === lapNo) p *= ct.firstLapFactor;
+  if (race.defendCall && race.defendCall.lap === lapNo && race.defendCall.driverId === target.driverId) p *= ct.defendFactor;
+  return p;
+}
+
+/**
+ * 두 차 충돌 (5단계-24). 결과는 contact.outcome 비율: damage(둘 다 몇 초 손해) / oneOut(한 대 리타이어, 다른 차는 손해) / bothOut(둘 다 리타이어).
+ * 뒤에서 들이받은 차(car)가 잘못이면 penaltyChance 확률로 penalty초 페널티 (기록에 바로 더함).
+ * 리타이어가 나오면 사고처럼 깃발 판정(incidents). 이벤트: collision { driverId 뒤차, otherId 앞차, outcome, out: [id], losses: { id: 초 }, penalty }
+ */
+function collide(world, race, car, target, rng, lapNo, incidents) {
+  const ct = world.balance.incidents.contact;
+  const roll = rng.next();
+  const outcome = roll < ct.outcome.damage ? 'damage' : roll < ct.outcome.damage + ct.outcome.oneOut ? 'oneOut' : 'bothOut';
+  const out = [];
+  const losses = {};
+  const hurt = (c, min, max) => { const l = round3(rng.range(min, max)); c.totalTime += l; c.lastLap += l; losses[c.driverId] = l; };
+  if (outcome === 'damage') {
+    hurt(car, ct.damageLossMin, ct.damageLossMax);
+    hurt(target, ct.damageLossMin, ct.damageLossMax);
+  } else if (outcome === 'oneOut') {
+    const victim = rng.chance(ct.attackerOutShare) ? car : target;
+    const other = victim === car ? target : car;
+    out.push(victim.driverId);
+    hurt(other, ct.survivorLossMin, ct.survivorLossMax);
+  } else {
+    out.push(car.driverId, target.driverId);
+  }
+  const fault = rng.chance(ct.penaltyChance);
+  const penalty = fault && !out.includes(car.driverId) ? ct.penalty : 0;
+  if (penalty) {
+    car.totalTime += penalty;
+    car.penalty = (car.penalty || 0) + penalty;
+  }
+  race.events.push({ lap: lapNo, type: 'collision', driverId: car.driverId, otherId: target.driverId, outcome, out, losses, penalty, fault });
+  for (const id of out) {
+    const c = id === car.driverId ? car : target;
+    retire(race, c, lapNo, 'collision');
+    incidents.push({ kind: 'crash', driverId: id });
   }
 }
 
@@ -1456,6 +1517,7 @@ export function getRaceResult(race) {
       gap: round3(car.totalTime - winnerTime),
       pitStops: car.pitStops.map((p) => ({ ...p })),
       bestLap: car.bestLap,
+      penalty: car.penalty || 0,
       compoundsUsed: [...car.compoundsUsed],
       retiredLap: car.retiredLap,
       retireReason: car.retireReason,

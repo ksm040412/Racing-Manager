@@ -11,6 +11,7 @@ const STEPS = ['① 예선', '② 레이스 전', '③ 레이스'];
 const TRUST_WHY = {
   beatMate: '팀메이트보다 앞',
   obeyOrder: '팀 오더 따름',
+  collisionFault: '내 잘못으로 충돌',
   ignoreOrder: '팀 오더 무시',
   loseMate: '팀메이트보다 뒤',
   mateOut: '팀메이트 리타이어, 나는 완주',

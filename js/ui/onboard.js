@@ -655,6 +655,8 @@ export function onboardView(world, circuit, myIds, race, running) {
   const drops = []; // 빗줄기 (화면 좌표)
   const lens = []; // 카메라에 맺힌 물방울
   let toastT = 0;
+  let wrecks = []; // 사고·충돌로 멈춘 차: 도로 옆에 돌아간 채 서 있다 (5단계-24)
+  let shakeT = 0; // 내 차가 부딪혔을 때 화면 흔들림 (초)
   let roll = 0; // 뱅크 코너에서 화면이 기우는 정도 (라디안)
   let tunK = 0; // 터널 안 어두움 0~1
   let miniLap = circuit.baseLapTime; // 미니맵: 간격(초)을 한 바퀴 비율로 바꿀 때 쓰는 랩 시간
@@ -691,6 +693,11 @@ export function onboardView(world, circuit, myIds, race, running) {
     for (const c of state.cars) {
       const v = cars.get(c.driverId);
       if (!v) continue;
+      // 이번 랩에 사고·충돌로 멈춘 차: 보이던 자리에서 도로 옆으로 밀려나 선다
+      if (run && v.visible && v !== me && c.status === 'dnf' && (c.retireReason === 'crash' || c.retireReason === 'collision')) {
+        const side = v.offset >= 0 ? 1 : -1;
+        wrecks.push({ ...v, wreck: true, x0: v.offset, x1: side * (LANE_MAX + 0.42), spin: side * (0.5 + ((c.position * 0.13) % 0.4)), t0: performance.now(), born: state.lap, visible: true, alpha: 1, drsOpen: false, brake: false });
+      }
       v.visible = c.status !== 'dnf';
       v.drsLap = !!(state.lap > 0 && state.drs && c.lapFx && c.lapFx.drs); // 이번 랩: 앞차 1초 안이라 DRS 구간에서 뒷날개를 연다
       let target;
@@ -770,7 +777,15 @@ export function onboardView(world, circuit, myIds, race, running) {
       if (flagNow !== flagOn && FLAG_TOAST[flagNow]) showToast(FLAG_TOAST[flagNow]);
       else if (!flagNow && flagOn && flagOn !== 'yellow') showToast(flagOn === 'red' ? '재출발!' : '그린 플래그 · 다시 레이스');
     }
-    if (meCar && meCar.status === 'dnf') showToast('리타이어');
+    if (run && meCar) {
+      const hit = state.events.find((e) => e.lap === state.lap && e.type === 'collision' && (e.driverId === me.id || e.otherId === me.id));
+      if (hit) {
+        shakeT = 0.7;
+        if (meCar.status !== 'dnf') showToast(hit.driverId === me.id && hit.penalty ? `💥 충돌! ${hit.penalty}초 페널티` : '💥 충돌! 차가 부서졌어요');
+      }
+    }
+    wrecks = wrecks.filter((w) => state.lap - w.born <= 3);
+    if (meCar && meCar.status === 'dnf') showToast(meCar.retireReason === 'collision' ? '💥 충돌 · 리타이어' : '리타이어');
     // 선두 차와 세이프티카: 나오면 피트 출구 쪽에서 들어와 선두 앞에 서고, 들어갈 때는 오른쪽으로 빠지며 사라진다
     const lead = state.cars.filter((c) => c.status !== 'dnf').sort((a, b) => a.position - b.position)[0];
     leaderV = lead ? cars.get(lead.driverId) : null;
@@ -1896,14 +1911,14 @@ export function onboardView(world, circuit, myIds, race, running) {
     const base = segAt(camPos);
     const basePct = (camPos - baseAbs * SEG) / SEG;
     const camY = GRID_CAM_H + (CAMH - GRID_CAM_H) * kc + hill(base.index + basePct);
-    const camX = camXs * ROAD * kc;
+    const camX = camXs * ROAD * kc + (shakeT > 0 ? Math.sin(performance.now() / 28) * shakeT * ROAD * 0.04 : 0);
     if (grid && camBlend >= 1 && camPos > grid.max) grid = null;
     if (pitLane && !pit && camPos > pitLane.x1) pitLane = null;
     let x = 0;
     let dx = -(base.curve * basePct);
     let maxy = H;
     buckets.forEach((b) => { b.length = 0; });
-    for (const c of safety ? [...cars.values(), safety] : cars.values()) {
+    for (const c of [...cars.values(), ...(safety ? [safety] : []), ...wrecks]) {
       if (!c.visible) continue;
       const m = Math.floor(c.z / SEG) - baseAbs;
       if (m >= 0 && m < DRAW) buckets[m].push(c);
@@ -1995,6 +2010,25 @@ export function onboardView(world, circuit, myIds, race, running) {
           drawPuffs(cx, cy, cw);
           if (camBlend < 1) drawMeMarker(cx, cy - (cw * SPR_H) / SPR_W, 1 - camBlend);
           if (stopQ >= 0) drawStopCrew(cx, cy, cw, stopQ, false);
+          ctx.restore();
+          continue;
+        }
+        if (c.wreck) {
+          // 멈춘 차: 도로 옆으로 미끄러져 돌아간 채 (연기 조금)
+          const q = clamp((performance.now() - c.t0) / 900, 0, 1);
+          const e = 1 - (1 - q) ** 3;
+          const wx = cx + (sc * ((c.x1 - c.x0) * e) * ROAD * W) / 2;
+          ctx.save();
+          ctx.translate(wx, cy);
+          ctx.rotate(c.spin * e);
+          A = 1;
+          drawCar(0, 0, cw, c);
+          ctx.restore();
+          if (cw > 20) {
+            ctx.globalAlpha = 0.45;
+            ctx.drawImage(blob('190,190,190'), wx - cw * 0.5, cy - cw * 0.9, cw, cw);
+            ctx.globalAlpha = 1;
+          }
           ctx.restore();
           continue;
         }
@@ -2114,6 +2148,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     const moving = running() || !!anim || (started && camBlend < 1);
     if (moving) update(dt, now);
     if (started && camBlend < 1) camBlend = Math.min(1, camBlend + dt / CAM_MOVE);
+    if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
     if (toastT > 0) {
       toastT -= dt;
       if (toastT <= 0) toast.className = 'ob-toast';
