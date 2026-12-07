@@ -74,6 +74,61 @@ const clampLane = (x) => clamp(x, -LANE_MAX, LANE_MAX);
 const ease = (k) => k * k * (3 - 2 * k);
 function hex(c) { return [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; }
 
+const ELEV_K = 70; // 높이 1m = 화면 속 거리 단위
+/** 서킷 특징을 구간에 적는다 (그림용. 계산 결과와 상관없다) */
+function placeFeatures(circuit, segs, segOf) {
+  const N = segs.length;
+  const range = (f, fn) => {
+    const a = segOf(f.from);
+    let b = segOf(f.to);
+    if (b <= a) b += N;
+    for (let i = a; i <= b; i++) fn(segs[i % N], (i - a) / Math.max(1, b - a), i % N);
+  };
+  for (const f of circuit.features || []) {
+    if (f.type === 'tunnel') {
+      range(f, (s) => { s.tunnel = true; s.fence = 0; s.sprites = s.sprites.filter((sp) => sp.type === 'board'); });
+      segs[segOf(f.from)].tunnelIn = true;
+    } else if (f.type === 'bank') {
+      let sum = 0;
+      range(f, (s) => { sum += s.curve; });
+      const sg = sum >= 0 ? 1 : -1, t = Math.tan((f.deg * Math.PI) / 180);
+      range(f, (s, u) => { s.bank = sg * t * smooth(0, 0.2, u) * (1 - smooth(0.8, 1, u)); });
+    } else if (f.type === 'water') {
+      range(f, (s, u, i) => {
+        s.water = (s.water || 0) | (f.side > 0 ? 2 : 1);
+        s.sprites = s.sprites.filter((sp) => !(sp.offset * f.side > 1.6) || sp.type === 'board');
+        if (s.fence === f.side) s.fence = 0;
+        if (i % 11 === 4) s.sprites.push({ type: 'yacht', offset: f.side * (3.1 + (i % 3) * 0.9), v: i % 3 });
+      });
+    } else if (f.type === 'castle') {
+      range(f, (s, u, i) => {
+        s.castle = true;
+        s.sprites = s.sprites.filter((sp) => Math.abs(sp.offset) < 1.1);
+        if (i % 2 === 0) s.sprites.push({ type: 'castle', offset: -1.55, v: 0 }, { type: 'castle', offset: 1.55, v: 1 });
+      });
+    } else if (f.type === 'neon') {
+      range(f, (s, u, i) => {
+        s.sprites = s.sprites.filter((sp) => sp.type !== 'building');
+        if (i % 4 === 0) s.sprites.push({ type: 'neon', offset: -(2.6 + (i % 3) * 0.3), h: 3200 + ((i * 37) % 6) * 900, v: i % 4 });
+        if (i % 4 === 2) s.sprites.push({ type: 'neon', offset: 2.6 + (i % 5) * 0.2, h: 3000 + ((i * 53) % 7) * 800, v: (i + 2) % 4 });
+      });
+    } else if (f.type === 'bridge') {
+      segs[segOf(f.at)].sprites.push({ type: 'bridge', style: f.style || 'road', offset: 0 });
+    } else if (f.type === 'landmark') {
+      const at = segOf(f.at);
+      const far = { stadium: 2.7, dunes: 4.2, oldbank: 3.4 }[f.kind] || 5.5;
+      // 앞쪽 길가 건물·관중석에 가리지 않게 그쪽 큰 물건을 치운다
+      for (let j = at - 70; j <= at; j++) {
+        const sj = segs[((j % N) + N) % N];
+        sj.sprites = sj.sprites.filter((sp) => !(sp.offset * f.side > 1.6 && ['building', 'stand', 'billboard', 'tree', 'neon'].includes(sp.type)));
+      }
+      segs[at].sprites.push({ type: 'landmark', kind: f.kind, offset: f.side * far });
+    } else if (f.type === 'corner') {
+      segs[(segOf(f.at) - 30 + N) % N].label = f.name;
+    }
+  }
+}
+
 /** 서킷 map 점 → 도로 구간 목록 (커브 세기·언덕·연석·표지판). 서킷마다 한 번 만들어 둔다 */
 const trackCache = new Map();
 function buildTrack(circuit) {
@@ -95,10 +150,32 @@ function buildTrack(circuit) {
     for (let k = 0; k < cnt; k++) segs.push({ index: segs.length, curve: 0, sprites: [], cars: [], p1: {}, p2: {} });
   }
   const N = segs.length;
-  // 언덕: 한 바퀴 돌면 처음 높이로 돌아오게 (출발선에서 끊기지 않게)
-  const k1 = Math.max(1, Math.round(N / (2 * Math.PI * 95)));
-  const k2 = Math.max(2, Math.round(N / (2 * Math.PI * 31)));
-  const hill = (i) => Math.sin((2 * Math.PI * k1 * i) / N) * 1500 + Math.sin((2 * Math.PI * k2 * i) / N + 1) * 320;
+  // 맵 점 번호(소수 가능) → 구간 번호
+  const segOf = (at) => {
+    const k = Math.floor(at) % n;
+    const cnt = (k + 1 < n ? starts[k + 1] : N) - starts[k];
+    return (starts[k] + Math.round((at - Math.floor(at)) * cnt)) % N;
+  };
+  // 언덕: 서킷에 높이(elev: [맵 점, m])가 있으면 그대로(부드럽게 이어서), 없으면 작은 기본 언덕. 한 바퀴 돌면 처음 높이로 돌아온다
+  let hill;
+  if (circuit.elev && circuit.elev.length > 1) {
+    const keys = circuit.elev.map(([at, m]) => [segOf(at), m * ELEV_K]).sort((a, b) => a[0] - b[0]);
+    const Hs = new Float32Array(N);
+    keys.forEach(([a, ha], q) => {
+      const [b0, hb] = keys[(q + 1) % keys.length];
+      const b = q + 1 < keys.length ? b0 : b0 + N;
+      for (let i = a; i < b; i++) Hs[i % N] = ha + ((hb - ha) * (1 - Math.cos((Math.PI * (i - a)) / (b - a)))) / 2;
+    });
+    hill = (i) => {
+      const f = Math.floor(i), u = i - f;
+      const a = Hs[((f % N) + N) % N], b = Hs[(((f + 1) % N) + N) % N];
+      return a + (b - a) * u;
+    };
+  } else {
+    const k1 = Math.max(1, Math.round(N / (2 * Math.PI * 95)));
+    const k2 = Math.max(2, Math.round(N / (2 * Math.PI * 31)));
+    hill = (i) => Math.sin((2 * Math.PI * k1 * i) / N) * 600 + Math.sin((2 * Math.PI * k2 * i) / N + 1) * 160;
+  }
   for (let i = 0; i < n; i++) {
     const prev = edges[(i - 1 + n) % n], cur = edges[i];
     let d = cur.head - prev.head;
@@ -135,7 +212,9 @@ function buildTrack(circuit) {
   }
   // 길가 물건 (서킷 배경에 따라: 광고판·나무·건물·가로등·관중석)
   placeScenery(segs, sceneFor(circuit));
-  const t = { segs, N, hill };
+  // 서킷 특징 (world.json features): 터널·뱅크·물가·성벽·다리·랜드마크·코너 이름
+  placeFeatures(circuit, segs, segOf);
+  const t = { segs, N, hill, segOf };
   trackCache.set(circuit.id, t);
   return t;
 }
@@ -416,7 +495,7 @@ function scSprite() {
 }
 
 export function onboardView(world, circuit, myIds, race, running) {
-  const { segs, N, hill } = buildTrack(circuit);
+  const { segs, N, hill, segOf } = buildTrack(circuit);
   const scene = sceneFor(circuit);
   const FOG = hex(scene.fog);
   const fogCache = new Map();
@@ -460,6 +539,7 @@ export function onboardView(world, circuit, myIds, race, running) {
   const speedText = el('div', 'ob-speed', '0 km/h');
   const scText = el('div', 'ob-chip ob-sc', 'SC 세이프티카');
   const toast = el('div', 'ob-toast');
+  const cornerEl = el('div', 'ob-corner');
   const node = box('onboard',
     canvas,
     box('ob-hud',
@@ -467,6 +547,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       box('ob-tr', box('ob-chip ob-gaps', aheadText, el('span', 'ob-dot', ' · '), behindText)),
       box('ob-bl', box('ob-chip', tyreRing, tyreText)),
       box('ob-br', box('ob-chip', speedText)),
+      cornerEl,
       toast));
   node.setAttribute('aria-hidden', 'false');
 
@@ -510,6 +591,10 @@ export function onboardView(world, circuit, myIds, race, running) {
   const drops = []; // 빗줄기 (화면 좌표)
   const lens = []; // 카메라에 맺힌 물방울
   let toastT = 0;
+  let roll = 0; // 뱅크 코너에서 화면이 기우는 정도 (라디안)
+  let tunK = 0; // 터널 안 어두움 0~1
+  let lastSegI = null; // 코너 이름: 지난 화면의 내 차 구간
+  let cornerT = 0;
   let active = true;
   let raf = 0;
   let last = 0;
@@ -736,6 +821,12 @@ export function onboardView(world, circuit, myIds, race, running) {
   /** 다른 차 피트 움직임 끝: 새 자리에서 도로 안으로 */
   function endPitGo(v) {
     v.rel = v.from = v.to = v.pitGo.newRel;
+    if (Math.abs(v.offset) > LANE_MAX) {
+      // 아직 도로 밖이면 빈 줄로 넣는다
+      const z = camZ + v.rel * GAP_TO_Z;
+      const busy = (x) => [...cars.values()].some((o) => o !== v && o.visible && !o.pitGo && Math.abs(o.z - z) < CAR_LEN * 1.5 && Math.abs(o.offset - x) < CAR_SIDE + 0.02);
+      v.offset = [LANE_MAX - 0.05, 0.3, -0.2, -0.6].find((x) => !busy(x)) ?? LANE_MAX - 0.05;
+    }
     v.offset = clampLane(v.offset);
     v.vx = 0; v.alpha = 1; v.pitGo = null;
   }
@@ -753,7 +844,17 @@ export function onboardView(world, circuit, myIds, race, running) {
     } else {
       if (!g.out) { g.out = true; v.lag = 0; }
       v.rel = g.newRel - 0.4 * (1 - smooth(PIT_OUT, 1, q));
-      v.offset = side + (LANE_MAX - 0.05 - side) * smooth(0.72, 1, q);
+      // 합류: 도로 오른쪽 줄이 비어 있을 때만 들어온다 (차가 있으면 옆에서 기다린다, 최대 1.5초)
+      const z = camZ + v.rel * GAP_TO_Z;
+      const busy = (x) => [...cars.values()].some((o) => o !== v && o.visible && !o.pitGo && Math.abs(o.z - z) < CAR_LEN * 1.5 && Math.abs(o.offset - x) < CAR_SIDE + 0.02);
+      if (g.lane === undefined && q >= 0.7) g.lane = [LANE_MAX - 0.05, 0.3, -0.2].find((x) => !busy(x));
+      if (q >= 0.7 && g.lane === undefined) {
+        g.wait = (g.wait || 0) + dt;
+        if (g.wait < 1.5) g.t0 += dt * 1000; // 기다리는 동안 시간을 멈춘다
+        else g.lane = LANE_MAX - 0.05;
+      }
+      const lane = g.lane === undefined ? LANE_MAX - 0.05 : g.lane;
+      v.offset = side + (lane - side) * smooth(0.72, 1, q);
       v.alpha = smooth(PIT_OUT, PIT_OUT + 0.25, q);
       v.brake = false;
     }
@@ -915,15 +1016,15 @@ export function onboardView(world, circuit, myIds, race, running) {
         if (Math.abs(p.offset - r.offset) < CAR_SIDE && z > p.z - CAR_LEN && r.tz < p.z + MAX_LAG * 3 * GAP_TO_Z && r.z < p.z) { z = Math.min(z, p.z - CAR_LEN); blocker = p; }
       }
       // 막혔다 풀린 차는 한 번에 건너뛰지 않고 빠르게 따라붙는다
-      if (r.lag > 0.02 && started) z = Math.min(z, r.z + (speed + MAX * 0.9) * dt);
+      if (r.lag > 0.02 && started && !pit) z = Math.min(z, r.z + (speed + MAX * 0.9) * dt); // 내 피트 장면 중에는 다른 차들이 빠르게 앞서 나가야 한다
       r.lag = (r.tz - z) / GAP_TO_Z;
-      const inView = r.z - me.z > -CAM_BACK && r.z - me.z < SEG * 120;
+      const inView = r.z - me.z > -CAM_BACK * 2 && r.z - me.z < SEG * DRAW;
       // 너무 오래 막히면 옆으로 비켜 나간다 (앞차를 뚫고 지나가거나 순간이동하지 않게)
       if (r.lag > 0.3 && blocker && inView) {
         const sides = [1, -1].filter((sd) => Math.abs(blocker.offset + sd * (CAR_SIDE + 0.03)) <= LANE_MAX).sort((x, y) => Math.abs(blocker.offset + x * (CAR_SIDE + 0.03) - r.offset) - Math.abs(blocker.offset + y * (CAR_SIDE + 0.03) - r.offset));
         if (sides.length) {
           const x = blocker.offset + sides[0] * (CAR_SIDE + 0.03);
-          r.offset += clamp(x - r.offset, -dt * 2, dt * 2); r.vx = 0;
+          r.offset += clamp(x - r.offset, -dt * (r.lag > MAX_LAG ? 4 : 2), dt * (r.lag > MAX_LAG ? 4 : 2)); r.vx = 0;
           r.passCar = blocker; r.passSide = sides[0]; r.planned = true;
         }
       }
@@ -961,6 +1062,19 @@ export function onboardView(world, circuit, myIds, race, running) {
     rainK += clamp(rainTarget - rainK, -dt * 0.5, dt * 0.5);
     wet += clamp(wetTarget - wet, -dt * 0.25, dt * 0.25);
     updateRain(dt);
+    // 5-4) 뱅크·터널·코너 이름
+    const ms = segAt(me.z);
+    roll += (-Math.atan(ms.bank || 0) * 0.55 * camBlend - roll) * Math.min(1, dt * 4);
+    tunK += ((segAt(me.z - CAM_BACK).tunnel ? 1 : 0) - tunK) * Math.min(1, dt * 5);
+    const si = Math.floor(me.z / SEG);
+    if (lastSegI !== null && started && si > lastSegI && si - lastSegI < 40) {
+      for (let j = lastSegI + 1; j <= si; j++) {
+        const lb = segs[((j % N) + N) % N].label;
+        if (lb) { cornerEl.textContent = lb; cornerEl.className = 'ob-corner on'; cornerT = 2.2; }
+      }
+    }
+    lastSegI = si;
+    if (cornerT > 0) { cornerT -= dt; if (cornerT <= 0) cornerEl.className = 'ob-corner'; }
     // 6) 내 차 기울기·카메라·배경
     const curve = segAt(me.z).curve;
     steer += (curve * 0.09 + me.vx * 0.7 - steer) * Math.min(1, dt * 4);
@@ -1135,6 +1249,74 @@ export function onboardView(world, circuit, myIds, race, running) {
       ctx.fillRect(x - half, y - gh + beam * 1.9, half * 2, beam * 0.3);
       ctx.fillStyle = '#2f8a4e'; ctx.fillRect(x - half * 0.32, y - gh - beam * 0.2, half * 0.64, beam * 2.2);
       ctx.fillStyle = '#f4f1ea'; ctx.fillRect(x - half * 0.08, y - gh + beam * 0.25, half * 0.36, beam * 1.3);
+    }
+    ctx.restore();
+  }
+
+  // 물: 도로 옆(오른쪽 2, 왼쪽 1)을 물 색으로. 잔물결 줄
+  function drawWater(s, light, f) {
+    const col = fogged(scene.night ? (light ? '#14324a' : '#122d43') : light ? '#3f84b5' : '#3a7cab', f);
+    for (const side of [-1, 1]) {
+      if (!(s.water & (side > 0 ? 2 : 1))) continue;
+      const e1 = s.p1.sx + side * s.p1.sw * 1.75, e2 = s.p2.sx + side * s.p2.sw * 1.75, far = side > 0 ? W + 10 : -10;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(e1, s.p1.sy); ctx.lineTo(e2, s.p2.sy); ctx.lineTo(far, s.p2.sy); ctx.lineTo(far, s.p1.sy); ctx.closePath(); ctx.fill();
+      if (s.index % 4 === 0 && s.p1.sy - s.p2.sy > 1) {
+        ctx.fillStyle = `rgba(255,255,255,${(0.18 * (1 - f)).toFixed(3)})`;
+        const xa = side > 0 ? e1 + s.p1.sw * 0.6 : e1 - s.p1.sw * 2.4;
+        ctx.fillRect(xa, s.p2.sy, s.p1.sw * 1.8, Math.max(1, (s.p1.sy - s.p2.sy) * 0.5));
+      }
+    }
+  }
+  // 뱅크: 바깥쪽 노면이 비스듬히 올라간 띠 (기울어진 노면)
+  function drawBank(s, z0) {
+    const nb = segs[(s.index + 1) % N].bank || 0;
+    const side = s.bank > 0 ? -1 : 1; // 오른쪽 커브면 왼쪽(바깥)이 높다
+    const A = segPt(s, z0, z0), B = segPt(s, z0, z0 + SEG);
+    const hA = Math.abs(s.bank) * 3200, hB = Math.abs(nb) * 3200;
+    const f = s.fogF;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    ctx.fillStyle = fogged(dim(Math.floor(s.index / 2) % 2 ? '#62656b' : '#5a5d63'), f);
+    ctx.beginPath();
+    ctx.moveTo(A.cx + side * 1.14 * A.w, A.y); ctx.lineTo(B.cx + side * 1.14 * B.w, B.y);
+    ctx.lineTo(B.cx + side * 2.0 * B.w, B.y - hB * B.k); ctx.lineTo(A.cx + side * 2.0 * A.w, A.y - hA * A.k);
+    ctx.closePath(); ctx.fill();
+    // 위쪽 끝 흰 줄
+    ctx.strokeStyle = fogged(dim('#e9e9e9'), f); ctx.lineWidth = Math.max(1, 40 * A.k);
+    ctx.beginPath(); ctx.moveTo(A.cx + side * 2.0 * A.w, A.y - hA * A.k); ctx.lineTo(B.cx + side * 2.0 * B.w, B.y - hB * B.k); ctx.stroke();
+    ctx.restore();
+  }
+  // 터널: 양옆 벽 + 천장 + 천장 불빛. 입구에는 벽면(입구 구멍만 뚫림)
+  function drawTunnel(s, z0) {
+    const TH = 1700, X = 1.3;
+    const A = segPt(s, z0, z0), B = segPt(s, z0, z0 + SEG);
+    const f = s.fogF;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    if (s.tunnelIn) {
+      // 입구 벽면 (먼 곳부터 그리므로 벽면은 안쪽보다 나중 = 앞에 그려진다)
+      ctx.fillStyle = fogged(dim('#a49a8a'), f);
+      ctx.beginPath();
+      ctx.rect(A.cx - 9 * A.w, A.y - TH * 3.2 * A.k, 18 * A.w, TH * 3.2 * A.k);
+      ctx.rect(A.cx + X * A.w, A.y - TH * A.k, -2 * X * A.w, TH * A.k);
+      ctx.fill('evenodd');
+      ctx.fillStyle = fogged(dim('#7d7466'), f);
+      ctx.fillRect(A.cx - X * A.w * 1.15, A.y - TH * 1.12 * A.k, 2.3 * X * A.w, TH * 0.12 * A.k);
+      ctx.restore();
+      return;
+    }
+    const wallC = fogged(dim(Math.floor(s.index / 2) % 2 ? '#8b8f95' : '#7f838a'), f);
+    face(A, B, -X, 0, TH, wallC);
+    face(A, B, X, 0, TH, wallC);
+    ctx.fillStyle = fogged(dim('#3d4046'), f);
+    ctx.beginPath();
+    ctx.moveTo(A.cx - X * A.w, A.y - TH * A.k); ctx.lineTo(B.cx - X * B.w, B.y - TH * B.k);
+    ctx.lineTo(B.cx + X * B.w, B.y - TH * B.k); ctx.lineTo(A.cx + X * A.w, A.y - TH * A.k);
+    ctx.closePath(); ctx.fill();
+    if (s.index % 2 === 0) {
+      ctx.fillStyle = `rgba(255,236,190,${(0.95 - f * 0.5).toFixed(3)})`;
+      ctx.fillRect(A.cx - 0.25 * A.w, A.y - TH * A.k, 0.5 * A.w, Math.max(1, 60 * A.k));
+      ctx.fillRect(A.cx - X * A.w, A.y - TH * 0.75 * A.k, Math.max(1, 0.05 * A.w), Math.max(1, 90 * A.k));
+      ctx.fillRect(A.cx + X * A.w - Math.max(1, 0.05 * A.w), A.y - TH * 0.75 * A.k, Math.max(1, 0.05 * A.w), Math.max(1, 90 * A.k));
     }
     ctx.restore();
   }
@@ -1556,6 +1738,11 @@ export function onboardView(world, circuit, myIds, race, running) {
   const buckets = [];
   for (let m = 0; m < DRAW; m++) buckets.push([]);
   function render() {
+    // 뱅크 코너: 카메라가 노면을 따라 기운다 (가장자리가 비지 않게 조금 키운다)
+    ctx.save();
+    if (Math.abs(roll) > 0.002) {
+      ctx.translate(W / 2, H * 0.85); ctx.rotate(roll); ctx.scale(1 + Math.abs(roll) * 1.6, 1 + Math.abs(roll) * 1.6); ctx.translate(-W / 2, -H * 0.85);
+    }
     drawBackdrop(ctx, W, H, CY, bgX, scene);
     // 비: 하늘과 먼 배경을 어둡고 흐리게 (도로·차는 그 위에 그린다)
     if (rainK > 0) {
@@ -1602,6 +1789,8 @@ export function onboardView(world, circuit, myIds, race, running) {
       const f = s.fogF;
       ctx.fillStyle = fogged(scene.ground[light ? 0 : 1], f);
       ctx.fillRect(0, s.p2.sy, W, s.p1.sy - s.p2.sy);
+      // 물가 (항구·호수·바다): 도로 옆 땅 대신 물
+      if (s.water) drawWater(s, light, f);
       // 런오프 (아스팔트 띠). 시가지는 없고 연석 바로 밖이 벽
       if (scene.runoff) quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.45, s.p2.sx, s.p2.sy, s.p2.sw * 1.45, fogged(scene.runoff[light ? 0 : 1], f));
       // 연석
@@ -1631,7 +1820,9 @@ export function onboardView(world, circuit, myIds, race, running) {
       const z0 = (baseAbs + m) * SEG;
       const inPitZone = pitLane && z0 + SEG > pitLane.e0 && z0 < pitLane.x1;
       if (s.fence && s.p2.cz > CAM_DEPTH && !(inPitZone && s.fence > 0)) drawFence(s, s.fence);
-      if (scene.wall && s.p2.cz > CAM_DEPTH) { drawWall(s, -1); if (!inPitZone) drawWall(s, 1); }
+      if (scene.wall && s.p2.cz > CAM_DEPTH && !s.tunnel) { drawWall(s, -1); if (!inPitZone) drawWall(s, 1); }
+      if (s.bank && s.p2.cz > CAM_DEPTH) drawBank(s, z0);
+      if (s.tunnel && s.p2.cz > CAM_DEPTH) drawTunnel(s, z0);
       if (grid && grid.startZ >= z0 && grid.startZ < z0 + SEG) drawStartLights(s);
       for (const sp of s.sprites) if (!(inPitZone && sp.offset > 1.1 && sp.offset < 3.4)) drawSprite(sp, s.p1.sx + (s.p1.scale * sp.offset * ROAD * W) / 2, s.p1.sy, s.p1.scale, s.clip);
       if (inPitZone && s.p2.cz > CAM_DEPTH) { drawGarages(s, z0, s.fogF); drawPitProps(s, z0, s.fogF); }
@@ -1654,10 +1845,11 @@ export function onboardView(world, circuit, myIds, race, running) {
           if (stopQ >= 0) drawStopCrew(cx, cy, cw, stopQ, true);
           const lift = stopQ > 0.06 && stopQ < 0.9 ? cw * 0.03 : 0;
           const bounce = Math.sin(performance.now() / 70) * (speed / MAX) * cw * 0.003;
+          ctx.save();
           ctx.translate(cx, cy + bounce - lift);
           ctx.rotate(steer * 0.035);
           drawCar(0, 0, cw, c);
-          ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+          ctx.restore();
           drawPuffs(cx, cy, cw);
           if (camBlend < 1) drawMeMarker(cx, cy - (cw * SPR_H) / SPR_W, 1 - camBlend);
           if (stopQ >= 0) drawStopCrew(cx, cy, cw, stopQ, false);
@@ -1684,12 +1876,18 @@ export function onboardView(world, circuit, myIds, race, running) {
       }
       wallNow();
     }
+    ctx.restore();
+    // 터널 안: 어둡게
+    if (tunK > 0.01) {
+      ctx.fillStyle = `rgba(8,10,14,${(0.38 * tunK).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
     // 젖은 노면: 화면 전체를 조금 어둡게
     if (wet > 0) {
       ctx.fillStyle = `rgba(70,80,92,${(0.16 * Math.min(1, wet)).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
     }
-    if (rainK > 0) drawRain();
+    if (rainK > 0 && tunK < 0.6) drawRain();
     if (flag) drawFlag();
   }
 
@@ -1726,6 +1924,17 @@ export function onboardView(world, circuit, myIds, race, running) {
   refresh(race, 0);
   // 확인용: 화면 속 차 자리 (겹침 검사에 쓴다)
   node.obStats = () => ({ ...stats });
+  // 확인용: 맵 점 at 조금 앞으로 화면을 옮긴다
+  node.obGoto = (at, back = 30) => {
+    const L = N * SEG, want = ((segOf(at) - back + N) % N) * SEG;
+    let d = want - (((me.z % L) + L) % L);
+    if (d < 0) d += L;
+    camZ += d;
+    for (const v of cars.values()) { v.z += d; v.tz += d; }
+    if (safety) safety.z += d;
+    lastSegI = null;
+    wake();
+  };
   node.obSafety = () => (safety ? { z: safety.z, x: safety.offset, meZ: me.z, leadZ: leaderV ? leaderV.z : null, leadMe: leaderV === me } : null);
   node.obCars = () => [...cars.values()].filter((c) => c.visible).map((c) => ({ id: c.id, z: c.z, tz: c.tz, x: c.offset, me: c.me, a: c.alpha, pg: !!c.pitGo, pit: c.me && !!pit }));
   return { node, refresh, setActive, wake, holdMs };
