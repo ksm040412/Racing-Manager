@@ -3,6 +3,7 @@
 import { el, box, button, setChildren } from './dom.js';
 import { teamById, formatTime, RETIRE_REASON, formatWallet, trackPositionNote } from './format.js';
 import { teamTag, tyreTag, podiumStrip, resultRows } from './widgets.js';
+import { trustMeter, reputationMeter } from './driver-parts.js';
 import { requestStartTyre, controlledCar } from '../sim/race.js';
 import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
 import { isSeasonOver, raceSummary } from '../sim/season.js';
@@ -183,17 +184,20 @@ export function renderDriverResult(ctx) {
         statTile('경험치', `+${g.xp}`, g.xpBonus ? `보너스 ${g.xpBonus}` : '기본만'),
         statTile('훈련 포인트', `+${g.trainingPoints}`, `가진 ${pd.trainingPoints}점`),
         typeof g.pay === 'number' ? statTile('연봉', `+${formatWallet(g.pay)}`, `지갑 ${formatWallet(pd.money)}`) : null,
-        statTile('팀 신뢰도', `${pd.trust}`, `이번 ${g.trust > 0 ? '+' : ''}${g.trust}`, g.trust > 0 ? 'ok-text' : g.trust < 0 ? 'warning-text' : ''),
-        typeof g.reputation === 'number' ? statTile('평판', `${pd.reputation}`, `이번 ${g.reputation > 0 ? '+' : ''}${g.reputation}`, g.reputation > 0 ? 'ok-text' : g.reputation < 0 ? 'warning-text' : '') : null,
       ),
       el('p', 'hint', g.xpBonus ? `경험치 보너스: 차량으로 기대되는 순위(약 ${exp}위)보다 잘 달렸어요.` : `차량으로 기대되는 순위(약 ${exp}위)${v.me && v.me.status === 'finished' ? '보다 잘 달리면 경험치 보너스를 받아요.' : '. 리타이어는 기본 경험치만 받아요.'}`),
     );
+    // 신뢰도·평판은 단계 카드로 (5단계-25): 이번 변화와 지금 효과를 같이
+    const meters = box('lvl-pair');
+    meters.appendChild(trustMeter(world, pd.trust, g.trust, true));
     const why = g.trustParts.filter((x) => x.why !== 'drift' || x.value !== 0);
     if (why.length) {
       const ul = el('ul', 'drv-why');
       for (const x of why) ul.appendChild(el('li', null, `${TRUST_WHY[x.why] || x.why} ${x.value > 0 ? '+' : ''}${x.value}`));
-      gp.append(el('p', 'field-label', '신뢰도가 바뀐 이유 (끝 쪽에서는 변화가 줄고, 한 번에 ±8까지)'), ul);
+      meters.lastChild.append(el('p', 'lvl-sub', '이번에 바뀐 이유 (끝 쪽에서는 변화가 줄고, 한 번에 ±8까지)'), ul);
     }
+    if (typeof g.reputation === 'number') meters.appendChild(reputationMeter(world, pd.reputation, g.reputation, true));
+    gp.appendChild(meters);
     if (g.goalDone) gp.appendChild(el('p', 'ok-text drv-wish-answer', `🎯 시즌 목표 달성! (${pd.seasonGoal.text})`));
     if (pd.trainingPoints > 0) {
       const t = button(`훈련하러 가기 (${pd.trainingPoints}점) →`, () => { ctx.lastRace = null; ctx.go('driverTraining'); }, 'ghost');

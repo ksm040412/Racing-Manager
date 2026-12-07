@@ -25,10 +25,98 @@ export function trustWord(trust) {
   return '믿지 않아요';
 }
 
-/** 경험치·훈련 포인트·신뢰도 요약 (숫자 칸 + 막대) */
+// 팀 신뢰도·평판 단계 (5단계-25): 숫자만으로는 와닿지 않아서 이름 붙은 단계와 "지금 무엇이 달라지는지"를 같이 보여 준다
+export const TRUST_LEVELS = [[0, '믿지 않음'], [25, '의심'], [40, '보통'], [55, '믿음'], [75, '핵심 드라이버']];
+export const REP_LEVELS = [[0, '무명'], [15, '알려짐'], [35, '주목받음'], [60, '스타'], [85, '레전드']];
+
+function levelOf(levels, v) {
+  let i = 0;
+  for (let k = 0; k < levels.length; k++) if (v >= levels[k][0]) i = k;
+  return i;
+}
+
+/**
+ * 단계 막대 카드: 이름 · 큰 숫자 · 단계 이름 / 단계 칸이 나뉜 막대 / 다음 단계까지 / 지금 효과 / 오르는 법·내리는 법
+ * opts: { label, value, levels, delta(이번 변화, 없으면 null), effects: [글], up: 글, down: 글 }
+ */
+export function levelMeter(opts) {
+  const { label, value, levels } = opts;
+  const i = levelOf(levels, value);
+  const v = Math.round(value * 10) / 10;
+  const card = box(`lvl-meter lvl-${i}`);
+  const head = box('lvl-head', el('span', 'lvl-label', label), el('span', 'lvl-value', String(v)), el('span', `lvl-badge lvl-b${i}`, levels[i][1]));
+  if (opts.delta !== null && opts.delta !== undefined && opts.delta !== 0) {
+    const d = Math.round(opts.delta * 10) / 10;
+    head.appendChild(el('span', `lvl-delta ${d > 0 ? 'lvl-d-up' : 'lvl-d-down'}`, d > 0 ? `▲${d}` : `▼${-d}`));
+  }
+  card.appendChild(head);
+  const bar = box('lvl-bar');
+  levels.forEach(([from], k) => {
+    const to = k + 1 < levels.length ? levels[k + 1][0] : 100;
+    const seg = el('span', `lvl-seg lvl-s${k}${k === i ? ' lvl-on' : ''}`);
+    seg.style.flex = String(to - from);
+    bar.appendChild(seg);
+  });
+  const mark = el('span', 'lvl-mark');
+  mark.style.left = `${Math.max(0, Math.min(100, value))}%`;
+  bar.appendChild(mark);
+  card.appendChild(bar);
+  card.appendChild(box('lvl-names', ...levels.map(([from, name], k) => {
+    const n = el('span', `lvl-name${k === i ? ' lvl-name-on' : ''}`, name);
+    n.style.left = `${from}%`;
+    return n;
+  })));
+  if (opts.delta) {
+    const was = levelOf(levels, value - opts.delta);
+    if (was !== i) card.appendChild(el('p', `lvl-change ${i > was ? 'lvl-d-up' : 'lvl-d-down'}`, `${i > was ? '단계가 올랐어요' : '단계가 내려갔어요'}: ${levels[was][1]} → ${levels[i][1]}`));
+  }
+  const next = levels[i + 1];
+  card.appendChild(el('p', 'lvl-next', next ? `다음 단계 "${next[1]}"까지 ${Math.ceil((next[0] - value) * 10) / 10}` : '가장 높은 단계예요'));
+  if (opts.effects && opts.effects.length) {
+    const ul = el('ul', 'lvl-effects');
+    for (const t of opts.effects) ul.appendChild(el('li', null, t));
+    card.append(el('p', 'lvl-sub', '지금 효과'), ul);
+  }
+  if (opts.up || opts.down) {
+    card.appendChild(box('lvl-how',
+      opts.up ? el('span', 'lvl-up', `▲ ${opts.up}`) : null,
+      opts.down ? el('span', 'lvl-down', `▼ ${opts.down}`) : null));
+  }
+  return card;
+}
+
+/** 팀 신뢰도 카드. world: driverMode 규칙이 있는 세계 */
+export function trustMeter(world, trust, delta = null, brief = false) {
+  const effects = [
+    `피트 요청·출발 타이어 요청을 팀이 받아 줄 확률 약 ${acceptChance(world, trust)}%`,
+    trust >= 55 ? '재계약 때 팀이 너그러워요 (성적이 조금 모자라도 붙잡아요)' : trust < 40 ? '재계약 때 팀이 까다로워요 (성적이 좋아야 붙잡아요)' : '재계약은 성적대로 판단해요',
+  ];
+  return levelMeter({
+    label: '팀 신뢰도', value: trust, levels: TRUST_LEVELS, delta, effects,
+    up: brief ? null : '팀메이트보다 앞, 기대보다 좋은 성적, 시즌 목표, 팀 오더 따르기',
+    down: brief ? null : '팀메이트보다 뒤, 사고·실수, 내 잘못 충돌, 팀 오더 거절',
+  });
+}
+
+/** 평판 카드 */
+export function reputationMeter(world, rep, delta = null, brief = false) {
+  const c = world.driverMode.contracts;
+  const effects = [
+    rep >= c.topReputation
+      ? `강팀(예상 ${c.topRank}위 안 팀)도 계약을 제안할 수 있어요`
+      : `강팀 제안 조건: 평판 ${c.topReputation} 이상 또는 시즌 ${c.topPlace}위 안 (지금 ${Math.ceil(c.topReputation - rep)} 모자라요)`,
+    '높을수록 시즌 끝에 더 많은 팀이, 더 좋은 조건으로 제안해요',
+  ];
+  return levelMeter({
+    label: '평판', value: rep, levels: REP_LEVELS, delta, effects,
+    up: brief ? null : '우승·포디움, 기대보다 좋은 성적, 높은 시즌 순위',
+    down: brief ? null : '포인트 없는 레이스가 이어짐, 시간이 지나면 조금씩 잊힘',
+  });
+}
+
+/** 경험치·훈련 포인트 + 팀 신뢰도·평판 카드 */
 export function growthSummary(world, driver) {
   const xs = xpStatus(world, driver);
-  const trustColor = driver.trust >= 55 ? 'var(--ok)' : driver.trust >= 30 ? 'var(--warn)' : 'var(--danger)';
   return box('drv-growth',
     box('drv-growth-item',
       box('drv-growth-head', el('span', 'meta-label', '경험치'), el('span', 'meta-value', `${driver.xp}`)),
@@ -37,14 +125,7 @@ export function growthSummary(world, driver) {
     box('drv-growth-item',
       box('drv-growth-head', el('span', 'meta-label', '훈련 포인트'), el('span', 'meta-value drv-tp', `${driver.trainingPoints}점`)),
       el('span', 'hint', '레이스 주말마다 +3, 경험치 100마다 +1')),
-    box('drv-growth-item',
-      box('drv-growth-head', el('span', 'meta-label', '팀 신뢰도'), el('span', 'meta-value', `${driver.trust} / 100`)),
-      meterBar(driver.trust / 100, trustColor),
-      el('span', 'hint', `${trustWord(driver.trust)} · 요청 수락 약 ${acceptChance(world, driver.trust)}%`)),
-    box('drv-growth-item',
-      box('drv-growth-head', el('span', 'meta-label', '평판'), el('span', 'meta-value', `${driver.reputation} / 100`)),
-      meterBar(driver.reputation / 100, 'var(--accent)'),
-      el('span', 'hint', '우승·포디움·기대 이상 성적으로 올라요. 높을수록 좋은 팀이 제안해요')),
+    box('lvl-pair', trustMeter(world, driver.trust), reputationMeter(world, driver.reputation)),
   );
 }
 
