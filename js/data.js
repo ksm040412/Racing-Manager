@@ -328,6 +328,7 @@ export function validateWorld(world) {
     const label = `팀 "${t.name ?? t.id}"`;
     if (!isText(t.name)) err(`${label}: 이름이 없어요`);
     if (!/^#[0-9a-fA-F]{6}$/.test(t.color ?? '')) err(`${label}: 색상은 #RRGGBB 형식이어야 해요 (${t.color})`);
+    if (t.color2 !== undefined && !/^#[0-9a-fA-F]{6}$/.test(t.color2)) err(`${label}: 두 번째 색상은 #RRGGBB 형식이어야 해요 (${t.color2})`);
     if (!TIERS.includes(t.tier)) err(`${label}: 등급은 ${TIERS.join('/')} 중 하나여야 해요 (${t.tier})`);
     else tierCount[t.tier] += 1;
     checkRange(`${label} 예산`, t.budget, 1, 1000);

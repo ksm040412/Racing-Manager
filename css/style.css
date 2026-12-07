@@ -1761,3 +1761,32 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
   .collect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .collect-wallet-num .drv-big { font-size: 1.15rem; }
 }
+
+/* ---------- 온보드 보기 (드라이버 모드 레이스, 5단계-12): 내 차 뒤에서 보는 화면 ---------- */
+.race-map-onboard .view-switch { margin-bottom: 8px; }
+.onboard { position: relative; width: 100%; border-radius: var(--radius); overflow: hidden; background: #000; }
+.onboard-canvas { display: block; width: 100%; height: 260px; }
+.ob-hud { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; color: #f3f4f6; }
+.ob-tl { position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+.ob-tr { position: absolute; right: 8px; top: 8px; }
+.ob-bl { position: absolute; left: 8px; bottom: 8px; }
+.ob-br { position: absolute; right: 8px; bottom: 8px; text-align: right; }
+.ob-chip { display: inline-block; background: rgba(10, 12, 18, 0.72); border-radius: 10px; padding: 4px 9px; font-size: 13px; line-height: 1.4; }
+.ob-pos { font-size: 24px; font-weight: 900; color: #ffd400; font-variant-numeric: tabular-nums; }
+.ob-speed { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ob-gaps { font-variant-numeric: tabular-nums; }
+.ob-ahead { color: #7ee787; }
+.ob-behind { color: #ffa198; }
+.ob-sc { background: rgba(255, 212, 0, 0.95); color: #111; font-weight: 800; }
+.ob-tyre-ring { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #888; background: #222; color: #fff; font-weight: 800; font-size: 11px; text-align: center; line-height: 16px; box-sizing: border-box; vertical-align: middle; margin-right: 6px; }
+.ob-toast { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); background: rgba(255, 212, 0, 0.95); color: #111; font-weight: 900; font-size: 18px; padding: 8px 16px; border-radius: 12px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+.ob-toast.on { opacity: 1; }
+@media (min-width: 600px) {
+  .ob-chip { font-size: 14px; padding: 6px 10px; }
+  .ob-pos { font-size: 30px; }
+  .ob-speed { font-size: 22px; }
+  .ob-toast { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-toast { transition: none; }
+}

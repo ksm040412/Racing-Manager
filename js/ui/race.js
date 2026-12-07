@@ -38,6 +38,7 @@ import {
 import { wearLevel } from '../sim/strategy.js';
 import { weatherNow } from '../sim/weather.js';
 import { trackMap } from './track-map.js';
+import { onboardView } from './onboard.js';
 import { startLightsGame } from './start-lights.js';
 import { pitGame } from './pit-game.js';
 
@@ -159,7 +160,37 @@ export function renderRace(ctx) {
   table.appendChild(tableBody);
   // 서킷 맵 (맵 데이터가 없는 서킷이면 예전 막대)
   const track = circuit.map ? trackMap(world, circuit, myIds, race) : trackBar(world, myIds);
-  const mapPanel = box('panel race-map', track.node);
+  // 드라이버 모드: 온보드 보기(내 차 뒤에서, 5단계-12)와 서킷 맵을 버튼으로 바꾼다. 처음은 온보드
+  const onboard = driverMode && circuit.map
+    ? onboardView(world, circuit, myIds, race, () => !live.paused && !race.finished && stillHere())
+    : null;
+  if (!onboard) live.view = 'map';
+  else if (!live.view) live.view = 'onboard';
+  const viewBtns = {};
+  const viewSeg = box('seg view-switch');
+  viewSeg.setAttribute('role', 'group');
+  viewSeg.setAttribute('aria-label', '레이스 화면 보기');
+  [['onboard', '🎥 온보드'], ['map', '🗺️ 지도']].forEach(([id, label]) => {
+    const b = el('button', 'seg-btn', label);
+    b.type = 'button';
+    b.addEventListener('click', () => { live.view = id; showView(); });
+    viewBtns[id] = b;
+    viewSeg.appendChild(b);
+  });
+  function showView() {
+    if (!onboard) return;
+    const ob = live.view === 'onboard';
+    onboard.setActive(ob);
+    track.node.style.display = ob ? 'none' : '';
+    for (const id of Object.keys(viewBtns)) {
+      viewBtns[id].className = `seg-btn${live.view === id ? ' seg-on' : ''}`;
+      viewBtns[id].setAttribute('aria-pressed', live.view === id ? 'true' : 'false');
+    }
+  }
+  const mapPanel = onboard
+    ? box('panel race-map race-map-onboard', viewSeg, onboard.node, track.node)
+    : box('panel race-map', track.node);
+  showView();
   const standingsPanel = box('panel race-standings', el('h2', 'panel-title', '순위'), box('table-wrap', table));
 
   // 내 드라이버 조작: 한 번에 한 명씩 (탭으로 바꿈). 탭에도 순위·타이어를 짧게 보여 준다
@@ -225,6 +256,7 @@ export function renderRace(ctx) {
       setChildren(controls, resultBtn);
       return;
     }
+    if (onboard) onboard.wake();
     pauseBtn.textContent = live.paused ? (race.lap === 0 ? '▶ 출발' : '▶ 계속') : '❚❚ 일시정지';
     autoState.textContent = autoPauseOn() ? '켜짐' : '꺼짐';
     autoBtn.setAttribute('aria-checked', autoPauseOn() ? 'true' : 'false');
@@ -425,6 +457,7 @@ export function renderRace(ctx) {
     refreshControls();
     refreshAlerts();
     track.refresh(race, SPEEDS[live.speed] * 0.85);
+    if (onboard) onboard.refresh(race, SPEEDS[live.speed]);
     radar.refresh(race);
     refreshTable();
     refreshLog();
