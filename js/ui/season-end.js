@@ -25,33 +25,31 @@ export function renderSeasonEnd(ctx) {
   root.appendChild(el('p', 'header-sub', `${save.seasonYear} 시즌 · ${world.circuits.length}라운드 완주`));
   root.appendChild(el('h1', 'screen-title', '시즌 종료'));
 
-  const champs = box('champ-grid');
-  champs.appendChild(box('panel champ-card',
-    el('p', 'next-race-label', '드라이버 챔피언'),
-    box('champ-name', teamTag(teamById(world, champ.teamId), driverById(world, champ.driverId).name)),
-    el('p', 'hint', `${champ.points}점 · 우승 ${champ.wins}번 · 포디움 ${champ.podiums}번`)));
-  champs.appendChild(box('panel champ-card',
-    el('p', 'next-race-label', '컨스트럭터 챔피언'),
-    box('champ-name', teamTag(teamById(world, champTeam.teamId))),
-    el('p', 'hint', `${champTeam.points}점 · 우승 ${champTeam.wins}번`)));
-  root.appendChild(champs);
-
-  const my = box('panel season-mine');
-  my.appendChild(el('p', 'next-race-label', `내 팀 · ${myTeam.name}`));
-  my.appendChild(box('big-stat', el('span', 'big-stat-value', `${mine.position}위`),
-    el('span', 'big-stat-label', `컨스트럭터 · ${mine.points}점 · 우승 ${mine.wins}번 · 포디움 ${mine.podiums}번`)));
+  // 내 팀 (5단계-25): 큰 순위 + 칩, 드라이버 두 명 줄
+  const my = box('panel se-hero');
+  if (mine.position === 1) my.appendChild(el('p', 'se-champ', '🏆 컨스트럭터 월드 챔피언!'));
+  my.append(
+    el('p', 'next-race-label', `내 팀 · ${myTeam.name}`),
+    box('se-hero-main',
+      box('se-big', el('span', 'se-big-num', `${mine.position}`), el('span', 'se-big-unit', `위 / ${standings.constructors.length}팀`)),
+      box('se-hero-text', el('span', 'se-hero-title', '컨스트럭터 순위'), el('span', 'se-hero-pts', `${mine.points}점`))),
+    box('se-chips',
+      el('span', `res-chip${mine.wins ? ' good' : ''}`, `우승 ${mine.wins}`),
+      el('span', `res-chip${mine.podiums ? ' good' : ''}`, `포디움 ${mine.podiums}`)),
+  );
   for (const id of save.teams[save.playerTeamId].driverIds) {
     const d = standings.drivers.find((x) => x.driverId === id);
-    my.appendChild(box('mini-row', teamTag(myTeam, driverById(world, id).name), el('span', 'mini-value', `드라이버 ${d.position}위 · ${d.points}점`)));
+    my.appendChild(box('mini-row', teamTag(myTeam, driverById(world, id).name), el('span', 'mini-value', `${d.position}위 · ${d.points}점`)));
   }
   root.appendChild(my);
 
+  // 이사회 목표: 배지로 결과
   const valueText = verdict.goal.type === 'constructorPosition' ? `결과: 컨스트럭터 ${verdict.value}위` : `결과: 포인트 ${verdict.value}회`;
-  const statusText = { ok: '✓ 달성', miss: '✗ 조금 못 채움', bad: '✗ 크게 못 채움' }[verdict.status];
+  const badge = { ok: ['se-badge-ok', '✓ 달성'], miss: ['se-badge-miss', '✗ 조금 못 채움'], bad: ['se-badge-bad', '✗ 크게 못 채움'] }[verdict.status];
   const goalCard = box(`panel goal-card ${verdict.status === 'ok' ? 'goal-ok' : 'goal-fail'}`,
-    el('p', 'next-race-label', '이사회 목표'),
+    box('se-goal-head', el('span', 'next-race-label', '이사회 목표'), el('span', `se-badge ${badge[0]}`, badge[1])),
     el('p', 'goal-text', verdict.goal.text),
-    el('p', 'goal-result', `${statusText} · ${valueText}`));
+    el('p', 'goal-result', valueText));
   if (verdict.fired) {
     goalCard.appendChild(el('p', 'warning-text board-fired', `🚫 경질: 2시즌 연속으로 목표를 크게 못 채워서 ${myTeam.name} 단장에서 물러나요.`));
   } else if (verdict.status === 'bad') {
@@ -60,6 +58,18 @@ export function renderSeasonEnd(ctx) {
     goalCard.appendChild(el('p', 'hint', '조금 모자랐지만 이사회는 한 번 더 기회를 줘요. (경고 없음)'));
   }
   root.appendChild(goalCard);
+
+  // 챔피언 두 칸
+  const champs = box('champ-grid');
+  champs.appendChild(box('panel champ-card',
+    el('p', 'next-race-label', '👑 드라이버 챔피언'),
+    box('champ-name', teamTag(teamById(world, champ.teamId), driverById(world, champ.driverId).name)),
+    box('se-chips', el('span', 'res-chip', `${champ.points}점`), el('span', 'res-chip', `우승 ${champ.wins}`), el('span', 'res-chip', `포디움 ${champ.podiums}`))));
+  champs.appendChild(box('panel champ-card',
+    el('p', 'next-race-label', '👑 컨스트럭터 챔피언'),
+    box('champ-name', teamTag(teamById(world, champTeam.teamId))),
+    box('se-chips', el('span', 'res-chip', `${champTeam.points}점`), el('span', 'res-chip', `우승 ${champTeam.wins}`))));
+  root.appendChild(champs);
 
   if (verdict.fired) {
     root.appendChild(firedPanel(ctx, standings));

@@ -868,7 +868,7 @@ export function signFirstContract(world, save, driver, offer) {
   pd.seasonGoal = { ...offer.goal, year: save.seasonYear, done: false };
   // 커리어 기록·시즌 시작 값·은퇴 (세이브 버전 9)
   pd.history = [];
-  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, rk: offer.rank };
+  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, trust: pd.trust, rk: offer.rank };
   // 커리어 평가용 출발점 (세이브 버전 10): 처음 잠재력 합계, 첫 팀 예상 순위
   pd.origin = { ps: statSum(pd.potential), rk: offer.rank, ss: statSum(pd.stats) };
   pd.retired = null;
@@ -1248,7 +1248,7 @@ export function breakLimit(world, driver, stat) {
 // ---- 시즌 끝, 계약, 은퇴, 커리어 (5단계-5). 규칙 숫자는 world.json driverMode.reputation / contracts / retire ----
 // 세이브 버전 9에서 playerDriver에 더한 것:
 //   history: [{ y 연도, t 팀, a 나이, p 드라이버 순위, pts 포인트, w 우승, pd 포디움, c 팀 순위, ch 챔피언(1/0), g 시즌 목표 달성(1/0), ss 시즌 끝 능력치 합계, rep 평판 }]
-//   seasonStart: { stats, reputation, rk(버전 10: 이번 시즌 팀 예상 순위) } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
+//   seasonStart: { stats, reputation, rk(버전 10: 이번 시즌 팀 예상 순위), trust(5단계-25, 없을 수 있음) } (이번 시즌을 시작할 때 값. 시즌 끝 화면의 변화 요약용)
 // 세이브 버전 10에서 더한 것 (커리어 평가 점수용):
 //   origin: { ps 처음 잠재력 합계, rk 첫 팀 예상 순위(모르면 null) }
 //   (버전 12) money 지갑(M), items 수집품 id 목록 (js/sim/collect.js), care 컨디션, breaks { 능력치: 한계 돌파 횟수 }
@@ -1410,6 +1410,7 @@ export function endSeasonReview(world, save) {
     statSum: { from: statSum(start.stats), to: statSum(pd.stats) },
     reputation: { from: start.reputation, now: pd.reputation, season, to: repTo },
     trust: pd.trust,
+    trustFrom: start && typeof start.trust === 'number' ? start.trust : null,
     contract: pd.contract,
     contractLeft,
     offers,
@@ -1535,7 +1536,7 @@ export function startDriverSeason(world, save, choice = {}) {
   const live = worldForSave(world, save);
   const rank = expectedRanks(live, save.cars).get(pd.contract.teamId);
   pd.seasonGoal = { ...goalFor(world, rank), year: next, done: false };
-  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, rk: rank };
+  pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, trust: pd.trust, rk: rank };
   pd.records = [];
   syncPlayerDriver(save);
   save.news = out.news;

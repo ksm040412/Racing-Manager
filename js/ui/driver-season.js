@@ -11,8 +11,7 @@ import { collectLine, collectShelf } from './collect.js';
 import { collectStats } from '../sim/collect.js';
 import { careerCoins, legacyBalance } from '../sim/legacy.js';
 import { loadLegacy } from '../state.js';
-import { meterBar } from './driver-parts.js';
-import { goalPanel } from './driver-parts.js';
+import { meterBar, goalPanel, trustMeter, reputationMeter } from './driver-parts.js';
 import { offerGrid, offerDetail } from './driver-create.js';
 
 const RETIRE_TEXT = {
@@ -24,10 +23,6 @@ const RETIRE_TEXT = {
 const WHY_LABEL = { age: '나이(42세)', decline: '능력치 하락', noOffers: '제안 없음', choice: '스스로 결정' };
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
-
-function meta(label, value, cls = '') {
-  return box('meta-item', el('span', 'meta-label', label), el('span', `meta-value ${cls}`.trim(), value));
-}
 
 /** 시즌 종료 화면: 순위, 팀 성적, 시즌 목표, 능력치·평판 변화, 다음 시즌(계약·은퇴) 선택 */
 export function renderDriverSeasonEnd(ctx) {
@@ -41,52 +36,53 @@ export function renderDriverSeasonEnd(ctx) {
   root.appendChild(box('screen-header', button('← 홈', () => ctx.go('driverHome'), 'ghost'),
     box('header-text', el('h1', 'screen-title', `${rv.year} 시즌 종료`), el('p', 'header-sub', `${pd.name} · ${pd.age}세 · ${team.name}`))));
 
-  // 성적
-  const result = box('panel drv-season-result');
-  result.appendChild(el('h2', 'panel-title', '최종 성적'));
-  if (s.champion) result.appendChild(el('p', 'drv-champion', '🏆 드라이버 챔피언!'));
+  // 성적 (5단계-25): 큰 순위 + 칩으로 한눈에
+  const result = box('panel se-hero');
+  if (s.champion) result.appendChild(el('p', 'se-champ', '🏆 드라이버 월드 챔피언!'));
   result.append(
-    box('team-card-meta',
-      meta('드라이버 순위', `${s.position}위 / ${s.of}명`, 'drv-rank'),
-      meta('포인트', `${s.points}점`),
-      meta('우승 · 포디움', `${s.wins}번 · ${s.podiums}번`),
-      meta(`${team.name} 컨스트럭터`, `${s.team.position}위 / ${s.team.of}팀 (${s.team.points}점)`, 'drv-rank'),
-    ),
+    box('se-hero-main',
+      box('se-big', el('span', 'se-big-num', `${s.position}`), el('span', 'se-big-unit', `위 / ${s.of}명`)),
+      box('se-hero-text', el('span', 'se-hero-title', '드라이버 순위'), el('span', 'se-hero-pts', `${s.points}점`))),
+    box('se-chips',
+      el('span', `res-chip${s.wins ? ' good' : ''}`, `우승 ${s.wins}`),
+      el('span', `res-chip${s.podiums ? ' good' : ''}`, `포디움 ${s.podiums}`),
+      el('span', 'res-chip', `${team.name} ${s.team.position}위 / ${s.team.of}팀 · ${s.team.points}점`)),
   );
 
-  // 시즌 목표
+  // 시즌 목표: 이뤘는지 배지로
   const goal = goalPanel(rv.goal);
-  goal.appendChild(el('p', rv.goalMet ? 'ok-text' : 'warning-text', rv.goalMet ? '✓ 시즌 목표를 이뤘어요' : '✗ 시즌 목표를 이루지 못했어요'));
+  goal.classList.add('se-goal', rv.goalMet ? 'se-goal-ok' : 'se-goal-miss');
+  goal.querySelector('.panel-title').appendChild(el('span', `se-badge ${rv.goalMet ? 'se-badge-ok' : 'se-badge-miss'}`, rv.goalMet ? '✓ 달성' : '✗ 못 이룸'));
 
-  // 능력치·평판 변화
+  // 능력치 변화: 줄마다 시작 → 지금, 변화 칩
   const change = box('panel drv-change');
-  change.appendChild(el('h2', 'panel-title', '이번 시즌 변화'));
-  const table = el('table', 'data-table drv-vs');
-  const head = el('tr');
-  head.append(el('th', null, '능력치'), el('th', 'num', '시즌 시작'), el('th', 'num', '지금'), el('th', 'num', '변화'));
-  table.appendChild(head);
-  const row = (label, from, to) => {
-    const tr = el('tr');
+  change.appendChild(el('h2', 'panel-title', '능력치 변화'));
+  const list = box('se-stats');
+  const row = (label, from, to, total = false) => {
     const d = Math.round((to - from) * 10) / 10;
-    tr.append(el('td', null, label), el('td', 'num', String(from)), el('td', 'num', String(to)), el('td', `num${d > 0 ? ' ok-text' : d < 0 ? ' warning-text' : ''}`, d ? signed(d) : '-'));
-    table.appendChild(tr);
+    list.appendChild(box(`se-stat${total ? ' se-stat-total' : ''}`,
+      el('span', 'se-stat-label', label),
+      el('span', 'se-stat-val', `${from} → ${to}`),
+      el('span', `se-delta${d > 0 ? ' up' : d < 0 ? ' down' : ''}`, d ? signed(d) : '±0')));
   };
   for (const [k, label] of DRIVER_STAT_LABELS) {
     const x = rv.stats.find((y) => y.stat === k);
     row(label, x.from, x.to);
   }
-  row('합계', rv.statSum.from, rv.statSum.to);
-  change.append(
-    box('table-wrap', table),
-    box('team-card-meta',
-      meta('평판', `${rv.reputation.from} → ${rv.reputation.to}`),
-      meta('평판 변화', `레이스 ${signed(Math.round((rv.reputation.now - rv.reputation.from) * 10) / 10)} · 시즌 순위 ${signed(Math.round((rv.reputation.to - rv.reputation.now) * 10) / 10)}`),
-      meta('팀 신뢰도', `${rv.trust} / 100`),
-    ),
-    el('p', 'hint', '다음 시즌이 되면 나이가 1살 많아지고, 나이에 따라 능력치가 조금 오르거나 내려가요 (훈련으로 올린 값은 그대로). 평판이 높을수록 좋은 팀이 제안해요.'),
-  );
+  row('합계', rv.statSum.from, rv.statSum.to, true);
+  change.append(list, el('p', 'hint', '다음 시즌이 되면 나이가 1살 많아지고, 나이에 따라 능력치가 조금 오르거나 내려가요 (훈련으로 올린 값은 그대로).'));
 
-  root.append(result, goal, change, nextPanel(ctx, rv));
+  // 평판·팀 신뢰도: 단계 카드 (시즌 순위 보너스까지 반영한 평판)
+  const standing = box('panel');
+  standing.appendChild(el('h2', 'panel-title', '평판과 팀 신뢰도'));
+  const repRace = Math.round((rv.reputation.now - rv.reputation.from) * 10) / 10;
+  const repSeason = Math.round((rv.reputation.to - rv.reputation.now) * 10) / 10;
+  const rep = reputationMeter(world, rv.reputation.to, Math.round((rv.reputation.to - rv.reputation.from) * 10) / 10, true);
+  rep.insertBefore(el('p', 'lvl-next', `이번 시즌: 레이스 ${signed(repRace)} · 시즌 순위 ${signed(repSeason)}`), rep.querySelector('.lvl-next'));
+  standing.appendChild(box('lvl-pair', rep,
+    trustMeter(world, rv.trust, rv.trustFrom === null ? null : Math.round((rv.trust - rv.trustFrom) * 10) / 10, true)));
+
+  root.append(result, goal, standing, change, nextPanel(ctx, rv));
   return root;
 }
 

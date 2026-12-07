@@ -29,6 +29,8 @@ const LANE_MAX = 0.78; // 도로 안쪽 한계
 const JUMP = 30; // 한 랩에 간격이 이보다(초) 크게 바뀌면 달려가지 않고 바로 옮긴다 (피트인한 차는 따로 피트 레인으로 빠졌다 나온다)
 const PIT_SIDE = 1.32; // 다른 차가 피트로 빠지고 나오는 길 (도로 오른쪽 밖)
 const PIT_OUT = 0.46; // 피트로 빠지는 차가 사라지는 때 (이번 랩 움직임의 비율). 그 뒤 새 자리 피트 출구에서 나온다
+const MIN_FWD = 0.35; // 앞차가 줄어드는 간격을 따라 뒤로 가 보이지 않게: 화면 속 최저 속도 (내 속도 대비)
+const SNAP_BACK = 8; // 목표보다 이만큼(초) 넘게 앞서 있으면 그냥 옮긴다 (랩 다운 차 자리 옮기기 등)
 const MAX_LAG = 0.8; // 앞차에 막혀 계산 결과보다 뒤처져 보여도 되는 한계 (초). 넘으면 결과대로 지나간다
 const GRID_GAP = 0.11; // 출발 대기 때 그리드 앞뒤 간격 (초, 한 칸 약 8m)
 const GRID_CAM_H = CAMH * 4.5; // 출발 대기 때 카메라 높이 (그리드 전체가 보이게)
@@ -1108,6 +1110,13 @@ export function onboardView(world, circuit, myIds, race, running) {
     for (const r of all) {
       if (r === me && pit) { r.z = r.tz; r.lag = 0; r.brake = me.pitBrake; placed.push(r); continue; }
       let z = r.tz;
+      // 역주행 금지: 세이프티카 등으로 간격이 갑자기 줄면 목표 자리가 뒤로 가는데, 차는 뒤로 가지 않고 천천히(내 속도의 MIN_FWD배 이상) 달리며
+      // 내가 따라잡게 한다. 목표와 너무 벌어지거나 화면 밖이면 그 자리로 옮긴다
+      if (started && r !== me && !r.pitGo && r.visible) {
+        const minZ = r.z + Math.max(speed * MIN_FWD, MAX * 0.08) * dt;
+        const inSight = r.z - me.z > -CAM_BACK && r.z - me.z < SEG * DRAW;
+        if (z < minZ && inSight && r.z - z < SNAP_BACK * GAP_TO_Z) z = minZ;
+      }
       let blocker = null;
       for (const p of placed) {
         // 앞차 바로 뒤에 붙는 경우만 (앞차가 한꺼번에 뒤로 옮겨졌거나 이미 한참 앞이면 막지 않는다)
