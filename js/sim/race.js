@@ -391,6 +391,28 @@ export function setFollowMode(race, driverId, mode) {
 }
 
 /**
+ * 차마다 코스 위에서 바로 앞에 있는, 랩 수가 다른 차(백마커 또는 나를 랩 다운시킨 차)까지의 간격(초). 없으면 Infinity.
+ * 누적 시간 차이를 평균 랩 타임(선두 누적 시간 / 끝낸 랩)으로 나눈 나머지로 코스 위 자리를 어림한다.
+ * order: 순위 순서 차 목록, lapsDone: 끝낸 랩 수
+ */
+export function lappedGaps(order, lapsDone) {
+  const out = new Map();
+  const lead = order[0];
+  if (!lead || lapsDone < 1) { order.forEach((c) => out.set(c.driverId, Infinity)); return out; }
+  const L = lead.totalTime / lapsDone;
+  for (const b of order) {
+    let best = Infinity;
+    for (const a of order) {
+      if (a === b || Math.abs(a.totalTime - b.totalTime) <= L * 0.5) continue;
+      const g = (((b.totalTime - a.totalTime) % L) + L) % L; // b가 a(코스 위 앞)까지 가는 시간
+      if (g < best) best = g;
+    }
+    out.set(b.driverId, best);
+  }
+  return out;
+}
+
+/**
  * 이번 랩에 DRS를 쓸 수 있는지와 이유.
  * 돌려주는 값: { on, reason: 'early'(아직 drsFromLap 전) | 'sc'(세이프티카 중·직후) | 'wet'(젖은 노면) | null }
  */
@@ -503,6 +525,8 @@ export function stepLap(world, race) {
     gapAheadOf.set(car.driverId, i > 0 ? car.totalTime - order[i - 1].totalTime : Infinity);
     gapBehindOf.set(car.driverId, i < order.length - 1 ? order[i + 1].totalTime - car.totalTime : Infinity);
   });
+  // 코스 위 바로 앞의 랩 다운 차(백마커)·랩 앞선 차와의 간격: 실제 규칙처럼 DRS는 그런 차와 1초 안이어도 켤 수 있다
+  const lappedGapOf = lappedGaps(order, race.lap);
 
   // 1) 각 차의 이번 랩 기록 계산
   for (const car of order) {
@@ -542,6 +566,12 @@ export function stepLap(world, race) {
         lapFx.drs = true;
         time -= fx.drs;
       }
+    }
+    // 순위 앞차가 멀어도 코스 위 앞의 백마커와 가까우면 DRS (더티에어·슬립스트림은 따지지 않는다: 백마커는 파란 깃발에 비켜 준다)
+    if (!lapFx.drs && drs.on && lapNo > 1 && !underSC && lappedGapOf.get(car.driverId) <= rc.window) {
+      lapFx.drs = true;
+      lapFx.drsBackmarker = true;
+      time -= fx.drs;
     }
     car.lapFx = lapFx;
 
