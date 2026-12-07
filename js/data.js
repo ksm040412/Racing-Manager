@@ -408,6 +408,22 @@ export function validateWorld(world) {
     if (c.scene !== undefined && (!['desert', 'city', 'green', 'mountain'].includes(c.scene?.theme) || typeof c.scene.night !== 'boolean')) {
       err(`${label}: 배경(scene)은 theme(desert/city/green/mountain)과 night(true/false)가 있어야 해요`);
     }
+    // 서킷 특징 (온보드 그림용): 높이 elev [맵 점, m], features (터널·뱅크·물가·성벽·네온·다리·랜드마크·코너 이름)
+    const n = Array.isArray(c.map) ? c.map.length : 0;
+    const okAt = (v) => isNum(v) && v >= 0 && v < n;
+    if (c.elev !== undefined && (!Array.isArray(c.elev) || c.elev.length < 2 || !c.elev.every((e) => Array.isArray(e) && okAt(e[0]) && isNum(e[1]) && Math.abs(e[1]) <= 150))) {
+      err(`${label}: 높이(elev)는 [맵 점 번호, 높이 m] 목록이어야 해요`);
+    }
+    for (const f of c.features || []) {
+      const range = ['tunnel', 'bank', 'water', 'castle', 'neon'].includes(f.type);
+      const point = ['bridge', 'landmark', 'corner'].includes(f.type);
+      const ok = (range && okAt(f.from) && okAt(f.to)) || (point && okAt(f.at));
+      const extra = (f.type !== 'bank' || (isNum(f.deg) && f.deg > 0 && f.deg <= 30))
+        && (!['water', 'landmark'].includes(f.type) || f.side === 1 || f.side === -1)
+        && (f.type !== 'landmark' || ['wheel', 'tower', 'stadium', 'sphere', 'oldbank', 'dunes'].includes(f.kind))
+        && (f.type !== 'corner' || (typeof f.name === 'string' && f.name.length > 0 && f.name.length <= 20));
+      if (!ok || !extra) err(`${label}: 서킷 특징 ${JSON.stringify(f)}이(가) 잘못됐어요`);
+    }
     if (isNum(c.powerWeight) && isNum(c.aeroWeight) && c.powerWeight + c.aeroWeight > 1) {
       err(`${label}: 파워+공력 가중치 합이 1을 넘어요`);
     }

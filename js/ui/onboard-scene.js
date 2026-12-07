@@ -293,5 +293,147 @@ export function drawSceneSprite(ctx, sp, x, y, px, scene) {
     }
     return true;
   }
+  if (sp.type === 'yacht') {
+    // 요트: 흰 배 + 돛대
+    const w = 1700 * px, h = 420 * px;
+    if (w < 3) return true;
+    ctx.fillStyle = night ? '#9aa3ad' : '#f4f6f8';
+    ctx.beginPath(); ctx.moveTo(x - w / 2, y - h); ctx.lineTo(x + w / 2, y - h); ctx.lineTo(x + w * 0.38, y); ctx.lineTo(x - w * 0.42, y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = night ? '#6d7680' : '#d7dde3';
+    ctx.fillRect(x - w * 0.22, y - h * 1.7, w * 0.4, h * 0.7);
+    ctx.fillStyle = night ? '#ffd98a' : '#3f5a75';
+    ctx.fillRect(x - w * 0.18, y - h * 1.5, w * 0.32, h * 0.25);
+    ctx.fillStyle = night ? '#5b636c' : '#8d96a0';
+    ctx.fillRect(x + w * (sp.v - 1) * 0.12 - Math.max(0.5, 20 * px), y - h * (4.5 + sp.v), Math.max(1, 40 * px), h * (3.5 + sp.v));
+    return true;
+  }
+  if (sp.type === 'castle') {
+    // 옛 성벽: 모래색 돌벽 + 위쪽 톱니 모양
+    const w = 1500 * px, h = 2300 * px;
+    if (h < 2) return true;
+    const c = night ? tone('#c8b38a', -0.6) : sp.v ? '#c8b38a' : '#bea97f';
+    ctx.fillStyle = c;
+    ctx.fillRect(x - w / 2, y - h, w, h);
+    const tw = w / 5;
+    for (let k = 0; k < 5; k += 2) ctx.fillRect(x - w / 2 + k * tw, y - h - h * 0.1, tw, h * 0.1);
+    ctx.fillStyle = tone(c, -0.25);
+    for (let r = 1; r < 5; r++) ctx.fillRect(x - w / 2, y - h + (h * r) / 5, w, Math.max(0.5, h * 0.012));
+    return true;
+  }
+  if (sp.type === 'neon') {
+    // 화려한 건물: 밤에 가장자리·띠가 여러 색 불빛
+    const w = 2600 * px, h = sp.h * px;
+    if (h < 2) return true;
+    const NEON = ['#ff3fa4', '#36e0ff', '#ffcf3a', '#9b6bff'];
+    ctx.fillStyle = night ? '#141826' : '#a9b2bd';
+    ctx.fillRect(x - w / 2, y - h, w, h);
+    ctx.fillStyle = NEON[sp.v];
+    const lw = Math.max(1, 70 * px);
+    ctx.fillRect(x - w / 2, y - h, lw, h); ctx.fillRect(x + w / 2 - lw, y - h, lw, h);
+    for (let r = 1; r < 4; r++) ctx.fillRect(x - w / 2, y - h + (h * r) / 4, w, lw);
+    ctx.fillStyle = NEON[(sp.v + 1) % 4];
+    ctx.fillRect(x - w * 0.3, y - h * 0.12, w * 0.6, h * 0.06);
+    return true;
+  }
+  if (sp.type === 'bridge') {
+    // 도로 위를 가로지르는 다리. hotel: 불빛 띠가 있는 건물형 다리
+    const half = 2000 * 1.9 * px, top = (sp.style === 'hotel' ? 3600 : 2000) * px, deck = (sp.style === 'hotel' ? 1500 : 420) * px;
+    if (deck < 1) return true;
+    const pil = 220 * px;
+    ctx.fillStyle = night ? '#3a3f48' : '#9aa0a8';
+    ctx.fillRect(x - half * 0.92 - pil / 2, y - top, pil, top);
+    ctx.fillRect(x + half * 0.92 - pil / 2, y - top, pil, top);
+    ctx.fillStyle = night ? '#2a2e36' : '#b9bec5';
+    ctx.fillRect(x - half * 1.6, y - top - deck, half * 3.2, deck);
+    ctx.fillStyle = night ? '#1b1e24' : '#7f858d';
+    ctx.fillRect(x - half * 1.6, y - top - deck * 0.12, half * 3.2, deck * 0.12);
+    if (sp.style === 'hotel') {
+      ctx.fillStyle = night ? 'rgba(130,90,255,0.9)' : 'rgba(80,120,170,0.6)';
+      for (let r = 0; r < 3; r++) ctx.fillRect(x - half * 1.6, y - top - deck + deck * (0.15 + r * 0.25), half * 3.2, deck * 0.08);
+    } else {
+      ctx.fillStyle = night ? '#4a505a' : '#d8dce0';
+      ctx.fillRect(x - half * 1.6, y - top - deck - deck * 0.35, half * 3.2, deck * 0.1);
+    }
+    return true;
+  }
+  if (sp.type === 'landmark') return drawLandmark(ctx, sp, x, y, px, night);
   return false;
+}
+
+// 멀리 보이는 큰 건물·지형 (단순한 모양만. 실제 건물의 로고·디자인을 베끼지 않는다)
+function drawLandmark(ctx, sp, x, y, px, night) {
+  const k = sp.kind;
+  if (k === 'wheel') {
+    // 관람차
+    const r = 4200 * px, cy = y - r * 1.25;
+    if (r < 2) return true;
+    ctx.strokeStyle = night ? '#e8e3ff' : '#d9dde2'; ctx.lineWidth = Math.max(1, 90 * px);
+    ctx.beginPath(); ctx.moveTo(x - r * 0.5, y); ctx.lineTo(x, cy); ctx.lineTo(x + r * 0.5, y); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = Math.max(0.5, 30 * px);
+    ctx.beginPath();
+    for (let a = 0; a < 16; a++) { const t = (a / 16) * Math.PI * 2; ctx.moveTo(x, cy); ctx.lineTo(x + Math.cos(t) * r, cy + Math.sin(t) * r); }
+    ctx.stroke();
+    ctx.fillStyle = night ? '#ffd36a' : '#e0525a';
+    for (let a = 0; a < 16; a++) { const t = (a / 16) * Math.PI * 2; ctx.fillRect(x + Math.cos(t) * r - 120 * px, cy + Math.sin(t) * r - 90 * px, 240 * px, 180 * px); }
+    return true;
+  }
+  if (k === 'tower') {
+    // 높은 전망탑
+    const h = 11000 * px, w = 380 * px;
+    if (h < 3) return true;
+    ctx.fillStyle = night ? '#323846' : '#c9ced6';
+    ctx.beginPath(); ctx.moveTo(x - w * 1.6, y); ctx.lineTo(x - w * 0.5, y - h); ctx.lineTo(x + w * 0.5, y - h); ctx.lineTo(x + w * 1.6, y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = night ? '#5a6275' : '#a7aeb8';
+    ctx.fillRect(x - w * 2.4, y - h * 0.86, w * 4.8, h * 0.07);
+    if (night) { ctx.fillStyle = '#ffd98a'; ctx.fillRect(x - w * 2.2, y - h * 0.83, w * 4.4, h * 0.015); ctx.fillStyle = '#ff4040'; ctx.fillRect(x - w * 0.3, y - h - w, w * 0.6, w); }
+    return true;
+  }
+  if (k === 'stadium') {
+    // 큰 경기장 관중석 (높고 넓다)
+    const w = 9000 * px, h = 3400 * px;
+    if (h < 3) return true;
+    ctx.fillStyle = night ? '#2b2f37' : '#8b9099';
+    ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + w * 0.45, y - h); ctx.lineTo(x - w * 0.45, y - h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = night ? '#1b1e24' : '#eef0f2';
+    ctx.fillRect(x - w * 0.5, y - h * 1.1, w, h * 0.1);
+    if (w > 40) {
+      const cols = ['#d94848', '#f2c230', '#3b82c4', '#f4f1ea', '#38a169', '#e07b2a'];
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 30; c++) {
+        ctx.fillStyle = cols[(r * 5 + c * 3) % cols.length];
+        ctx.fillRect(x - w * 0.46 + (w * 0.92 * c) / 30, y - h * 0.08 - (h * 0.84 * r) / 8, w * 0.016, h * 0.045);
+      }
+    }
+    return true;
+  }
+  if (k === 'sphere') {
+    // 큰 공 모양 건물 (밤에 여러 색으로 빛난다)
+    const r = 3600 * px, cy = y - r * 1.05;
+    if (r < 2) return true;
+    const g = ctx.createRadialGradient(x - r * 0.3, cy - r * 0.3, r * 0.1, x, cy, r);
+    g.addColorStop(0, night ? '#ffe36a' : '#e9eef4'); g.addColorStop(0.5, night ? '#ff4fa0' : '#b9c6d6'); g.addColorStop(1, night ? '#3b4bff' : '#8796aa');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, cy, r, 0, Math.PI * 2); ctx.fill();
+    return true;
+  }
+  if (k === 'oldbank') {
+    // 옛 고속 뱅크 (비스듬한 콘크리트 벽, 지금은 쓰지 않는다)
+    const w = 7000 * px, h = 1900 * px;
+    if (h < 2) return true;
+    ctx.fillStyle = night ? '#3a3d42' : '#b7b2a6';
+    ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + w * 0.42, y - h); ctx.lineTo(x - w * 0.5, y - h * 0.55); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = night ? '#55595f' : '#8d887d'; ctx.lineWidth = Math.max(1, 50 * px);
+    ctx.beginPath(); ctx.moveTo(x - w * 0.5, y - h * 0.55); ctx.lineTo(x + w * 0.42, y - h); ctx.stroke();
+    return true;
+  }
+  if (k === 'dunes') {
+    // 모래 언덕 + 풀
+    const w = 9000 * px, h = 1800 * px;
+    if (h < 2) return true;
+    ctx.fillStyle = night ? '#5c553f' : '#e4d39e';
+    ctx.beginPath(); ctx.ellipse(x, y, w / 2, h, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = night ? '#3b4a30' : '#9bb36a';
+    for (let c = 0; c < 9; c++) ctx.fillRect(x - w * 0.4 + (w * 0.8 * c) / 9, y - h * (0.55 + 0.3 * Math.sin(c * 1.7)), w * 0.03, h * 0.12);
+    return true;
+  }
+  return true;
 }
