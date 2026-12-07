@@ -532,7 +532,9 @@ export function renderRace(ctx) {
       live.decision = dp;
     }
     afterLap();
-    if (!race.finished && !live.paused) schedule();
+    // 온보드 피트 장면이 끝날 때까지 다음 랩을 기다린다 (보기만, 결과는 같다)
+    const hold = onboard && live.view === 'onboard' ? onboard.holdMs() : 0;
+    if (!race.finished && !live.paused) schedule(Math.max(SPEEDS[live.speed], hold));
   }
 
   refreshAll();
