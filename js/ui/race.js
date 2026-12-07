@@ -743,6 +743,7 @@ function adviceText(world, d) {
     return `추천: 그대로 (레이더 예보: ${when} 다시 지금 타이어가 맞는 노면이 돼요. 두 번 들어가는 것보다 버티는 게 나아요)`;
   }
   if (d.why === 'notWorth') return '추천: 그대로 (바꿔도 아낄 시간이 피트에서 잃는 시간보다 적어요)';
+  if (d.why === 'rainSoon') return `추천: 마른 타이어로 피트하지 마세요 (레이더: 랩 ${d.back}쯤 노면이 젖어요. 지금 들어가면 비 올 때 또 들어와야 해요. 비가 오면 바로 인터로)`;
   if (d.why === 'scPlanned') return `추천: 피트인 → ${name} (곧 들어올 계획이었어요. 지금 들어가면 싸요)`;
   if (d.why === 'scWorn') return `추천: 피트인 → ${name} (타이어가 많이 닳았어요)`;
   if (d.why === 'late') return '추천: 그대로 (남은 랩이 적어요)';
@@ -886,6 +887,9 @@ function eventItem(world, names, myIds, e) {
     kind = '피트';
     const game = e.game === undefined ? '' : `, 미니게임 ${e.game <= 0 ? '−' : '+'}${Math.abs(e.game).toFixed(2)}초`;
     text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.vsc ? ', VSC 중' : e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${game})`;
+  } else if (e.type === 'rainHold') {
+    kind = '피트';
+    text = `${names.get(e.driverId)} · 약 ${e.inLaps}랩 뒤 비 예보라 계획 피트를 미뤄요 (비가 오면 바로 인터로)`;
   } else if (e.type === 'fastestLap') {
     kind = '최고 랩';
     text = `${names.get(e.driverId)} ${formatTime(e.time)}`;
@@ -1473,6 +1477,7 @@ function radioText(world, names, m) {
       : `"앞차 ${josa(who, '이', '가')} 피트인했어요 (${tyre(m.tyre)}). 지금 빈 도로에서 시간을 벌어요!"`;
   }
   if (m.type === 'pb') return m.overall ? `"가장 빠른 랩! ${formatTime(m.time)}. 전체 1등 기록이에요!"` : `"개인 최고 랩 ${formatTime(m.time)}. 좋아요, 그대로!"`;
+  if (m.type === 'rainHold') return `"비가 약 ${m.inLaps}랩 뒤에 와요. 계획 피트는 미루고, 비가 오면 바로 인터로 바꿀게요. 타이어 아끼면서 버텨요."`;
   if (m.type === 'rainSoon') return `"레이더에 비가 보여요. 약 ${m.inLaps}랩 뒤${m.heavy ? ' 강한 비' : ''}. 타이어 판단 준비해요."`;
   if (m.type === 'tyreGap') {
     const who = names.get(m.driverId);
@@ -1565,6 +1570,7 @@ function pitOddsText(world, odds) {
   const calc = odds.gain !== null && odds.gain !== undefined
     ? `팀 계산: 지금 들어가면 ${odds.gain >= 0 ? `약 ${odds.gain}초 이득 (아주 작음)` : `약 ${-odds.gain}초 손해`}. `
     : '';
+  if (odds.why === 'rainSoon') return `⚠ 팀 반대: 약 ${odds.rainIn}랩 뒤 비가 와요. 지금 마른 타이어로 바꾸면 비 올 때 또 들어와야 해요 (피트 손실 두 번). 받아줄 확률 약 ${odds.chance}%.`;
   if (odds.why === 'sc') return `${calc}받아줄 확률 약 ${odds.chance}% (세이프티카·VSC 중이라 평소보다 잘 받아줘요).`;
   return `${calc}받아줄 확률 약 ${odds.chance}%.`;
 }

@@ -215,6 +215,12 @@ export function pitRequestOdds(world, race, driverId) {
   const advice = adviceFor(world, race, [driverId]).drivers[0];
   if (advice && advice.wrong && advice.pit) return { chance: 100, agree: true, why: 'wrongTyre', gain: advice.gain, tyre: advice.suggest };
   const est = advice && advice.wrong ? null : pitGainNow(world, race, car, lapNo);
+  // 비 대기 (5단계-27): 곧 비가 오면 팀은 마른 타이어 피트에 반대한다 (받아줄 확률도 줄어든다)
+  const rainIn = advice && !advice.wrong ? rainHoldIn(world, race, car, lapNo) : null;
+  if (rainIn !== null) {
+    const base = underSC ? Math.round(race.teamTrust + (100 - race.teamTrust) * (rules.scShare || 0)) : race.teamTrust;
+    return { chance: Math.round(base * world.balance.weather.rainHold.requestFactor), agree: false, why: 'rainSoon', rainIn, gain: est ? Math.round(est.gain) : null, tyre: est ? est.tyre : null };
+  }
   if (est && est.gain >= (rules.agreeGain || 0)) return { chance: 100, agree: true, why: 'gain', gain: Math.round(est.gain), tyre: est.tyre };
   const trust = race.teamTrust;
   const chance = underSC ? Math.round(trust + (100 - trust) * (rules.scShare || 0)) : trust;
@@ -951,6 +957,7 @@ const FLAG_RADIO = ['yellow', 'vsc', 'vscIn', 'safetyCar', 'safetyCarIn', 'redFl
  * - rivalPit: 바로 앞·뒤 차가 피트인 { driverId, rel: 'ahead' | 'behind', tyre } (뒤차면 언더컷 경고)
  * - pb: 내 최고 랩 { time, overall: 전체 가장 빠른 랩인지 }
  * - rainSoon: 곧 비 { inLaps }
+ * - rainHold: 비가 곧 와서 계획 피트를 미룸 { inLaps } (5단계-27)
  * - tyreGap: 가까운 앞·뒤 차와 타이어 나이 차이 { driverId, rel, diff }
  */
 function moreRadio(world, race, car, say) {
@@ -961,6 +968,7 @@ function moreRadio(world, race, car, say) {
       const mine = e.driverId === car.driverId;
       say({ type: 'collision', otherId: mine ? e.otherId : e.driverId, out: e.out.includes(car.driverId), loss: e.losses[car.driverId] || 0, penalty: mine ? e.penalty : 0 });
     }
+    if (e.lap === lap && e.type === 'rainHold' && e.driverId === car.driverId) say({ type: 'rainHold', inLaps: e.inLaps });
     if (e.lap !== lap || !FLAG_RADIO.includes(e.type)) continue;
     say({ type: 'flag', flag: e.type, pitLoss: e.pitLoss ?? null, normalPitLoss: e.normalPitLoss ?? null, reason: e.reason || null });
   }
@@ -1236,6 +1244,8 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   const auto = !car.isPlayer || race.playerAuto;
   const lapsLeft = race.totalLaps - lapNo;
   const want = conditionTyre(world, cond.wetness);
+  // 비 대기: 곧 비가 와서 인터로 바꿔야 하면 마른 타이어 피트는 미룬다 (타이어가 아주 닳았으면 예외)
+  const hold = want === 'dry' && car.wear < world.balance.weather.rainHold.maxWear ? rainHoldIn(world, race, car, lapNo) : null;
 
   if (auto) {
     // 날씨: 지금 타이어가 노면에 안 맞아 많이 느리면 바꾸러 들어온다
@@ -1252,7 +1262,7 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
     // 세이프티카: 곧 들어올 계획이었으면 지금 싸게 들어온다
     // (드라이버 모드에서 "밖에 남기"를 골랐으면 들어오지 않는다. 난수는 늘 같은 순서로 쓴다)
     if (!cond.underSC) car.stayOut = false;
-    if (cond.underSC && lapsLeft > 3) {
+    if (cond.underSC && lapsLeft > 3 && hold === null) {
       const next = car.plan[0];
       if (next && next.lap - lapNo <= (cond.vsc ? world.balance.incidents.aiVscPitWindow : world.balance.incidents.aiScPitWindow) && rng.chance(0.85) && !car.stayOut) {
         car.plan.shift();
@@ -1265,7 +1275,7 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
     // 언더컷: 추월이 어려운 서킷에서 앞차에 몇 랩째 막혀 있고 계획 피트가 곧이면 먼저 들어가 새 타이어로 앞지른다
     const tp = world.balance.trackPosition;
     const nx = car.plan[0];
-    if (tp && !cond.underSC && circuit.overtakingDifficulty >= tp.undercutFrom && (car.stuck || 0) > tp.undercutStuck
+    if (tp && !cond.underSC && hold === null && circuit.overtakingDifficulty >= tp.undercutFrom && (car.stuck || 0) > tp.undercutStuck
       && nx && nx.lap > lapNo && nx.lap - lapNo <= tp.undercutWindow && lapsLeft > 8 && tyreKind(world, car.tyre) === want) {
       car.plan.shift();
       car.undercut = lapNo;
@@ -1279,6 +1289,14 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   }
 
   const next = car.plan[0];
+  if (next && next.lap <= lapNo && hold !== null && tyreKind(world, next.tyre) === 'dry') {
+    next.lap = lapNo + 1;
+    if (car.rainHoldAt === undefined || lapNo - car.rainHoldAt > world.balance.weather.rainHold.lookahead + 2) {
+      car.rainHoldAt = lapNo;
+      race.events.push({ lap: lapNo, type: 'rainHold', driverId: car.driverId, inLaps: hold });
+    }
+    return null;
+  }
   if (next && next.lap <= lapNo) {
     car.plan.shift();
     // 드라이버 모드: 타이어 희망이 있으면 팀이 계획 대신 그 타이어를 (노면에 맞으면) 끼워 준다
@@ -1674,6 +1692,21 @@ export function weatherRadar(world, race) {
   return radarForecast(world, race.weather, race.lap, race.seed);
 }
 
+/**
+ * 비 대기 (5단계-27): 마른 노면에서 마른 타이어로 달리는데, 레이더에 balance.weather.rainHold.lookahead랩 안에
+ * 노면이 젖어(인터·웨트가 필요해) 보이면 그 랩 수, 아니면 null. 그때 마른 타이어로 피트하면 곧 또 들어와야 해서 손해다.
+ * fc: weatherRadar 결과 (없으면 새로 계산). 상태를 바꾸지 않는다.
+ */
+export function rainHoldIn(world, race, car, lapNo, fc = null) {
+  const h = world.balance.weather.rainHold;
+  if (!h || !car || tyreKind(world, car.tyre) !== 'dry' || !race.weather.rainByLap.some((r) => r > 0)) return null;
+  if (conditionTyre(world, race.weather.wetness) !== 'dry') return null;
+  const radar = fc || weatherRadar(world, race);
+  const wet = radar.laps.find((l) => l.kind !== 'dry');
+  if (!wet || wet.lap - lapNo > h.lookahead || race.totalLaps - wet.lap < 2) return null;
+  return Math.max(0, wet.lap - lapNo);
+}
+
 /** 이 차가 지금 피트인하면 피트에서 잃는 시간(초, 정비 시간 포함 평균) */
 function pitCostNow(world, race, car) {
   const b = world.balance;
@@ -1736,7 +1769,12 @@ function adviceFor(world, race, driverIds) {
     let within = 0;
     const wrong = tyreKind(world, car.tyre) !== want;
     const next = car.plan[0];
+    const rainIn = wrong ? null : rainHoldIn(world, race, car, lapNo, fc);
     if (lapsLeft < 2) why = 'late';
+    else if (rainIn !== null) {
+      why = 'rainSoon';
+      back = lapNo + rainIn;
+    }
     else if (wrong) {
       const v = switchValue(world, race, car, suggest, fc, lapNo);
       gain = Math.round(v.gain);

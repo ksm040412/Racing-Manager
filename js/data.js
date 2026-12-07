@@ -165,7 +165,11 @@ export function validateWorld(world) {
     'lightTarget', 'heavyTarget', 'wetApproach', 'wetStartFactor', 'dryPerLap', 'dryTyreWetPenalty', 'wetNoiseFactor', 'aiCallMin', 'aiCallMax',
     'radarRange', 'radarError', 'radarExactLaps', 'radarFullErrorLaps', 'adviceCrashCost'];
   if (!wx) err('balance.weather: 날씨 수치가 필요해요');
-  else for (const k of WX_KEYS) if (!isNum(wx[k]) || wx[k] < 0) err(`balance.weather.${k}: 0 이상의 숫자가 필요해요`);
+  else {
+    for (const k of WX_KEYS) if (!isNum(wx[k]) || wx[k] < 0) err(`balance.weather.${k}: 0 이상의 숫자가 필요해요`);
+    const rh = wx.rainHold;
+    if (!rh || !['lookahead', 'maxWear', 'requestFactor'].every((k) => isNum(rh[k]) && rh[k] >= 0)) err('balance.weather.rainHold: lookahead·maxWear·requestFactor 숫자가 필요해요');
+  }
   const ic = world.balance?.incidents;
   const IC_KEYS = ['mechanicalPerPoint', 'crashBase', 'wetCrashFactor', 'slickOnWetPerPoint', 'firstLapFactor', 'underSafetyCarFactor',
     'safetyCarLapsMin', 'safetyCarLapsMax', 'scLapFactor', 'scGapClose', 'scMinGap',
