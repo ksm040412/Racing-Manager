@@ -1,11 +1,11 @@
 // 드라이버 모드 레이스 주말 (5단계-3): ① 예선 → ② 레이스 전(팀 전략, 출발 타이어 희망) → ③ 레이스(감독 모드와 같은 진행 화면) → 결과.
 // 계산은 sim(race.js, career.js)이 한다. 이 파일은 그리기와 버튼만.
-import { el, box, button } from './dom.js';
+import { el, box, button, setChildren } from './dom.js';
 import { teamById, formatTime, RETIRE_REASON, formatWallet, trackPositionNote } from './format.js';
-import { teamTag, tyreTag } from './widgets.js';
+import { teamTag, tyreTag, podiumStrip, resultRows } from './widgets.js';
 import { requestStartTyre, controlledCar } from '../sim/race.js';
 import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
-import { isSeasonOver } from '../sim/season.js';
+import { isSeasonOver, raceSummary } from '../sim/season.js';
 
 const STEPS = ['① 예선', '② 레이스 전', '③ 레이스'];
 const TRUST_WHY = {
@@ -151,24 +151,24 @@ export function renderDriverResult(ctx) {
     if (r.status === 'dsq') return '실격';
     return `${r.position}위`;
   };
-  const rRow = (r, isMe) => {
-    if (!r) return null;
+  // 내 결과 한눈에: 큰 순위 + 한 줄 요약 + 칩 (포인트, 팀메이트 비교, 최고 랩)
+  const nameOf = (id) => { const d = world.drivers.find((x) => x.id === id); return d ? d.name : id; };
+  const line = (r) => {
+    if (!r) return '';
     const moved = r.status === 'finished' ? r.grid - r.position : 0;
-    const lines = [
-      `포인트 ${r.points}점`,
-      `출발 ${r.grid}위${r.status === 'finished' ? ` → ${moved > 0 ? `${moved}계단 상승` : moved < 0 ? `${-moved}계단 하락` : '그대로'}` : r.retireReason ? ` · ${RETIRE_REASON[r.retireReason] || ''}` : ''}`,
-      `최고 랩 ${r.bestLap ? `${formatTime(r.bestLap.time)} (${r.bestLap.lap}랩)` : '-'}${isMe && v.fastestLap ? ' · 🟣 레이스 최고 랩!' : ''}`,
-      `피트 ${r.pitStops}번`,
-    ];
-    return { driverId: r.driverId, me: isMe, big: place(r), lines };
+    const move = r.status === 'finished' ? (moved > 0 ? ` ▲${moved}` : moved < 0 ? ` ▼${-moved}` : ' (그대로)') : r.retireReason ? ` · ${RETIRE_REASON[r.retireReason] || ''}` : '';
+    return `출발 ${r.grid}위${move} · 피트 ${r.pitStops}번 · 최고 랩 ${r.bestLap ? formatTime(r.bestLap.time) : '-'}`;
   };
-  const panel = box('panel');
-  panel.append(
-    el('h2', 'panel-title', '내 드라이버 vs 팀메이트'),
-    compareCards(world, [rRow(v.me, true), rRow(v.mate, false)], v.beat ? me : mate),
-    el('p', 'hint', v.beat ? '팀메이트를 이겼어요!' : '이번엔 팀메이트가 앞섰어요.'),
-  );
-  root.appendChild(panel);
+  if (v.me) {
+    const chips = [el('span', `res-chip${v.me.points ? ' good' : ''}`, `+${v.me.points}점`)];
+    if (v.mate) chips.push(el('span', `res-chip ${v.beat ? 'good' : 'bad'}`, `${v.beat ? '✔ 팀메이트를 이김' : '✘ 팀메이트에게 짐'} (${nameOf(mate)} ${place(v.mate)})`));
+    if (v.fastestLap) chips.push(el('span', 'res-chip fastest', '🟣 레이스 최고 랩'));
+    root.appendChild(box('res-hero',
+      el('span', 'res-hero-pos', place(v.me)),
+      el('span', 'res-hero-title', `${save.playerDriver.name} (나)`),
+      el('span', 'res-hero-sub', line(v.me)),
+      box('res-hero-pts', ...chips)));
+  }
 
   // 성장과 신뢰도 (5단계-4)
   const g = last.growth;
@@ -178,14 +178,14 @@ export function renderDriverResult(ctx) {
     const exp = Math.round(g.expected);
     gp.append(
       el('h2', 'panel-title', '성장과 신뢰도'),
-      box('team-card-meta',
-        box('meta-item', el('span', 'meta-label', '경험치'), el('span', 'meta-value', `+${g.xp}`)),
-        box('meta-item', el('span', 'meta-label', '훈련 포인트'), el('span', 'meta-value', `+${g.trainingPoints}점 (지금 ${pd.trainingPoints}점)`)),
-        typeof g.pay === 'number' ? box('meta-item', el('span', 'meta-label', '연봉'), el('span', 'meta-value', `+${formatWallet(g.pay)} (지갑 ${formatWallet(pd.money)})`)) : null,
-        box('meta-item', el('span', 'meta-label', '팀 신뢰도'), el('span', `meta-value ${g.trust > 0 ? 'ok-text' : g.trust < 0 ? 'warning-text' : ''}`, `${g.trust > 0 ? '+' : ''}${g.trust} → ${pd.trust}`)),
-        typeof g.reputation === 'number' ? box('meta-item', el('span', 'meta-label', '평판'), el('span', `meta-value ${g.reputation > 0 ? 'ok-text' : g.reputation < 0 ? 'warning-text' : ''}`, `${g.reputation > 0 ? '+' : ''}${g.reputation} → ${pd.reputation}`)) : null,
+      box('stat-tiles',
+        statTile('경험치', `+${g.xp}`, g.xpBonus ? `보너스 ${g.xpBonus}` : '기본만'),
+        statTile('훈련 포인트', `+${g.trainingPoints}`, `가진 ${pd.trainingPoints}점`),
+        typeof g.pay === 'number' ? statTile('연봉', `+${formatWallet(g.pay)}`, `지갑 ${formatWallet(pd.money)}`) : null,
+        statTile('팀 신뢰도', `${pd.trust}`, `이번 ${g.trust > 0 ? '+' : ''}${g.trust}`, g.trust > 0 ? 'ok-text' : g.trust < 0 ? 'warning-text' : ''),
+        typeof g.reputation === 'number' ? statTile('평판', `${pd.reputation}`, `이번 ${g.reputation > 0 ? '+' : ''}${g.reputation}`, g.reputation > 0 ? 'ok-text' : g.reputation < 0 ? 'warning-text' : '') : null,
       ),
-      el('p', 'hint', `경험치: 기본 ${g.xpBase}${g.xpBonus ? ` + 보너스 ${g.xpBonus} (차량으로 기대되는 순위 약 ${exp}위보다 잘 달림)` : ` (차량으로 기대되는 순위 약 ${exp}위${v.me && v.me.status === 'finished' ? '보다 잘 달리면 보너스' : ' · 리타이어는 기본만'})`}`),
+      el('p', 'hint', g.xpBonus ? `경험치 보너스: 차량으로 기대되는 순위(약 ${exp}위)보다 잘 달렸어요.` : `차량으로 기대되는 순위(약 ${exp}위)${v.me && v.me.status === 'finished' ? '보다 잘 달리면 경험치 보너스를 받아요.' : '. 리타이어는 기본 경험치만 받아요.'}`),
     );
     const why = g.trustParts.filter((x) => x.why !== 'drift' || x.value !== 0);
     if (why.length) {
@@ -202,23 +202,28 @@ export function renderDriverResult(ctx) {
     root.appendChild(gp);
   }
 
-  // 상위 10위 (내 드라이버·팀메이트 강조)
+  // 전체 결과: 처음엔 상위 10위 + 나 (내 드라이버·팀메이트 강조), "전체 보기"로 모두
+  const summary = raceSummary(world, result, team.id);
+  const fl = result.fastestLap;
+  const opts = {
+    world, nameOf, teamOf: (id) => teamById(world, id), timeText: formatTime, fastestId: fl && fl.driverId,
+    mine: (r) => (r.driverId === me ? 'me' : r.driverId === mate ? 'mate' : null),
+    retireText: (r) => `${r.retiredLap}랩 ${RETIRE_REASON[r.retireReason] || '리타이어'}`,
+  };
   const top = box('panel');
-  top.appendChild(el('h2', 'panel-title', '상위 10위'));
-  const list = el('ol', 'drv-recent');
-  for (const r of result.rows.slice(0, 10)) {
-    const d = world.drivers.find((x) => x.id === r.driverId);
-    const t = teamById(world, r.teamId);
-    const li = el('li', r.driverId === me ? 'drv-row-me' : r.driverId === mate ? 'drv-row-mate' : null);
-    li.append(teamTag(t, `${r.status === 'finished' ? r.position : '-'}. ${d.name}`), el('span', 'dim', r.status === 'finished' ? (r.position === 1 ? '우승' : `+${r.gap.toFixed(1)}초`) : '리타이어'));
-    list.appendChild(li);
+  top.appendChild(el('h2', 'panel-title', '레이스 결과'));
+  top.appendChild(podiumStrip(summary.rows, nameOf, opts.teamOf, formatTime));
+  const short = summary.rows.filter((r, i) => i < 10 || r.driverId === me);
+  const listSlot = box('res-slot', resultRows(short, opts));
+  top.appendChild(listSlot);
+  if (short.length < summary.rows.length) {
+    const more = button(`전체 ${summary.rows.length}명 보기 ▾`, () => {
+      setChildren(listSlot, resultRows(summary.rows, opts));
+      more.remove();
+    }, 'ghost');
+    more.classList.add('res-more');
+    top.appendChild(more);
   }
-  if (v.me && (v.me.status !== 'finished' || v.me.position > 10)) {
-    const li = el('li', 'drv-row-me');
-    li.append(teamTag(team, `${place(v.me)} · ${save.playerDriver.name}`), el('span', 'dim', '나'));
-    list.appendChild(li);
-  }
-  top.appendChild(list);
   root.appendChild(top);
 
   const over = isSeasonOver(world, save);
@@ -227,4 +232,9 @@ export function renderDriverResult(ctx) {
   go.classList.add('drv-next');
   root.appendChild(go);
   return root;
+}
+
+/** 결과 화면 숫자 칸: 이름, 큰 값, 작은 설명 */
+function statTile(label, value, sub, cls = '') {
+  return box('stat-tile', el('span', 'st-label', label), el('span', 'st-value', value), sub ? el('span', `st-sub ${cls}`, sub) : null);
 }

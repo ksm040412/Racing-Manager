@@ -709,8 +709,14 @@ export function onboardView(world, circuit, myIds, race, running) {
     // 내 차가 이번 랩에 피트인: 다른 차들이 한꺼번에 멀어지는 만큼(피트 손실)을 피트 장면으로 보여 준다
     let loss = 0;
     if (run && meCar && meCar.pittedThisLap && meCar.status !== 'dnf') {
-      const diffs = [...targets].filter(([v]) => v !== me && v.visible).map(([v, t]) => t - v.rel).sort((a, b) => a - b);
-      if (diffs.length) loss = Math.max(0, diffs[Math.floor(diffs.length / 2)]);
+      // 같은 랩에 함께 피트인한 차는 빼고 잰다 (비가 그쳐 다 같이 슬릭으로 바꿀 때 손실이 0으로 보여 피트 장면이 생략되던 문제)
+      const pitIds = new Set(state.cars.filter((c) => c.pittedThisLap).map((c) => c.driverId));
+      const others = [...targets].filter(([v]) => v !== me && v.visible);
+      const stayed = others.filter(([v]) => !pitIds.has(v.id));
+      const diffs = (stayed.length ? stayed : others).map(([v, t]) => t - v.rel).sort((a, b) => a - b);
+      const med = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 0;
+      // 새 타이어가 훨씬 빨라 손실이 거의 없어도 피트 장면은 꼭 보여 준다
+      loss = Math.max(0.05, med);
     }
     const placed = [];
     const animDur = loss > 0 ? clamp(durationMs * 4.6, 2400, 6500) : durationMs;
@@ -1130,7 +1136,29 @@ export function onboardView(world, circuit, myIds, race, running) {
       }
     }
     // 5-1) DRS: 이번 랩 앞차 1초 안이던 차는 DRS 구간에서 뒷날개를 연다 (피트·세이프티카 때는 닫힘)
-    for (const c of cars.values()) c.drsOpen = drsRace && !scOn && c.visible && c.drsLap && !c.pitGo && !(c === me && pit) && !!segAt(c.z).drs;
+    //      화면 속 한 바퀴는 실제 한 바퀴보다 훨씬 길어서(랩 하나에 화면 트랙의 약 5%만 달림) DRS 랩인데 구간을 못 지나는 일이 많다.
+    //      그래서 이번 랩에 구간을 못 지났으면 랩 뒤쪽의 직선을 이번 랩 DRS 구간으로 삼아 실제처럼 랩마다 한 번은 연다 (구간 수만큼 길게)
+    {
+      const lapK = anim ? clamp((performance.now() - anim.t0) / anim.dur, 0, 1) : 1;
+      const share = Math.min(0.4, 0.1 + 0.06 * drsZones.length);
+      for (const c of cars.values()) {
+        const ok = drsRace && !scOn && c.visible && c.drsLap && !c.pitGo && !(c === me && pit);
+        if (c.drsKey !== lastLap) { c.drsKey = lastLap; c.drsUsed = false; c.drsFrom = null; }
+        if (!ok) { c.drsOpen = false; continue; }
+        const sg = segAt(c.z);
+        let open = !!sg.drs;
+        if (open) c.drsUsed = true;
+        else if (!c.drsUsed && anim && lapK < 1) {
+          const straight = Math.abs(sg.curve) < (lapK > 0.8 ? 2.5 : 1.2);
+          if (c.drsFrom === null && lapK >= 0.4 && straight) c.drsFrom = lapK;
+          if (c.drsFrom !== null) {
+            open = straight && lapK < c.drsFrom + share;
+            if (!open) c.drsUsed = true;
+          }
+        }
+        c.drsOpen = open;
+      }
+    }
     {
       const zone = !!segAt(me.z).drs;
       const st = !started ? 'none' : !drsRace ? 'off' : me.drsOpen ? 'open' : me.drsLap && !pit ? 'armed' : zone ? 'zone' : 'ready';

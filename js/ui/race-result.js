@@ -2,11 +2,11 @@
 // "계속"을 누르면 결과를 시즌에 반영하고 자동 저장한 뒤 홈(마지막 라운드면 시즌 종료)으로.
 import { el, box, button } from './dom.js';
 import { teamById, driverById, formatTime, formatMoney, missionText, MISSION_TIER_NAME, BONUS_NAME, RETIRE_REASON, SKY } from './format.js';
-import { teamTag, tyreTag } from './widgets.js';
+import { teamTag, podiumStrip, resultRows } from './widgets.js';
 import { raceSummary } from '../sim/season.js';
 import { sponsorPayout } from '../sim/economy.js';
 
-const STATUS_LABEL = { finished: '완주', dnf: '리타이어', dsq: '실격' };
+const retireText = (r) => `${r.retiredLap}랩 ${RETIRE_REASON[r.retireReason] || '리타이어'}`;
 
 export function renderRaceResult(ctx) {
   const { world, save } = ctx;
@@ -23,79 +23,30 @@ export function renderRaceResult(ctx) {
     el('h1', 'screen-title', circuit.name))));
   root.appendChild(raceFacts(world, result));
 
-  // 위쪽 요약: 우승, 최고 랩, 내 팀
-  const top = box('result-top');
-  if (summary.winner) {
-    const w = summary.winner;
-    top.appendChild(box('panel result-card',
-      el('p', 'next-race-label', '우승'),
-      box('result-big', teamTag(teamById(world, w.teamId), driverById(world, w.driverId).name)),
-      el('p', 'hint', `${w.gridPosition}번째 출발 · ${formatTime(w.totalTime)}`)));
-  }
+  const nameOf = (id) => driverById(world, id).name;
+  const teamOf = (id) => teamById(world, id);
+
+  // 시상대 (1~3위)와 최고 랩
+  root.appendChild(podiumStrip(summary.rows, nameOf, teamOf, formatTime));
   if (fl) {
-    top.appendChild(box('panel result-card',
-      el('p', 'next-race-label', '최고 랩'),
-      box('result-big', teamTag(teamById(world, driverTeam(result, fl.driverId)), driverById(world, fl.driverId).name)),
-      el('p', 'hint', `${formatTime(fl.time)} · ${fl.lap}랩`)));
+    root.appendChild(box('res-fastest', el('span', 'fastest', '🟣 최고 랩'),
+      teamTag(teamById(world, driverTeam(result, fl.driverId)), nameOf(fl.driverId)),
+      el('span', 'dim', `${formatTime(fl.time)} · ${fl.lap}랩`)));
   }
-  const mine = box('panel result-card result-mine');
-  mine.appendChild(el('p', 'next-race-label', '내 팀'));
-  mine.appendChild(el('p', 'result-points', `+${summary.teamPoints}점`));
-  summary.mine.forEach((row) => {
-    let place = `${row.position}위 (${row.gridPosition}번째 출발)`;
-    if (row.status === 'dsq') place = '실격 (타이어 규정 위반)';
-    if (row.status === 'dnf') place = `리타이어 (${row.retiredLap}랩, ${RETIRE_REASON[row.retireReason] || ''})`;
-    mine.appendChild(box('mini-row', teamTag(myTeam, driverById(world, row.driverId).name), el('span', 'mini-value', `${place} · +${row.points}점`)));
-  });
-  top.appendChild(mine);
-  root.appendChild(top);
+
+  // 내 팀: 큰 점수 + 드라이버마다 한 줄
+  const mine = box('panel result-mine');
+  mine.appendChild(box('res-mine-head', el('h2', 'panel-title', `내 팀 · ${myTeam.name}`), el('span', 'result-points', `+${summary.teamPoints}점`)));
+  mine.appendChild(resultRows(summary.mine, { world, nameOf, teamOf, timeText: formatTime, mine: () => 'me', fastestId: fl && fl.driverId, retireText }));
+  root.appendChild(mine);
   root.appendChild(moneyCard(world, save, result, mission));
 
-  // 전체 결과 표
-  const table = el('table', 'data-table');
-  const thead = el('thead');
-  const head = el('tr');
-  ['순위', '드라이버', '팀', '출발', '간격', '피트', '최고 랩', '상태', '점수'].forEach((h) => head.appendChild(el('th', null, h)));
-  thead.appendChild(head);
-  table.appendChild(thead);
-  const tbody = el('tbody');
-  summary.rows.forEach((row) => {
-    const t = teamById(world, row.teamId);
-    const tr = el('tr', row.teamId === save.playerTeamId ? 'row-mine' : null);
-    const pos = el('td', 'num pos-cell', row.status === 'finished' ? String(row.position) : '-');
-    pos.style.boxShadow = `inset 5px 0 0 ${t.color}`;
-    tr.appendChild(pos);
-    const name = el('td');
-    name.appendChild(teamTag(t, driverById(world, row.driverId).name));
-    tr.appendChild(name);
-    tr.appendChild(el('td', 'dim', t.name));
-    // 출발 대비 순위 변화
-    const move = row.status === 'finished' ? row.gridPosition - row.position : 0;
-    const start = el('td', 'num');
-    start.appendChild(document.createTextNode(String(row.gridPosition)));
-    if (move) start.appendChild(el('span', move > 0 ? 'move-up' : 'move-down', move > 0 ? ` ▲${move}` : ` ▼${-move}`));
-    tr.appendChild(start);
-    let gap = '-';
-    if (row.status === 'finished') gap = row.position === 1 ? formatTime(row.totalTime) : `+${row.gap.toFixed(1)}초`;
-    if (row.status === 'dnf') gap = `${row.retiredLap}랩`;
-    tr.appendChild(el('td', 'num', gap));
-    const tyres = el('td');
-    const wrap = el('span', 'tyres');
-    row.compoundsUsed.forEach((c) => wrap.appendChild(tyreTag(world, c)));
-    tyres.appendChild(wrap);
-    tyres.appendChild(el('span', 'dim', ` ${row.pitStops.length}번`));
-    tr.appendChild(tyres);
-    const best = el('td', `num${fl && fl.driverId === row.driverId ? ' fastest' : ''}`, row.bestLap ? formatTime(row.bestLap.time) : '-');
-    tr.appendChild(best);
-    // 리타이어는 이유만 (고장/사고) — 표가 세로 화면 너비를 넘지 않게
-    const status = row.status === 'dnf' ? `${RETIRE_REASON[row.retireReason] || '리타이어'}` : STATUS_LABEL[row.status] || row.status;
-    tr.appendChild(el('td', row.status === 'finished' ? 'dim' : 'status-bad', status));
-    tr.appendChild(el('td', 'num', row.points ? `+${row.points}` : '0'));
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  root.appendChild(box('table-wrap', table));
-  root.appendChild(el('p', 'hint', '보라색 기록이 이번 레이스 최고 랩이에요. 리타이어(상태 칸의 고장·사고, 간격 칸은 멈춘 랩)는 차 신뢰성이나 드라이버 실수·비·공격 페이스 때문에 생겨요. 리타이어·실격은 0점이에요.'));
+  // 전체 결과: 한 줄 카드 목록 (좁은 화면에서도 옆으로 밀리지 않게)
+  const all = box('panel');
+  all.appendChild(el('h2', 'panel-title', '전체 결과'));
+  all.appendChild(resultRows(summary.rows, { world, nameOf, teamOf, timeText: formatTime, mine: (r) => (r.teamId === save.playerTeamId ? 'me' : null), fastestId: fl && fl.driverId, retireText }));
+  root.appendChild(all);
+  root.appendChild(el('p', 'hint', '보라색 기록이 이번 레이스 최고 랩이에요. ▲▼는 출발보다 오른·내려간 순위예요. 리타이어(DNF)는 차 신뢰성이나 드라이버 실수·비·공격 페이스 때문에 생기고, 리타이어·실격은 0점이에요.'));
 
   const last = round >= world.circuits.length;
   root.appendChild(el('p', 'hint', last
