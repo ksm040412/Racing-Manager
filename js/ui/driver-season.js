@@ -48,6 +48,9 @@ export function renderDriverSeasonEnd(ctx) {
       el('span', `res-chip${s.podiums ? ' good' : ''}`, `포디움 ${s.podiums}`),
       el('span', 'res-chip', `${team.name} ${s.team.position}위 / ${s.team.of}팀 · ${s.team.points}점`)),
   );
+  const tableBtn = button('전체 순위표 보기 →', () => ctx.go('driverStandings'), 'ghost');
+  tableBtn.classList.add('drv-next');
+  result.appendChild(tableBtn);
 
   // 시즌 목표: 이뤘는지 배지로
   const goal = goalPanel(rv.goal);

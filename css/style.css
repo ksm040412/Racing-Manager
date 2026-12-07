@@ -1980,3 +1980,8 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .se-goal-head .next-race-label { margin: 0; }
 .champ-card .se-chips { margin-top: 8px; }
 .goal-card .goal-result { color: var(--text-dim); font-weight: 600; }
+@media (max-width: 600px) {
+  .standings-table .col-hide-narrow { display: none; }
+  .standings-table th, .standings-table td { padding: 9px 5px; }
+  .standings-table .team-tag { white-space: normal; }
+}

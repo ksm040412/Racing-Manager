@@ -68,6 +68,8 @@ const SCREENS = {
   academy: { layout: 'full', render: renderAcademy },
   home: { layout: 'tabs', tab: 'home', render: renderHome, needsGame: true },
   standings: { layout: 'tabs', tab: 'standings', needsGame: true, render: renderStandings },
+  // 드라이버 모드 순위표 (5단계-26): 감독 모드 순위 화면을 같이 쓴다
+  driverStandings: { layout: 'tabs', tab: 'driverHome', render: renderStandings, needsDriver: true },
   seasonEnd: { layout: 'full', needsGame: true, render: renderSeasonEnd },
   team: { layout: 'tabs', tab: 'team', needsGame: true, render: renderTeam },
   market: { layout: 'tabs', tab: 'team', needsGame: true, render: renderMarket },
