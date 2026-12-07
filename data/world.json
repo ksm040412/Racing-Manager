@@ -185,6 +185,14 @@
       "scPitLossFactor": 0.5,
       "scWearFactor": 0.4,
       "aiScPitWindow": 10
+    },
+    "trackPosition": {
+      "_설명": "추월이 어려운 서킷의 팀 전략. 전략을 고를 때 피트 한 번마다 (추월 난이도 - fromDifficulty) × perPoint초를 더 손해로 본다 (피트에서 잃은 자리를 되찾기 어려워서 피트를 적게 한다). 추월 난이도가 undercutFrom 이상이면 앞차에 undercutStuck랩 넘게 막힌 AI(드라이버 모드 내 팀 포함)는 계획 피트가 undercutWindow랩 안에 있으면 먼저 들어가 새 타이어로 앞지르기(언더컷)를 노린다.",
+      "fromDifficulty": 50,
+      "perPoint": 0.12,
+      "undercutFrom": 60,
+      "undercutStuck": 3,
+      "undercutWindow": 5
     }
   },
   "economy": {

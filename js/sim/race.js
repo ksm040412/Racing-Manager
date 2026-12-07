@@ -252,8 +252,34 @@ export function requestPit(world, race, driverId) {
   const roll = rng.chance(odds.chance / 100);
   const accepted = odds.agree || roll;
   race.pitRequests.push({ lap: lapNo, accepted, agree: odds.agree });
-  if (accepted) car.pendingPit = { tyre: car.tyreWish, request: true, agree: odds.agree };
+  if (accepted) { car.pendingPit = { tyre: car.tyreWish, request: true, agree: odds.agree }; car.stayOut = false; }
   return { accepted, agree: odds.agree, chance: odds.chance, reason: accepted ? 'ok' : 'declined' };
+}
+
+/**
+ * 드라이버 모드 지시: 세이프티카 때 "밖에 남기" (피트 안 함). 세이프티카가 끝날 때까지 팀이 일부러 불러들이지 않는다.
+ * 노면에 안 맞는 타이어이거나 거의 다 닳았으면(85% 이상) 팀이 그래도 부른다. 이미 받아 준 피트 요청은 취소한다.
+ * on: true면 밖에 남기, false면 팀에 맡기기. 돌려주는 값: { ok, reason } reason: 'ok' | 'noSC' | 'noCar'
+ */
+export function setStayOut(world, race, driverId, on = true) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId || car.status !== 'running') return { ok: false, reason: 'noCar' };
+  if (!(race.safetyCar.lapsLeft > 0) && on) return { ok: false, reason: 'noSC' };
+  car.stayOut = !!on;
+  if (on && car.pendingPit && car.pendingPit.request) car.pendingPit = null;
+  return { ok: true, reason: 'ok' };
+}
+
+/** 드라이버 모드: 이번 세이프티카 때 팀이 (요청이 없어도) 불러들일 것 같은지. 상태를 바꾸지 않는다 */
+export function teamScPitLikely(world, race, driverId) {
+  const car = controlledCar(race);
+  if (!car || car.driverId !== driverId || !(race.safetyCar.lapsLeft > 0)) return false;
+  const lapNo = race.lap + 1;
+  const lapsLeft = race.totalLaps - lapNo;
+  if (lapsLeft <= 3) return false;
+  const next = car.plan[0];
+  if (next) return next.lap - lapNo <= world.balance.incidents.aiScPitWindow;
+  return car.wear >= 45 && lapsLeft >= 6;
 }
 
 export function getStandings(race) {
@@ -574,6 +600,7 @@ export function stepLap(world, race) {
       time -= fx.drs;
     }
     car.lapFx = lapFx;
+    car.stuck = near ? (car.stuck || 0) + 1 : 0; // 앞차에 막혀 따라간 랩 수 (언더컷 판단용)
 
     // 고장·사고·브레이킹 실수 판정 (차마다 언제나 세 번 뽑는다)
     const failRoll = rng.next();
@@ -614,6 +641,7 @@ export function stepLap(world, race) {
       car.pitTime = duration;
       car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC });
       race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC,
+        ...(car.undercut === lapNo ? { undercut: true } : {}),
         ...(car.pitGame ? { game: round3(game), grades: car.pitGame.grades } : {}) });
       car.pitGame = null;
       car.tyre = pitTyre;
@@ -896,18 +924,39 @@ function decidePit(world, race, circuit, car, lapNo, cond, rng) {
     if (tyreKind(world, car.tyre) !== want && lapsLeft >= 2) {
       const now = tyrePace(world, car.tyre, cond.wetness) + wearPenalty(world, car.wear);
       const better = tyrePace(world, want === 'dry' ? 'soft' : want, cond.wetness);
-      if (now - better > car.weatherCall) return switchForConditions(world, race, circuit, car, lapNo, want);
+      // 예보로 남은 랩 동안 아끼는 시간이 피트 손실보다 클 때만 바꾼다
+      // (인터 → 웨트처럼 랩당 조금 빠른 정도로는 피트에서 잃는 20초를 되찾지 못한다)
+      if (now - better > car.weatherCall) {
+        const fc = weatherRadar(world, race);
+        if (switchValue(world, race, car, want === 'dry' ? 'soft' : want, fc, lapNo).gain > 0) return switchForConditions(world, race, circuit, car, lapNo, want);
+      }
     }
     // 세이프티카: 곧 들어올 계획이었으면 지금 싸게 들어온다
+    // (드라이버 모드에서 "밖에 남기"를 골랐으면 들어오지 않는다. 난수는 늘 같은 순서로 쓴다)
+    if (!cond.underSC) car.stayOut = false;
     if (cond.underSC && lapsLeft > 3) {
       const next = car.plan[0];
-      if (next && next.lap - lapNo <= world.balance.incidents.aiScPitWindow && rng.chance(0.85)) {
+      if (next && next.lap - lapNo <= world.balance.incidents.aiScPitWindow && rng.chance(0.85) && !car.stayOut) {
         car.plan.shift();
         return fitTyre(world, race, circuit, car, lapNo, want, next.tyre);
       }
-      if (!next && car.wear >= 45 && lapsLeft >= 6 && rng.chance(0.85)) {
+      if (!next && car.wear >= 45 && lapsLeft >= 6 && rng.chance(0.85) && !car.stayOut) {
         return emergencyTyre(world, race, circuit, car, lapNo, want);
       }
+    }
+    // 언더컷: 추월이 어려운 서킷에서 앞차에 몇 랩째 막혀 있고 계획 피트가 곧이면 먼저 들어가 새 타이어로 앞지른다
+    const tp = world.balance.trackPosition;
+    const nx = car.plan[0];
+    if (tp && !cond.underSC && circuit.overtakingDifficulty >= tp.undercutFrom && (car.stuck || 0) > tp.undercutStuck
+      && nx && nx.lap > lapNo && nx.lap - lapNo <= tp.undercutWindow && lapsLeft > 8 && tyreKind(world, car.tyre) === want) {
+      car.plan.shift();
+      car.undercut = lapNo;
+      return fitTyre(world, race, circuit, car, lapNo, want, nx.tyre);
+    }
+    // 밖에 남기: 세이프티카 중에 계획 피트 랩이 와도 세이프티카가 들어갈 때까지 미룬다 (타이어가 거의 다 닳았으면 들어온다)
+    if (car.stayOut && cond.underSC && car.plan[0] && car.plan[0].lap <= lapNo && car.wear < 85 && tyreKind(world, car.tyre) === want) {
+      car.plan[0].lap = lapNo + 1;
+      return null;
     }
   }
 

@@ -214,7 +214,16 @@ function buildTrack(circuit) {
   placeScenery(segs, sceneFor(circuit));
   // 서킷 특징 (world.json features): 터널·뱅크·물가·성벽·다리·랜드마크·코너 이름
   placeFeatures(circuit, segs, segOf);
-  const t = { segs, N, hill, segOf };
+  // 구간 번호(소수 가능) → 맵 점 자리 [x, y] (미니맵에 쓴다)
+  const pointAt = (s) => {
+    const q = ((s % N) + N) % N;
+    let k = n - 1;
+    while (k > 0 && starts[k] > q) k--;
+    const cnt = (k + 1 < n ? starts[k + 1] : N) - starts[k];
+    const u = (q - starts[k]) / cnt, A = MAP[k], B = MAP[(k + 1) % n];
+    return [A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u];
+  };
+  const t = { segs, N, hill, segOf, pointAt };
   trackCache.set(circuit.id, t);
   return t;
 }
@@ -495,7 +504,7 @@ function scSprite() {
 }
 
 export function onboardView(world, circuit, myIds, race, running) {
-  const { segs, N, hill, segOf } = buildTrack(circuit);
+  const { segs, N, hill, segOf, pointAt } = buildTrack(circuit);
   const scene = sceneFor(circuit);
   const FOG = hex(scene.fog);
   const fogCache = new Map();
@@ -540,11 +549,14 @@ export function onboardView(world, circuit, myIds, race, running) {
   const scText = el('div', 'ob-chip ob-sc', 'SC 세이프티카');
   const toast = el('div', 'ob-toast');
   const cornerEl = el('div', 'ob-corner');
+  const mini = el('canvas', 'ob-mini');
+  mini.setAttribute('aria-hidden', 'true');
+  const mctx = mini.getContext('2d');
   const node = box('onboard',
     canvas,
     box('ob-hud',
       box('ob-tl', box('ob-chip', posText), scText),
-      box('ob-tr', box('ob-chip ob-gaps', aheadText, el('span', 'ob-dot', ' · '), behindText)),
+      box('ob-tr', mini, box('ob-chip ob-gaps', aheadText, el('span', 'ob-dot', ' · '), behindText)),
       box('ob-bl', box('ob-chip', tyreRing, tyreText)),
       box('ob-br', box('ob-chip', speedText)),
       cornerEl,
@@ -593,6 +605,9 @@ export function onboardView(world, circuit, myIds, race, running) {
   let toastT = 0;
   let roll = 0; // 뱅크 코너에서 화면이 기우는 정도 (라디안)
   let tunK = 0; // 터널 안 어두움 0~1
+  let miniLap = circuit.baseLapTime; // 미니맵: 간격(초)을 한 바퀴 비율로 바꿀 때 쓰는 랩 시간
+  let miniT = 0;
+  let miniBase = null; // 미니맵 서킷 윤곽 (크기가 바뀔 때만 다시 그린다) { canvas, size, fit }
   let lastSegI = null; // 코너 이름: 지난 화면의 내 차 구간
   let cornerT = 0;
   let active = true;
@@ -614,6 +629,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     // 랩 다운 차를 코스 위 자리로 옮길 때 쓰는 한 바퀴 시간: 선두가 지금까지 달린 평균 랩 (세이프티카가 나와도 갑자기 바뀌지 않는다)
     const leadTime = Math.min(...state.cars.filter((c) => c.status !== 'dnf').map((c) => c.totalTime));
     const lapTime = state.lap > 0 && leadTime > 0 ? leadTime / state.lap : circuit.baseLapTime;
+    miniLap = lapTime;
     const meCar = state.cars.find((c) => c.driverId === me.id);
     const run = lastLap !== null && state.lap === lastLap + 1 && durationMs > 0;
     started = state.lap > 0;
@@ -1131,7 +1147,8 @@ export function onboardView(world, circuit, myIds, race, running) {
     if (!w || w === W) return;
     DPR = Math.min(2, window.devicePixelRatio || 1);
     W = w;
-    H = Math.round(clamp(W * (W < 600 ? 0.92 : 0.68), 240, Math.max(240, Math.min(620, window.innerHeight * 0.72))));
+    H = Math.round(clamp(W * (W < 600 ? 1 : 0.74), 260, Math.max(260, Math.min(760, window.innerHeight * 0.8))));
+    miniBase = null;
     canvas.width = W * DPR;
     canvas.height = H * DPR;
     canvas.style.height = `${H}px`;
@@ -1891,6 +1908,66 @@ export function onboardView(world, circuit, myIds, race, running) {
     if (flag) drawFlag();
   }
 
+  // ---------- 미니맵 (오른쪽 위): 서킷 윤곽 + 차 점. 내 차는 화면 속 자리, 다른 차는 간격(초)을 랩 비율로 ----------
+  function drawMini() {
+    const size = Math.round(clamp(W * 0.2, 84, 150));
+    const dpr = DPR;
+    if (!miniBase || miniBase.size !== size || miniBase.dpr !== dpr) {
+      mini.width = size * dpr;
+      mini.height = size * dpr;
+      mini.style.width = `${size}px`;
+      mini.style.height = `${size}px`;
+      const pts = circuit.map;
+      const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+      const minX = Math.min(...xs), minY = Math.min(...ys);
+      const k = (size - 16) / Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY, 1);
+      const ox = (size - (Math.max(...xs) - minX) * k) / 2, oy = (size - (Math.max(...ys) - minY) * k) / 2;
+      const fit = (q) => [ox + (q[0] - minX) * k, oy + (q[1] - minY) * k];
+      const base = document.createElement('canvas');
+      base.width = size * dpr;
+      base.height = size * dpr;
+      const b = base.getContext('2d');
+      b.setTransform(dpr, 0, 0, dpr, 0, 0);
+      b.fillStyle = 'rgba(10, 12, 18, 0.72)';
+      b.beginPath();
+      b.roundRect ? b.roundRect(0, 0, size, size, 10) : b.rect(0, 0, size, size);
+      b.fill();
+      b.lineJoin = 'round';
+      b.beginPath();
+      pts.forEach((q, i) => { const [x, y] = fit(q); if (i) b.lineTo(x, y); else b.moveTo(x, y); });
+      b.closePath();
+      b.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      b.lineWidth = 3;
+      b.stroke();
+      // 출발선
+      const [sx, sy] = fit(pts[0]);
+      b.fillStyle = '#fff';
+      b.fillRect(sx - 3, sy - 3, 6, 6);
+      miniBase = { canvas: base, size, dpr, fit };
+    }
+    mctx.setTransform(1, 0, 0, 1, 0, 0);
+    mctx.clearRect(0, 0, mini.width, mini.height);
+    mctx.drawImage(miniBase.canvas, 0, 0);
+    mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const myS = camZ / SEG;
+    const dot = (s, color, r, ring) => {
+      const [x, y] = miniBase.fit(pointAt(s));
+      mctx.beginPath();
+      mctx.arc(x, y, r, 0, Math.PI * 2);
+      mctx.fillStyle = color;
+      mctx.fill();
+      if (ring) { mctx.lineWidth = 2; mctx.strokeStyle = ring; mctx.stroke(); }
+    };
+    const lap = Math.max(20, miniLap || 90);
+    for (const v of cars.values()) {
+      if (v === me || !v.visible) continue;
+      mctx.globalAlpha = v.pitGo ? 0.45 : 0.95;
+      dot(started ? myS + (v.rel / lap) * N : v.z / SEG, v.color, 2.6, null);
+    }
+    mctx.globalAlpha = 1;
+    dot(myS, '#ffd400', 4.6, '#111');
+  }
+
   // ---------- 매 프레임 ----------
   function frame(now) {
     raf = 0;
@@ -1908,6 +1985,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       if (toastT <= 0) toast.className = 'ob-toast';
     }
     render();
+    if (now - miniT > 120 || !moving) { miniT = now; drawMini(); }
     const waving = flag && now - flag.t0 < 10000; // 체커기는 10초 동안 펄럭인다
     if (moving || toastT > 0 || waving) raf = requestAnimationFrame(frame);
     else last = 0;

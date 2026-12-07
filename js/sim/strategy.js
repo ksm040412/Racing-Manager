@@ -47,6 +47,20 @@ export function checkStrategy(world, circuit, strategy) {
   return problems;
 }
 
+/**
+ * 전략을 고를 때 피트 한 번의 손해(초): 피트 손실 + 평균 정비 시간 + 자리 손해
+ * (추월이 어려운 서킷일수록 피트에서 잃은 자리를 되찾기 어려워 피트를 적게 한다)
+ */
+export function stopCost(world, circuit) {
+  const b = world.balance;
+  return circuit.pitLossTime + (b.pitServiceMin + b.pitServiceMax) / 2 + trackPositionCost(world, circuit);
+}
+/** 추월이 어려운 서킷에서 피트 한 번에 더하는 자리 손해(초) */
+export function trackPositionCost(world, circuit) {
+  const tp = world.balance.trackPosition;
+  return tp ? Math.max(0, circuit.overtakingDifficulty - tp.fromDifficulty) * tp.perPoint : 0;
+}
+
 /** 길이 n인 스틴트의 누적 손해 표: cost[n] = 그 타이어로 n랩 달렸을 때 손해 합 */
 function stintCostTable(world, compound, laps, wearFactor, startWear = 0) {
   const c = world.tyres.compounds[compound];
@@ -78,7 +92,7 @@ function sequences() {
  */
 export function rankStrategies(world, circuit, wearFactor = 1) {
   const laps = circuit.laps;
-  const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
+  const pitCost = stopCost(world, circuit);
   const tables = {};
   for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, laps, wearFactor);
   const minStint = 5;
@@ -193,7 +207,7 @@ export function withExtraStop(world, circuit, strategy, maxStops = 3) {
  */
 export function planDryFinish(world, circuit, fromLap, wearFactor = 1) {
   const n = circuit.laps - fromLap;
-  const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
+  const pitCost = stopCost(world, circuit);
   const tables = {};
   for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, Math.max(1, n), wearFactor);
   let best = null;
@@ -236,7 +250,7 @@ function bestFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor 
   const n = circuit.laps - fromLap;
   const legal = (...more) => !usedDry || new Set([...usedDry, tyre, ...more].filter((c) => DRY_COMPOUNDS.includes(c))).size >= 2;
   if (n <= 0) return legal() ? { cost: 0, stops: [] } : null;
-  const pitCost = circuit.pitLossTime + (world.balance.pitServiceMin + world.balance.pitServiceMax) / 2;
+  const pitCost = stopCost(world, circuit);
   const tables = {};
   for (const c of DRY_COMPOUNDS) tables[c] = stintCostTable(world, c, n, wearFactor);
   const first = startWear ? stintCostTable(world, tyre, n, wearFactor, startWear) : tables[tyre];
