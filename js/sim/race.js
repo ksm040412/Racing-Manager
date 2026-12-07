@@ -456,8 +456,15 @@ export function followEffects(world, circuit) {
   return {
     dirty: rc.dirtyAirLoss * (circuit.overtakingDifficulty / 50),
     slip: rc.slipGain * (circuit.powerWeight / 0.4),
-    drs: rc.drsGain * (circuit.powerWeight / 0.4),
+    drs: rc.drsGain * (circuit.powerWeight / 0.4) * drsZoneFactor(world, circuit),
   };
+}
+
+/** DRS 구간 수에 따른 배율 (2구간이면 1, 구간이 많을수록 DRS 효과가 크다) */
+export function drsZoneFactor(world, circuit) {
+  const rc = world.balance.racecraft;
+  if (!Number.isInteger(circuit.drsZones) || rc.drsZoneBase === undefined) return 1;
+  return rc.drsZoneBase + rc.drsZoneStep * circuit.drsZones;
 }
 
 /**
@@ -1061,7 +1068,7 @@ function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, 
       const defender = drivers.get(target.driverId);
       let p = o.base + fasterBy * o.perSecondFaster + (attacker.overtaking - defender.defending) * o.perSkillPoint;
       if (lapNo > 1) p += slipBonus;
-      if (car.lapFx && car.lapFx.drs) p += rc.drsPassBonus;
+      if (car.lapFx && car.lapFx.drs) p += rc.drsPassBonus * drsZoneFactor(world, circuit);
       p += rc.lateBrakeBonus[car.paceMode] ?? 0;
       p *= 1 - circuit.overtakingDifficulty * o.difficultyFactor;
       if (lapNo === 1) p *= rc.firstLapPassFactor;

@@ -695,7 +695,7 @@ function eventItem(world, names, myIds, e) {
   } else if (e.type === 'drs') {
     kind = 'DRS';
     if (!e.on) text = '노면이 젖어서 DRS를 쓸 수 없어요';
-    else if (e.reason === null && e.lap === 3) text = 'DRS를 쓸 수 있어요 (앞차와 1초 안이면 자동으로 열려요)';
+    else if (e.reason === null && e.lap === 3) text = 'DRS를 쓸 수 있어요 (앞차와 1초 안이면 DRS 구간에서 자동으로 열려요)';
     else text = 'DRS를 다시 쓸 수 있어요';
   } else if (e.type === 'reaction') {
     kind = '스타트';
@@ -766,6 +766,7 @@ function driverControl(ctx, live, driver, onCommand) {
   const race = live.state;
   const car = race.cars.find((c) => c.driverId === driver.id);
   const t = teamById(world, car.teamId);
+  const drsCount = (world.circuits.find((c) => c.id === race.circuitId) || {}).drsZones || 2;
   const node = box('panel driver-control');
   const compounds = Object.keys(world.tyres.compounds); // 소프트·미디엄·하드·인터미디어트·웨트
   const tyreLabel = (id) => world.tyres.compounds[id].shortName || world.tyres.compounds[id].name;
@@ -973,7 +974,7 @@ function driverControl(ctx, live, driver, onCommand) {
     const netText = net >= 0.05 ? `합쳐서 랩당 약 ${net.toFixed(1)}초 손해` : net <= -0.05 ? `합쳐서 랩당 약 ${(-net).toFixed(1)}초 이득` : '합쳐서 비슷해요';
     const gapText = rcs.gapAhead === null ? '' : `앞차와 ${rcs.gapAhead.toFixed(1)}초 · `;
     const drsWhy = { early: '3랩부터 열려요', sc: '세이프티카 때문에 닫혀 있어요', wet: '노면이 젖어서 닫혀 있어요' };
-    const drsText = rcs.drs.on ? `DRS: 앞차 ${rcs.window}초 안이면 열려 랩당 ${rcs.drsGain.toFixed(1)}초 빨라지고 추월이 쉬워져요` : `DRS: ${drsWhy[rcs.drs.reason] || '닫혀 있어요'}`;
+    const drsText = rcs.drs.on ? `DRS: 앞차 ${rcs.window}초 안이면 DRS 구간(이 서킷 ${drsCount}곳, 온보드에 DRS 표지판·지도에 초록 선)에서 열려 랩당 ${rcs.drsGain.toFixed(1)}초 빨라지고 추월이 쉬워져요` : `DRS: ${drsWhy[rcs.drs.reason] || '닫혀 있어요'}`;
     const drsNow = rcs.last && rcs.last.drs ? 'DRS 열림 · ' : '';
     let line = '';
     if (done) line = '';

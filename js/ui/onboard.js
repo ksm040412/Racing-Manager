@@ -116,22 +116,55 @@ function placeFeatures(circuit, segs, segOf) {
       segs[segOf(f.at)].sprites.push({ type: 'bridge', style: f.style || 'road', offset: 0 });
     } else if (f.type === 'landmark') {
       const at = segOf(f.at);
-      const far = { stadium: 2.7, dunes: 4.2, oldbank: 3.4 }[f.kind] || 5.5;
+      const far = { stadium: 3.9, dunes: 4.2, oldbank: 3.4 }[f.kind] || 5.5; // 그림 반 폭 + 1.5 (도로·연석·벽을 덮지 않게)
       // 앞쪽 길가 건물·관중석에 가리지 않게 그쪽 큰 물건을 치운다
       for (let j = at - 70; j <= at; j++) {
         const sj = segs[((j % N) + N) % N];
         sj.sprites = sj.sprites.filter((sp) => !(sp.offset * f.side > 1.6 && ['building', 'stand', 'billboard', 'tree', 'neon'].includes(sp.type)));
       }
       segs[at].sprites.push({ type: 'landmark', kind: f.kind, offset: f.side * far });
-    } else if (f.type === 'corner') {
-      segs[(segOf(f.at) - 30 + N) % N].label = f.name;
     }
   }
 }
 
+/** 가장 긴 직선 count개 → DRS 구간 [시작 구간, 끝 구간] (끝이 N을 넘을 수 있다) */
+function pickDrsZones(segs, N, count, atSegs) {
+  if (!count) return [];
+  const straight = (i) => Math.abs(segs[((i % N) + N) % N].curve) < 1.2; // 살짝 휘는 곳(풀 스로틀)도 직선으로 본다
+  let o = 0;
+  while (o < N && straight(o)) o++;
+  if (o >= N) return [[Math.round(N * 0.1), Math.round(N * 0.6)]];
+  const runs = [];
+  let i = o;
+  while (i < o + N) {
+    if (!straight(i)) { i++; continue; }
+    const a = i;
+    while (i < o + N && straight(i)) i++;
+    runs.push([a, i - 1]);
+  }
+  // 출발선(0번 구간)으로 들어오는 메인 직선은 늘 DRS 구간 (실제 서킷도 거의 모두 그렇다), 나머지는 긴 직선부터.
+  // 메인 직선이 휘어 있어 직선으로 안 잡히면 (모나코) 출발선 바로 앞 짧은 구간
+  const zone = ([a, b]) => [a + Math.min(10, Math.round((b - a) * 0.12)), b - Math.min(18, Math.round((b - a) * 0.2))];
+  // world.json drsAt (맵 점 번호)으로 직접 정한 서킷: 그 점이 있는 직선, 직선이 아니면 그 점 바로 앞 짧은 구간
+  if (atSegs) {
+    return atSegs.map((q) => {
+      const r = runs.find(([a, b]) => b - a >= 20 && ((q >= a && q <= b) || (q + N >= a && q + N <= b)));
+      return r ? zone(r) : [q - 26 + N, q - 2 + N];
+    }).sort((x, y) => (x[0] % N) - (y[0] % N));
+  }
+  const near0 = (i) => { const q = ((i % N) + N) % N; return Math.min(q, N - q) <= 25; };
+  const isMain = (r) => (r[0] <= N && r[1] >= N) || r[0] === 0 || near0(r[0]) || near0(r[1]);
+  const long = runs.filter(([a, b]) => b - a >= 20);
+  const mainRun = long.filter(isMain).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0];
+  const rest = long.filter((r) => r !== mainRun).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]));
+  const out = [mainRun ? zone(mainRun) : [N - 32, N - 4]];
+  return out.concat(rest.slice(0, count - 1).map(zone))
+    .sort((x, y) => (x[0] % N) - (y[0] % N));
+}
+
 /** 서킷 map 점 → 도로 구간 목록 (커브 세기·언덕·연석·표지판). 서킷마다 한 번 만들어 둔다 */
 const trackCache = new Map();
-function buildTrack(circuit) {
+export function buildTrack(circuit) {
   if (trackCache.has(circuit.id)) return trackCache.get(circuit.id);
   const MAP = circuit.map;
   const segs = [];
@@ -214,6 +247,13 @@ function buildTrack(circuit) {
   placeScenery(segs, sceneFor(circuit));
   // 서킷 특징 (world.json features): 터널·뱅크·물가·성벽·다리·랜드마크·코너 이름
   placeFeatures(circuit, segs, segOf);
+  // DRS 구간 (서킷 drsZones개): 가장 긴 직선들. 직선 시작 조금 뒤에서 열리고 브레이킹 전에 끝난다
+  const drsZones = pickDrsZones(segs, N, circuit.drsZones || 0, circuit.drsAt ? circuit.drsAt.map(segOf) : null);
+  drsZones.forEach(([a, b], zi) => {
+    for (let i = a; i <= b; i++) segs[i % N].drs = zi + 1;
+    segs[a % N].sprites.push({ type: 'drs', offset: -1.5 }, { type: 'drs', offset: 1.5 });
+    segs[a % N].drsLine = true;
+  });
   // 구간 번호(소수 가능) → 맵 점 자리 [x, y] (미니맵에 쓴다)
   const pointAt = (s) => {
     const q = ((s % N) + N) % N;
@@ -223,7 +263,7 @@ function buildTrack(circuit) {
     const u = (q - starts[k]) / cnt, A = MAP[k], B = MAP[(k + 1) % n];
     return [A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u];
   };
-  const t = { segs, N, hill, segOf, pointAt };
+  const t = { segs, N, hill, segOf, pointAt, drsZones };
   trackCache.set(circuit.id, t);
   return t;
 }
@@ -236,8 +276,8 @@ function shade(c, k) {
   const ch = (v) => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
   return `rgb(${ch(a[0])},${ch(a[1])},${ch(a[2])})`;
 }
-function carSprite(color, color2, me, brake) {
-  var key = color + color2 + (me ? '!' : '') + (brake ? 'b' : '');
+function carSprite(color, color2, me, brake, drs) {
+  var key = color + color2 + (me ? '!' : '') + (brake ? 'b' : '') + (drs ? 'd' : '');
   if (sprites.has(key)) return sprites.get(key);
   var cv = document.createElement('canvas');
   cv.width = SPR_W; cv.height = SPR_H;
@@ -422,8 +462,15 @@ function carSprite(color, color2, me, brake) {
     g.moveTo(X(0.19), Y(0.175)); g.quadraticCurveTo(X(0.5), Y(0.19), X(0.81), Y(0.175));
     g.lineTo(X(0.81), Y(0.285)); g.quadraticCurveTo(X(0.5), Y(0.4), X(0.19), Y(0.285)); g.closePath();
   };
-  shape(wing, lin(0, 0.175, 0, 0.36, [[0, C3], [0.15, C2], [0.6, C1], [1, C0]]));
+  var wingFill = lin(0, 0.175, 0, 0.36, [[0, C3], [0.15, C2], [0.6, C1], [1, C0]]);
+  if (!drs) shape(wing, wingFill);
+  else {
+    // DRS 열림: 위쪽 플랩이 들려 올라가 틈으로 뒤가 보인다
+    g.save(); g.beginPath(); g.rect(0, Y(0.228), SPR_W, SPR_H); g.clip(); shape(wing, wingFill); g.restore();
+    shape(rrect(0.195, 0.128, 0.805, 0.152, 0.004), lin(0, 0.128, 0, 0.152, [[0, C3], [1, C1]]));
+  }
   g.save(); g.beginPath(); wing(); g.clip();
+  if (drs) { g.beginPath(); g.rect(0, Y(0.228), SPR_W, SPR_H); g.clip(); }
   // 플랩 이음매, 위쪽 반사, 팀 색 줄(날개 아랫단)
   g.beginPath(); g.moveTo(X(0.19), Y(0.225)); g.quadraticCurveTo(X(0.5), Y(0.245), X(0.81), Y(0.225));
   g.lineWidth = 0.003 * SPR_W; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.stroke();
@@ -434,7 +481,7 @@ function carSprite(color, color2, me, brake) {
   // 날개 끝 판
   SIDES.forEach(function (f) {
     var a = M(f, 0.178), b = M(f, 0.2);
-    shape(rrect(Math.min(a, b), 0.16, Math.max(a, b), 0.3, 0.004), lin(Math.min(a, b), 0, Math.max(a, b), 0, [[0, C1], [1, C3]]));
+    shape(rrect(Math.min(a, b), drs ? 0.12 : 0.16, Math.max(a, b), 0.3, 0.004), lin(Math.min(a, b), 0, Math.max(a, b), 0, [[0, C1], [1, C3]]));
   });
   // 13) 뒷바퀴 (가장 앞, 크고 넓다)
   tyre(0.0, 0.385, 0.232, 0.985, 0.07, true, true);
@@ -504,7 +551,7 @@ function scSprite() {
 }
 
 export function onboardView(world, circuit, myIds, race, running) {
-  const { segs, N, hill, segOf, pointAt } = buildTrack(circuit);
+  const { segs, N, hill, segOf, pointAt, drsZones } = buildTrack(circuit);
   const scene = sceneFor(circuit);
   const FOG = hex(scene.fog);
   const fogCache = new Map();
@@ -548,18 +595,17 @@ export function onboardView(world, circuit, myIds, race, running) {
   const speedText = el('div', 'ob-speed', '0 km/h');
   const scText = el('div', 'ob-chip ob-sc', 'SC 세이프티카');
   const toast = el('div', 'ob-toast');
-  const cornerEl = el('div', 'ob-corner');
+  const drsChip = el('div', 'ob-chip ob-drs ob-drs-none', 'DRS');
   const mini = el('canvas', 'ob-mini');
   mini.setAttribute('aria-hidden', 'true');
   const mctx = mini.getContext('2d');
   const node = box('onboard',
     canvas,
     box('ob-hud',
-      box('ob-tl', box('ob-chip', posText), scText),
+      box('ob-tl', box('ob-chip', posText), box('ob-tl-col', scText, drsChip)),
       box('ob-tr', mini, box('ob-chip ob-gaps', aheadText, el('span', 'ob-dot', ' · '), behindText)),
       box('ob-bl', box('ob-chip', tyreRing, tyreText)),
       box('ob-br', box('ob-chip', speedText)),
-      cornerEl,
       toast));
   node.setAttribute('aria-hidden', 'false');
 
@@ -585,6 +631,8 @@ export function onboardView(world, circuit, myIds, race, running) {
   let lastLap = null;
   let lastPos = null;
   let scOn = false;
+  let drsRace = false; // 레이스 전체로 DRS를 쓸 수 있는지 (3랩 전·세이프티카·젖은 노면이면 꺼짐)
+  let drsShown = ''; // HUD DRS 표시 상태 (바뀔 때만 글자를 바꾼다)
   let started = false;
   const stats = { jumps: 0, held: 0 }; // 확인용: 앞차를 못 지나 결과대로 건너뛴 횟수, 막혀 있던 프레임 수
   let camBlend = race.lap > 0 ? 1 : 0; // 0 = 그리드 전체를 높이서 보기, 1 = 내 차 뒤
@@ -608,8 +656,6 @@ export function onboardView(world, circuit, myIds, race, running) {
   let miniLap = circuit.baseLapTime; // 미니맵: 간격(초)을 한 바퀴 비율로 바꿀 때 쓰는 랩 시간
   let miniT = 0;
   let miniBase = null; // 미니맵 서킷 윤곽 (크기가 바뀔 때만 다시 그린다) { canvas, size, fit }
-  let lastSegI = null; // 코너 이름: 지난 화면의 내 차 구간
-  let cornerT = 0;
   let active = true;
   let raf = 0;
   let last = 0;
@@ -640,6 +686,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       const v = cars.get(c.driverId);
       if (!v) continue;
       v.visible = c.status !== 'dnf';
+      v.drsLap = !!(state.lap > 0 && state.drs && c.lapFx && c.lapFx.drs); // 이번 랩: 앞차 1초 안이라 DRS 구간에서 뒷날개를 연다
       let target;
       if (!started) {
         // 출발 대기: 그리드 순서대로 두 줄
@@ -725,6 +772,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       flag = { t0: performance.now(), pos: meCar.position };
     }
     scOn = sc;
+    drsRace = !!state.drs && state.lap > 0 && !state.finished;
     lastPos = meCar ? meCar.position : null;
     lastLap = state.lap;
     const wx = weatherNow(world, state);
@@ -1003,12 +1051,13 @@ export function onboardView(world, circuit, myIds, race, running) {
       r.offset = r === me && r.offset > LANE_MAX ? clamp(r.offset + r.vx * dt, -LANE_MAX, PIT.fast) : clampLane(r.offset + r.vx * dt);
     }
     // 4) 나란히면 옆으로 벌리기
-    for (let it = 0; it < 2; it++) {
+    for (let it = 0; it < 3; it++) {
       for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
         const A = all[i], B = all[j];
         if ((A === me || B === me) && (pit || me.offset > LANE_MAX)) continue; // 피트 레인의 내 차는 따로
         const dxo = B.offset - A.offset;
-        if (Math.abs(B.tz - A.tz) >= CAR_LEN * 0.6 || Math.abs(dxo) >= CAR_SIDE) continue;
+        // 갈 자리(tz)뿐 아니라 지금 그려진 자리(z)가 겹쳐도 벌린다 (막혀 늦게 따라오는 차가 옆 차와 겹치지 않게)
+        if ((Math.abs(B.tz - A.tz) >= CAR_LEN * 0.6 && Math.abs(B.z - A.z) >= CAR_LEN * 0.8) || Math.abs(dxo) >= CAR_SIDE) continue;
         const sg = dxo === 0 ? (A.bias < B.bias ? 1 : -1) : Math.sign(dxo);
         // 차 폭(0.38)보다 넓게 떨어져 있으면 천천히 벌리고, 더 가까우면 바로 벌린다 (옆으로 툭 튀지 않게)
         const need = Math.abs(dxo) < 0.44 ? (CAR_SIDE - Math.abs(dxo)) / 2 : Math.min((CAR_SIDE - Math.abs(dxo)) / 2, dt * 0.5);
@@ -1037,7 +1086,9 @@ export function onboardView(world, circuit, myIds, race, running) {
       const inView = r.z - me.z > -CAM_BACK * 2 && r.z - me.z < SEG * DRAW;
       // 너무 오래 막히면 옆으로 비켜 나간다 (앞차를 뚫고 지나가거나 순간이동하지 않게)
       if (r.lag > 0.3 && blocker && inView) {
-        const sides = [1, -1].filter((sd) => Math.abs(blocker.offset + sd * (CAR_SIDE + 0.03)) <= LANE_MAX).sort((x, y) => Math.abs(blocker.offset + x * (CAR_SIDE + 0.03) - r.offset) - Math.abs(blocker.offset + y * (CAR_SIDE + 0.03) - r.offset));
+        // 비켜 갈 줄에 다른 차(세 대 나란히)가 있으면 그쪽으로 가지 않는다
+        const sideFree = (x) => !all.some((o) => o !== r && o !== blocker && Math.abs(o.z - r.z) < CAR_LEN * 1.2 && Math.abs(o.offset - x) < CAR_SIDE);
+        const sides = [1, -1].filter((sd) => Math.abs(blocker.offset + sd * (CAR_SIDE + 0.03)) <= LANE_MAX && sideFree(blocker.offset + sd * (CAR_SIDE + 0.03))).sort((x, y) => Math.abs(blocker.offset + x * (CAR_SIDE + 0.03) - r.offset) - Math.abs(blocker.offset + y * (CAR_SIDE + 0.03) - r.offset));
         if (sides.length) {
           const x = blocker.offset + sides[0] * (CAR_SIDE + 0.03);
           r.offset += clamp(x - r.offset, -dt * (r.lag > MAX_LAG ? 4 : 2), dt * (r.lag > MAX_LAG ? 4 : 2)); r.vx = 0;
@@ -1049,6 +1100,33 @@ export function onboardView(world, circuit, myIds, race, running) {
       r.z = z;
       r.brake = r.lag > 0.01 || (started && curveAhead(r.z, 1, 10) > 2.2 && Math.abs(segAt(r.z).curve) < 1.5) || (!started);
       placed.push(r);
+    }
+    // 5-1) 마지막 확인: 그래도 두 차가 겹쳐 그려지면 (한 번에 옮겨진 차 등) 내 차가 아닌 쪽을 빈 줄로, 없으면 바로 뒤로
+    if (started) {
+      const ok = (v) => v.visible && !v.pitGo && !(v === me && (pit || me.offset > LANE_MAX));
+      const pool = all.filter(ok);
+      for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+        const A = pool[i], B = pool[j];
+        if (Math.abs(A.z - B.z) >= CAR_LEN * 0.85 || Math.abs(A.offset - B.offset) >= CAR_W / ROAD + 0.02) continue;
+        const mv = A === me ? B : B === me ? A : A.z < B.z ? A : B; // 뒤차(또는 내 차가 아닌 차)가 비킨다
+        const st = mv === A ? B : A;
+        const clear = (x) => Math.abs(x) <= LANE_MAX && !pool.some((o) => o !== mv && Math.abs(o.z - mv.z) < CAR_LEN * 0.9 && Math.abs(o.offset - x) < CAR_SIDE);
+        const cand = [st.offset - CAR_SIDE, st.offset + CAR_SIDE].filter(clear).sort((x, y) => Math.abs(x - mv.offset) - Math.abs(y - mv.offset));
+        if (cand.length) { mv.offset = cand[0]; mv.vx = 0; }
+        else { mv.z = mv.z <= st.z ? st.z - CAR_LEN * 0.9 : st.z + CAR_LEN * 0.9; mv.lag = (mv.tz - mv.z) / GAP_TO_Z; }
+        stats.fixes = (stats.fixes || 0) + 1;
+      }
+    }
+    // 5-1) DRS: 이번 랩 앞차 1초 안이던 차는 DRS 구간에서 뒷날개를 연다 (피트·세이프티카 때는 닫힘)
+    for (const c of cars.values()) c.drsOpen = drsRace && !scOn && c.visible && c.drsLap && !c.pitGo && !(c === me && pit) && !!segAt(c.z).drs;
+    {
+      const zone = !!segAt(me.z).drs;
+      const st = !started ? 'none' : !drsRace ? 'off' : me.drsOpen ? 'open' : me.drsLap && !pit ? 'armed' : zone ? 'zone' : 'ready';
+      if (st !== drsShown) {
+        drsShown = st;
+        drsChip.textContent = { none: 'DRS', off: 'DRS 꺼짐', ready: 'DRS', zone: 'DRS 구간', armed: 'DRS 가능', open: 'DRS 열림' }[st];
+        drsChip.className = `ob-chip ob-drs ob-drs-${st}`;
+      }
     }
     // 5-2) 세이프티카: 선두 앞 차 두 대쯤에서 같이 달린다 (그 자리에 다른 차가 있으면 그 앞으로)
     if (safety) {
@@ -1078,19 +1156,10 @@ export function onboardView(world, circuit, myIds, race, running) {
     rainK += clamp(rainTarget - rainK, -dt * 0.5, dt * 0.5);
     wet += clamp(wetTarget - wet, -dt * 0.25, dt * 0.25);
     updateRain(dt);
-    // 5-4) 뱅크·터널·코너 이름
+    // 5-4) 뱅크·터널
     const ms = segAt(me.z);
     roll += (-Math.atan(ms.bank || 0) * 0.55 * camBlend - roll) * Math.min(1, dt * 4);
     tunK += ((segAt(me.z - CAM_BACK).tunnel ? 1 : 0) - tunK) * Math.min(1, dt * 5);
-    const si = Math.floor(me.z / SEG);
-    if (lastSegI !== null && started && si > lastSegI && si - lastSegI < 40) {
-      for (let j = lastSegI + 1; j <= si; j++) {
-        const lb = segs[((j % N) + N) % N].label;
-        if (lb) { cornerEl.textContent = lb; cornerEl.className = 'ob-corner on'; cornerT = 2.2; }
-      }
-    }
-    lastSegI = si;
-    if (cornerT > 0) { cornerT -= dt; if (cornerT <= 0) cornerEl.className = 'ob-corner'; }
     // 6) 내 차 기울기·카메라·배경
     const curve = segAt(me.z).curve;
     steer += (curve * 0.09 + me.vx * 0.7 - steer) * Math.min(1, dt * 4);
@@ -1189,7 +1258,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       ctx.fillRect(cx - cw * 0.3, by + rh * 0.45, cw * 0.6, rh * 0.55);
       ctx.globalAlpha = A;
     }
-    ctx.drawImage(carSprite(c.color, c.color2, c.me, c.brake), cx - cw / 2, by - h, cw, h);
+    ctx.drawImage(carSprite(c.color, c.color2, c.me, c.brake, c.drsOpen), cx - cw / 2, by - h, cw, h);
     // 젖은 노면: 뒤 빨간 레인 라이트가 깜빡인다
     if (wet > 0.3 && Math.floor(performance.now() / 160 + (c.bias || 0) * 20) % 2 === 0) {
       const ly = by - h * 0.43, r = Math.max(2, cw * 0.05) * 3;
@@ -1247,6 +1316,17 @@ export function onboardView(world, circuit, myIds, race, running) {
       else if (sp.style === 2) { ctx.fillRect(bx + w2 * 0.1, by2 + h2 * 0.2, w2 * 0.28, h2 * 0.22); }
       else { ctx.fillRect(bx + w2 * 0.1, by2 + h2 * 0.35, w2 * 0.8, h2 * 0.14); }
       ctx.restore();
+    } else if (sp.type === 'drs') {
+      // DRS 구간 시작 표지판: 기둥 + 흰 판에 "DRS"
+      const pw2 = 110 * px, ph = 1500 * px, bw = 900 * px, bh = 520 * px;
+      ctx.fillStyle = '#3d4148'; ctx.fillRect(x - pw2 / 2, y - ph, pw2, ph);
+      ctx.fillStyle = '#f4f4f2'; ctx.fillRect(x - bw / 2, y - ph - bh, bw, bh);
+      ctx.fillStyle = '#2f9e57'; ctx.fillRect(x - bw / 2, y - ph - bh, bw, bh * 0.18);
+      if (bw > 14) {
+        ctx.fillStyle = '#111'; ctx.font = `900 ${Math.round(bh * 0.55)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('DRS', x, y - ph - bh * 0.42);
+        ctx.textBaseline = 'alphabetic';
+      }
     } else if (sp.type === 'sign') {
       let pw2 = 160 * px, ph = 2300 * px, sw2 = 1500 * px, sh = 800 * px;
       ctx.fillStyle = '#3d4148'; ctx.fillRect(x - pw2 / 2, y - ph, pw2, ph);
@@ -1828,6 +1908,11 @@ export function onboardView(world, circuit, myIds, race, running) {
           quad(s.p1.sx + o1 * s.p1.sw, s.p1.sy, s.p1.sw * 0.013, s.p2.sx + o2 * s.p2.sw, s.p2.sy, s.p2.sw * 0.013, sa);
         });
       }
+      // DRS 구간 시작 선 (도로를 가로지르는 흰 선)
+      if (s.drsLine) {
+        const u = 0.3, lx = s.p1.sx + (s.p2.sx - s.p1.sx) * u, ly = s.p1.sy + (s.p2.sy - s.p1.sy) * u, lw = s.p1.sw + (s.p2.sw - s.p1.sw) * u;
+        quad(s.p1.sx, s.p1.sy, s.p1.sw, lx, ly, lw, fogged(dim('#f2f2f2'), f));
+      }
       maxy = s.p2.sy;
     }
     // 뒤에서 앞으로: 표지판·광고판·차
@@ -1939,6 +2024,15 @@ export function onboardView(world, circuit, myIds, race, running) {
       b.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       b.lineWidth = 3;
       b.stroke();
+      // DRS 구간 (초록)
+      b.strokeStyle = '#3ddc6b';
+      b.lineWidth = 3;
+      for (const [za, zb] of drsZones) {
+        b.beginPath();
+        for (let q = za; q <= zb; q += 4) { const [x, y] = fit(pointAt(q)); if (q === za) b.moveTo(x, y); else b.lineTo(x, y); }
+        const [ex, ey] = fit(pointAt(zb)); b.lineTo(ex, ey);
+        b.stroke();
+      }
       // 출발선
       const [sx, sy] = fit(pts[0]);
       b.fillStyle = '#fff';
@@ -2010,7 +2104,17 @@ export function onboardView(world, circuit, myIds, race, running) {
     camZ += d;
     for (const v of cars.values()) { v.z += d; v.tz += d; }
     if (safety) safety.z += d;
-    lastSegI = null;
+    wake();
+  };
+  node.obDrs = () => ({ zones: drsZones.map(([a, b]) => [a % N, b % N]), N, shown: drsShown, mine: !!me.drsOpen, lap: !!me.drsLap });
+  // 확인용: DRS 구간 n번째 시작 뒤로 (구간 번호 기준)
+  node.obGotoSeg = (seg) => {
+    const L = N * SEG, want = (((seg % N) + N) % N) * SEG;
+    let d = want - (((me.z % L) + L) % L);
+    if (d < 0) d += L;
+    camZ += d;
+    for (const v of cars.values()) { v.z += d; v.tz += d; }
+    if (safety) safety.z += d;
     wake();
   };
   node.obSafety = () => (safety ? { z: safety.z, x: safety.offset, meZ: me.z, leadZ: leaderV ? leaderV.z : null, leadMe: leaderV === me } : null);
