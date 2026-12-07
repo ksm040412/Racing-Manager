@@ -220,10 +220,11 @@ const REPLAN_WEAR_LIMIT = 80;
  * 레이스 도중 피트인하면서 끼운 타이어로 남은 랩을 달릴 계획 (드라이버 모드 피트 요청이 받아들여졌을 때, 5단계-9).
  * 노 스톱, 1스톱, 2스톱 중 예상 손해가 가장 적은 것. usedDry: 이번 피트까지 쓴 마른 타이어 목록
  * (서로 다른 마른 타이어 2종류 규정을 아직 못 채웠으면 남은 계획에서 채운다. null이면 규정 없음 = 비 온 레이스).
- * fromLap: 피트인한 랩. 돌려주는 값: [{ lap, tyre }] (lap은 레이스 랩 번호). 남은 랩이 모자라 규정을 채울 수 없으면 null
+ * fromLap: 피트인한 랩. firstStop: { min, max } 첫 피트 랩 범위 (없으면 제한 없음).
+ * 돌려주는 값: [{ lap, tyre }] (lap은 레이스 랩 번호). 남은 랩이 모자라 규정을 채울 수 없으면 null
  */
-export function planFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1) {
-  const best = bestFromTyre(world, circuit, fromLap, tyre, usedDry, wearFactor);
+export function planFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1, firstStop = null) {
+  const best = bestFromTyre(world, circuit, fromLap, tyre, usedDry, wearFactor, 0, firstStop);
   return best ? best.stops : null;
 }
 
@@ -231,7 +232,7 @@ export function planFromTyre(world, circuit, fromLap, tyre, usedDry = null, wear
  * planFromTyre의 계산. startWear: 끼운 타이어의 지금 마모 (새 타이어면 0). 돌려주는 값: { cost 예상 손해(초), stops } 또는 null
  * 이미 쓰던 타이어(startWear > 0)면 첫 구간이 짧아도 된다 (곧 들어오는 계획).
  */
-function bestFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1, startWear = 0) {
+function bestFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor = 1, startWear = 0, firstStop = null) {
   const n = circuit.laps - fromLap;
   const legal = (...more) => !usedDry || new Set([...usedDry, tyre, ...more].filter((c) => DRY_COMPOUNDS.includes(c))).size >= 2;
   if (n <= 0) return legal() ? { cost: 0, stops: [] } : null;
@@ -245,9 +246,10 @@ function bestFromTyre(world, circuit, fromLap, tyre, usedDry = null, wearFactor 
   const minStint = 3;
   const minFirst = startWear ? 1 : minStint;
   const search = (strict) => {
-    const okFirst = (laps) => !strict || fits(tyre, laps, startWear);
+    const inRange = (laps) => !firstStop || ((firstStop.min == null || fromLap + laps >= firstStop.min) && (firstStop.max == null || fromLap + laps <= firstStop.max));
+    const okFirst = (laps) => inRange(laps) && (!strict || fits(tyre, laps, startWear));
     const ok = (c, laps) => !strict || fits(c, laps);
-    let best = legal() && okFirst(n) ? { cost: first[n], stops: [] } : null;
+    let best = legal() && (!strict || fits(tyre, n, startWear)) ? { cost: first[n], stops: [] } : null;
     const better = (cost) => !best || cost < best.cost;
     for (const b of DRY_COMPOUNDS) {
       if (!legal(b)) continue;
