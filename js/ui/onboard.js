@@ -29,15 +29,42 @@ const GRID_GAP = 0.11; // 출발 대기 때 그리드 앞뒤 간격 (초, 한 �
 const GRID_CAM_H = CAMH * 4.5; // 출발 대기 때 카메라 높이 (그리드 전체가 보이게)
 const CAM_MOVE = 1.6; // 출발하면 카메라가 내 차 뒤로 내려오는 시간 (초)
 const KMH = 318; // 화면 속 최고 속도 표시
-const PIT_X = 1.78; // 피트 레인 가운데 (도로 반폭 기준, 오른쪽)
 const PASS_SPEED = 1.15; // 미리 정한 추월 때 옆으로 움직이는 속도 한계 (보통 0.7)
-// 피트 장면: 들어가며 느려짐(0~0.3) → 정비(0.3~0.7) → 나가며 빨라짐(0.7~1). r = 레이스 속도보다 얼마나 느린지(1이면 멈춤)
-const pitRate = (p) => (p < 0.3 ? (0.8 * p) / 0.3 : p < 0.7 ? 1 : 0.8 * (1 - (p - 0.7) / 0.3));
-function pitArea(p) {
-  if (p <= 0.3) return (4 / 3) * p * p;
-  if (p <= 0.7) return 0.12 + (p - 0.3);
-  const q = Math.min(0.3, p - 0.7);
-  return 0.52 + 0.8 * (q - (q * q) / 0.6);
+// 피트 레인 자리 (도로 반폭 기준, 오른쪽): 피트 벽 | 빠른 줄 | 정비 줄(박스) | 차고
+const PIT = { wall: 1.5, fast: 1.95, split: 2.3, box: 2.64, outer: 3.05, garage: 3.12 };
+const PIT_KMH = 80; // 피트 레인 제한 속도 (보여 주기용)
+const GARAGE_LEN = CAR_LEN * 1.9; // 차고 한 칸 길이
+// 피트 장면 단계 (전체 0~1): 들어가기 → 피트 레인 → 박스로 → 정비 → 박스에서 나오기 → 피트 레인 → 코스 합류
+const PP = { lane: 0.12, brake: 0.36, stop: 0.44, go: 0.7, back: 0.76, exit: 0.9 };
+const smooth = (a, b, p) => { const k = Math.max(0, Math.min(1, (p - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+/** 피트 장면 속 내 차 속도(1초에 가는 거리)·간 거리·잃은 시간 비율(0~1). v0: 들어갈 때 속도, dur: 장면 시간(ms) */
+function pitProfile(v0, dur) {
+  const VL = (MAX * PIT_KMH) / KMH, VX = MAX * 0.55;
+  const v = (p) => (p < PP.lane ? v0 + (VL - v0) * smooth(0, PP.lane, p)
+    : p < PP.brake ? VL
+    : p < PP.stop ? VL * (1 - smooth(PP.brake, PP.stop, p))
+    : p < PP.go ? 0
+    : p < PP.back ? VL * smooth(PP.go, PP.back, p)
+    : p < PP.exit ? VL
+    : VL + (VX - VL) * smooth(PP.exit, 1, p));
+  const n = 240, dt = dur / 1000 / n;
+  const D = [0], L = [0];
+  for (let i = 1; i <= n; i++) {
+    const vv = v((i - 0.5) / n);
+    D.push(D[i - 1] + vv * dt);
+    L.push(L[i - 1] + Math.max(0, v0 - vv) * dt);
+  }
+  const lt = L[n] || 1;
+  const at = (arr, p) => { const x = Math.max(0, Math.min(1, p)) * n, i = Math.min(n - 1, Math.floor(x)); return arr[i] + (arr[i + 1] - arr[i]) * (x - i); };
+  return { v, D: (p) => at(D, p), G: (p) => at(L, p) / lt };
+}
+/** 피트 장면 속 내 차 옆 자리: 피트 레인 빠른 줄 → 박스 → 빠른 줄 → 코스 */
+function pitOffset(p, o0) {
+  if (p < PP.lane) return o0 + (PIT.fast - o0) * smooth(0.01, PP.lane, p);
+  if (p < PP.go) return PIT.fast + (PIT.box - PIT.fast) * smooth(PP.brake - 0.03, PP.stop, p);
+  if (p < PP.exit) return PIT.box + (PIT.fast - PIT.box) * smooth(PP.go, PP.back + 0.03, p);
+  return PIT.fast + (0.45 - PIT.fast) * smooth(PP.exit, 1, p);
 }
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -403,6 +430,8 @@ export function onboardView(world, circuit, myIds, race, running) {
     });
   });
   const me = cars.get(myIds[0]);
+  const myCar = race.cars.find((c) => c.driverId === myIds[0]);
+  const myTeamIdx = Math.max(0, world.teams.findIndex((t) => myCar && t.id === myCar.teamId));
   let camZ = 0; // 내 차가 있어야 할 자리 (계속 앞으로 간다)
   let speed = 0;
   let steer = 0;
@@ -416,8 +445,8 @@ export function onboardView(world, circuit, myIds, race, running) {
   const stats = { jumps: 0, held: 0 }; // 확인용: 앞차를 못 지나 결과대로 건너뛴 횟수, 막혀 있던 프레임 수
   let camBlend = race.lap > 0 ? 1 : 0; // 0 = 그리드 전체를 높이서 보기, 1 = 내 차 뒤
   let grid = null; // 출발 그리드 표시 (칸·출발선·신호등 자리)
-  let pit = null; // 내 차 피트 장면 { t0, dur, loss, lane: { z0, z1 }, boxZ, tyre, phase }
-  let pitLane = null; // 피트 레인 그림 자리 (장면이 끝나도 지나갈 때까지 그린다)
+  let pit = null; // 내 차 피트 장면 { t0, dur, loss, prof, z0, o0, p, phase, tyre, newColor, oldColor, service }
+  let pitLane = null; // 피트 레인 그림 자리 { e0 입구, w0~w1 피트 벽, x1 출구 끝, boxZ, garages } (장면이 끝나도 지나갈 때까지 그린다)
   let mySpeed = 0; // 화면에 보이는 내 차 속도
   let wet = 0;
   let toastT = 0;
@@ -477,13 +506,8 @@ export function onboardView(world, circuit, myIds, race, running) {
       }
     }
     if (run) planPasses();
-    const animDur = loss > 0 ? clamp(durationMs * 2.4, 700, 3600) : durationMs;
-    if (loss > 0) {
-      const t = world.tyres.compounds[meCar.tyre];
-      pit = { t0: performance.now(), dur: animDur, loss, tyre: t ? t.name : '', phase: 'in' };
-      const z0 = me.z + SEG * 2;
-      pitLane = { z0, z1: z0 + MAX * (animDur / 1000) * 0.55 + SEG * 40, boxZ: null };
-    }
+    const animDur = loss > 0 ? clamp(durationMs * 4.6, 2400, 6500) : durationMs;
+    if (loss > 0) startPit(meCar, loss, animDur);
     if (run) anim = { t0: performance.now(), dur: animDur };
     else {
       // 바로 옮길 때는 그림 자리도 바로 (출발 대기·건너뛰기)
@@ -523,6 +547,29 @@ export function onboardView(world, circuit, myIds, race, running) {
     }
     scText.style.display = sc ? '' : 'none';
     wake();
+  }
+
+  /** 내 차 피트 장면 준비: 속도 계획, 피트 레인 자리(입구·벽·박스·출구), 팀 차고 줄 */
+  function startPit(meCar, loss, dur) {
+    const comp = world.tyres.compounds;
+    const stop = meCar.pitStops[meCar.pitStops.length - 1];
+    const t = comp[meCar.tyre], old = stop && comp[stop.from];
+    const prof = pitProfile(Math.max(speed, MAX * 0.6), dur);
+    const z0 = me.z;
+    pit = {
+      t0: performance.now(), dur, loss, prof, z0, o0: me.offset, p: 0, phase: '',
+      tyre: t ? t.name : '', newColor: t ? t.color : '#ddd', oldColor: old ? old.color : '#999',
+      service: stop && stop.service ? stop.service : null,
+    };
+    const zAt = (p) => z0 + prof.D(p);
+    const L = { e0: z0 + SEG, w0: zAt(PP.lane), w1: zAt(PP.exit), x1: zAt(1) + SEG * 4, boxZ: zAt(PP.stop), garages: [] };
+    world.teams.forEach((tm, k) => {
+      const zc = L.boxZ + CAR_LEN * 0.35 + (k - myTeamIdx) * GARAGE_LEN;
+      if (k === myTeamIdx || (zc - GARAGE_LEN / 2 > L.w0 + SEG && zc + GARAGE_LEN / 2 < L.w1 - SEG)) {
+        L.garages.push({ zc, color: tm.color, color2: tm.color2 || '#ddd', mine: k === myTeamIdx });
+      }
+    });
+    pitLane = L;
   }
 
   /** 출발 대기: 차마다 그리드 칸(앞 막대 + 양옆 짧은 줄), 맨 앞 출발선, 그 위 신호등 */
@@ -623,23 +670,38 @@ export function onboardView(world, circuit, myIds, race, running) {
     if (!slowing && speed > want) speed = want;
     camZ += speed * dt;
     const all = list();
-    for (const c of all) c.tz = camZ + c.rel * GAP_TO_Z;
     mySpeed = speed;
     if (pit) {
+      // 피트 장면: 내 차는 피트 레인 속도 계획대로 가고, 다른 차들은 내가 잃는 시간만큼 앞서 나간다
       const p = clamp((now - pit.t0) / pit.dur, 0, 1);
-      const phase = p < 0.3 ? 'in' : p < 0.7 ? 'stop' : 'out';
-      if (phase !== pit.phase || !pit.told) {
+      const phase = p < PP.lane ? 'in' : p < PP.stop ? 'lane' : p < PP.go ? 'stop' : p < PP.exit ? 'go' : 'out';
+      if (phase !== pit.phase) {
         pit.phase = phase;
-        pit.told = true;
-        showToast(phase === 'in' ? '피트 레인 · 속도 제한' : phase === 'stop' ? `정비 중 · 새 ${pit.tyre}` : '피트 아웃');
+        showToast({
+          in: '피트인 · 피트 레인으로',
+          lane: `피트 레인 · 제한 속도 ${PIT_KMH}km/h`,
+          stop: `정비 중 · 새 ${pit.tyre}${pit.service ? ` · ${pit.service.toFixed(1)}초` : ''}`,
+          go: '정비 끝 · 출발!',
+          out: '피트 아웃 · 코스로',
+        }[phase]);
       }
-      if (phase === 'stop' && pitLane && pitLane.boxZ === null) pitLane.boxZ = me.z;
-      me.tz = camZ - (pit.loss * pitArea(p) * GAP_TO_Z) / 0.64;
-      mySpeed = speed * (1 - pitRate(p));
+      const pr = pit.prof;
+      const z = pit.z0 + pr.D(p);
+      camZ = z + pit.loss * pr.G(p) * GAP_TO_Z;
+      speed = mySpeed = pr.v(p);
+      const o = pitOffset(p, pit.o0);
+      me.vx = dt > 0 ? (o - me.offset) / dt : 0;
+      me.offset = o;
+      me.z = z;
+      me.pitBrake = (p > 0.02 && p < PP.lane) || (p > PP.brake && p < PP.go);
+      pit.p = p;
       if (p >= 1) finishPit();
     }
+    for (const c of all) c.tz = camZ + c.rel * GAP_TO_Z;
+    if (pit) me.tz = me.z;
     // 3) 옆으로 어디로 갈지 (추월 줄 지키기, 차 있는 쪽으로 꺾지 않기)
     for (const r of all) {
+      if (r === me && pit) continue; // 피트 장면의 내 차는 위에서 정한 자리
       const line = clampLane(clamp(lineAhead(r.z) * 0.07, -0.4, 0.4) + r.bias);
       let tx = !started ? r.offset : line;
       if (r.passCar) {
@@ -676,13 +738,10 @@ export function onboardView(world, circuit, myIds, race, running) {
         return o.offset > lo - CAR_SIDE && o.offset < hi + CAR_SIDE && Math.abs(o.offset - r.offset) >= CAR_SIDE * 0.98;
       });
       if (blocked) tx = r.offset;
-      // 내 차 피트: 피트 레인으로 들어갔다가 나올 때 다시 도로로
-      const inPit = r === me && pit && pit.phase !== 'out';
-      if (inPit) tx = PIT_X;
-      const lim = inPit || (r === me && pit) ? 0.9 : r.planned ? PASS_SPEED : 0.7;
+      const lim = r.planned ? PASS_SPEED : 0.7;
       const wantV = clamp((tx - r.offset) * 1.8, -lim, lim);
       r.vx += (wantV - r.vx) * Math.min(1, dt * 3.5);
-      r.offset = r === me && (pit || r.offset > LANE_MAX) ? clamp(r.offset + r.vx * dt, -LANE_MAX, PIT_X) : clampLane(r.offset + r.vx * dt);
+      r.offset = r === me && r.offset > LANE_MAX ? clamp(r.offset + r.vx * dt, -LANE_MAX, PIT.fast) : clampLane(r.offset + r.vx * dt);
     }
     // 4) 나란히면 옆으로 벌리기
     for (let it = 0; it < 2; it++) {
@@ -706,6 +765,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     all.sort((a, b) => b.z - a.z);
     const placed = [];
     for (const r of all) {
+      if (r === me && pit) { r.z = r.tz; r.lag = 0; r.brake = me.pitBrake; placed.push(r); continue; }
       let z = r.tz;
       for (const p of placed) {
         // 앞차 바로 뒤에 붙는 경우만 (앞차가 한꺼번에 뒤로 옮겨졌거나 이미 한참 앞이면 막지 않는다)
@@ -723,7 +783,8 @@ export function onboardView(world, circuit, myIds, race, running) {
     const curve = segAt(me.z).curve;
     steer += (curve * 0.09 + me.vx * 0.7 - steer) * Math.min(1, dt * 4);
     steer = clamp(steer, -1, 1);
-    camXs += (me.offset - camXs) * Math.min(1, dt * 2.5);
+    // 피트 장면에서는 카메라가 내 차를 바짝 따라간다 (옆으로 크게 움직여도 화면 밖으로 나가지 않게)
+    camXs += (me.offset - camXs) * Math.min(1, dt * (pit || Math.abs(me.offset - camXs) > 0.6 ? 12 : 2.5));
     bgX += curve * (speed / MAX) * dt * 60;
     me.brake = me.brake || slowing;
     updatePuffs(dt);
@@ -882,67 +943,219 @@ export function onboardView(world, circuit, myIds, race, running) {
     ctx.restore();
   }
 
-  // 피트 레인: 도로 오른쪽 옆 아스팔트 길 (들어가고 나오는 끝은 좁아진다) + 내 정비 구역 표시
-  function drawPitLane(s, z0, f) {
-    const a = Math.max(pitLane.z0, z0), b = Math.min(pitLane.z1, z0 + SEG);
+  // ---------- 피트 레인 ----------
+  // 구간 s 안의 거리 z 자리: cx 도로 가운데 x, y 바닥, w 도로 반폭(픽셀), k 1단위 크기(픽셀)
+  function segPt(s, z0, z) {
+    const t = (z - z0) / SEG;
+    const sc = s.p1.scale + (s.p2.scale - s.p1.scale) * t;
+    return { cx: s.p1.sx + (s.p2.sx - s.p1.sx) * t, y: s.p1.sy + (s.p2.sy - s.p1.sy) * t, w: s.p1.sw + (s.p2.sw - s.p1.sw) * t, k: (sc * W) / 2 };
+  }
+  // 바닥 띠: A~B 사이, 왼쪽·오른쪽 끝(도로 반폭 기준)
+  function band(A, B, l1, r1, l2, r2, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(A.cx + l1 * A.w, A.y); ctx.lineTo(A.cx + r1 * A.w, A.y);
+    ctx.lineTo(B.cx + r2 * B.w, B.y); ctx.lineTo(B.cx + l2 * B.w, B.y);
+    ctx.closePath(); ctx.fill();
+  }
+  // za~zb 사이 바닥 직사각형 (이 구간에 걸친 부분만)
+  function strip(s, z0, za, zb, l, r, color) {
+    const a = Math.max(za, z0), b = Math.min(zb, z0 + SEG);
+    if (a >= b) return;
+    band(segPt(s, z0, a), segPt(s, z0, b), l, r, l, r, color);
+  }
+  // 세운 벽면: 옆 자리 x, 높이 h1~h2 (세계 단위)
+  function face(A, B, x, h1, h2, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(A.cx + x * A.w, A.y - h1 * A.k); ctx.lineTo(B.cx + x * B.w, B.y - h1 * B.k);
+    ctx.lineTo(B.cx + x * B.w, B.y - h2 * B.k); ctx.lineTo(A.cx + x * A.w, A.y - h2 * A.k);
+    ctx.closePath(); ctx.fill();
+  }
+  // 피트 레인 안쪽·바깥쪽 끝과 입구·출구 흰 선 자리 (거리 z에서)
+  function pitEdges(z) {
+    const L = pitLane;
+    if (z < L.w0) { const t = smooth(L.e0, L.w0, z); return [1, 1.14 + (PIT.outer - 1.14) * t, 1 + (PIT.wall - 1) * t]; }
+    if (z <= L.w1) return [PIT.wall, PIT.outer, null];
+    const t = smooth(L.w1, L.x1, z);
+    return [1, PIT.outer - (PIT.outer - 1.14) * t, PIT.wall - (PIT.wall - 1) * t];
+  }
+  // 피트 레인 바닥: 입구에서 도로 오른쪽으로 갈라져 나와, 벽 옆을 따라가다가, 출구에서 다시 합류한다
+  function drawPitGround(s, z0, f) {
+    const L = pitLane;
+    const a = Math.max(L.e0, z0), b = Math.min(L.x1, z0 + SEG);
     if (a >= b || s.p1.cz <= CAM_DEPTH) return;
-    const t1 = (a - z0) / SEG, t2 = (b - z0) / SEG;
-    const taper = (z) => clamp(Math.min(z - pitLane.z0, pitLane.z1 - z) / (SEG * 10), 0, 1);
-    const at = (t) => ({ x: s.p1.sx + (s.p2.sx - s.p1.sx) * t, y: s.p1.sy + (s.p2.sy - s.p1.sy) * t, w: s.p1.sw + (s.p2.sw - s.p1.sw) * t });
-    const A = at(t1), B = at(t2);
-    const wa = 0.46 * taper(a), wb = 0.46 * taper(b);
-    const ca = 1.32 + wa, cb = 1.32 + wb;
-    quad(A.x + ca * A.w, A.y, wa * A.w, B.x + cb * B.w, B.y, wb * B.w, fogged(dim('#62656b'), f));
-    quad(A.x + 1.3 * A.w, A.y, 0.015 * A.w, B.x + 1.3 * B.w, B.y, 0.015 * B.w, fogged(dim('#e6e6e6'), f));
-    if (pitLane.boxZ !== null) {
-      const z1 = pitLane.boxZ - CAR_LEN * 0.15, z2 = pitLane.boxZ + CAR_LEN * 1.05;
-      const p1 = Math.max(z1, z0), p2 = Math.min(z2, z0 + SEG);
-      if (p1 < p2) {
-        const P = at((p1 - z0) / SEG), Q = at((p2 - z0) / SEG);
-        quad(P.x + PIT_X * P.w, P.y, 0.3 * P.w, Q.x + PIT_X * Q.w, Q.y, 0.3 * Q.w, fogged(dim(me.color), f));
-        quad(P.x + PIT_X * P.w, P.y, 0.24 * P.w, Q.x + PIT_X * Q.w, Q.y, 0.24 * Q.w, fogged(dim('#5a5d63'), f));
+    const asphalt = fogged(dim(scene.night ? '#4a4d53' : '#5d6066'), f);
+    const white = fogged(dim('#ececec'), f);
+    for (let i = 0; i < 3; i++) {
+      const za = a + ((b - a) * i) / 3, zb = a + ((b - a) * (i + 1)) / 3;
+      const A = segPt(s, z0, za), B = segPt(s, z0, zb), ea = pitEdges(za), eb = pitEdges(zb);
+      band(A, B, ea[0], ea[1], eb[0], eb[1], asphalt);
+      if (ea[2] !== null && eb[2] !== null) band(A, B, ea[2] - 0.02, ea[2] + 0.02, eb[2] - 0.02, eb[2] + 0.02, white);
+    }
+    if (b <= L.w0 || a >= L.w1) return;
+    // 벽 밑 띠, 빠른 줄과 정비 줄 사이 선, 제한 속도 시작·끝 선
+    strip(s, z0, L.w0, L.w1, PIT.wall, PIT.wall + 0.06, fogged(dim('#8d9096'), f));
+    if (Math.floor(z0 / SEG) % 2 === 0) strip(s, z0, L.w0, L.w1, PIT.split - 0.012, PIT.split + 0.012, white);
+    strip(s, z0, L.w0, L.w0 + SEG * 0.3, PIT.wall + 0.06, PIT.outer, white);
+    strip(s, z0, L.w1 - SEG * 0.3, L.w1, PIT.wall + 0.06, PIT.outer, white);
+    // 팀마다 정비 칸 (팀 색 테두리). 내 칸은 바닥이 팀 색이고 앞에 노란 정지 선
+    for (const g of L.garages) {
+      const za = g.zc - GARAGE_LEN * 0.42, zb = g.zc + GARAGE_LEN * 0.42;
+      if (zb < z0 || za > z0 + SEG) continue;
+      const c = fogged(dim(g.color), f);
+      if (g.mine) {
+        strip(s, z0, za, zb, PIT.split + 0.04, PIT.outer - 0.03, fogged(dim(tone(g.color, -0.45)), f));
+        strip(s, z0, L.boxZ + CAR_LEN * 0.95, L.boxZ + CAR_LEN * 1.02, PIT.box - 0.26, PIT.box + 0.26, fogged(dim('#ffd400'), f));
       }
+      strip(s, z0, za, zb, PIT.split + 0.04, PIT.split + 0.08, c);
+      strip(s, z0, za, zb, PIT.outer - 0.07, PIT.outer - 0.03, c);
+      strip(s, z0, za, za + SEG * 0.12, PIT.split + 0.04, PIT.outer - 0.03, c);
+      strip(s, z0, zb - SEG * 0.12, zb, PIT.split + 0.04, PIT.outer - 0.03, c);
     }
   }
 
-  // 피트 차고: 피트 레인 오른쪽 건물 (문이 열린 차고가 이어진다)
-  function drawGarage(s) {
-    const o = 2.3, GH = 1700;
-    const x1 = s.p1.sx + o * s.p1.sw, x2 = s.p2.sx + o * s.p2.sw;
-    const k1 = (s.p1.scale * W) / 2, k2 = (s.p2.scale * W) / 2;
-    const f = s.fogF;
+  // 피트 벽: 도로와 피트 레인 사이 콘크리트 벽 + 위 철망 (시작 끝은 노랑·검정 완충 블록)
+  function drawPitWall(s, z0, f) {
+    const L = pitLane;
+    const a = Math.max(L.w0, z0), b = Math.min(L.w1, z0 + SEG);
+    if (a >= b) return;
+    const A = segPt(s, z0, a), B = segPt(s, z0, b);
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
-    ctx.fillStyle = fogged(dim('#d5d8dc'), f);
-    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x2, s.p2.sy); ctx.lineTo(x2, s.p2.sy - GH * k2); ctx.lineTo(x1, s.p1.sy - GH * k1); ctx.closePath(); ctx.fill();
-    if (s.index % 3 !== 0) {
-      // 열린 차고 문 (안쪽은 어둡다)
-      ctx.fillStyle = fogged(scene.night ? '#2c2a26' : '#2a2d33', f);
-      ctx.beginPath(); ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x2, s.p2.sy); ctx.lineTo(x2, s.p2.sy - GH * 0.62 * k2); ctx.lineTo(x1, s.p1.sy - GH * 0.62 * k1); ctx.closePath(); ctx.fill();
+    face(A, B, PIT.wall, 320, 1150, `rgba(${scene.night ? '60,66,76' : '150,156,164'},${(0.32 * (1 - f * 0.6)).toFixed(3)})`);
+    face(A, B, PIT.wall, 0, 320, fogged(dim(Math.floor(a / (SEG * 2)) % 2 ? '#d4d6d9' : '#c3c6ca'), f));
+    face(A, B, PIT.wall, 1100, 1150, fogged(dim('#6d727a'), f));
+    if (a < L.w0 + SEG * 0.6) {
+      const C = segPt(s, z0, Math.min(b, L.w0 + SEG * 0.6));
+      face(A, C, PIT.wall, 0, 330, fogged(dim('#f2c230'), f));
+      face(A, C, PIT.wall, 110, 220, fogged(dim('#1b1d22'), f));
     }
-    ctx.fillStyle = fogged(dim(s.index % 6 < 3 ? me.color : '#9aa1ab'), f);
-    ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - GH * 0.78 * k1); ctx.lineTo(x2, s.p2.sy - GH * 0.78 * k2); ctx.lineTo(x2, s.p2.sy - GH * 0.9 * k2); ctx.lineTo(x1, s.p1.sy - GH * 0.9 * k1); ctx.closePath(); ctx.fill();
+    if (Math.floor(z0 / SEG) % 3 === 0) {
+      ctx.strokeStyle = fogged(dim('#6d727a'), f); ctx.lineWidth = Math.max(1, 30 * A.k);
+      ctx.beginPath(); ctx.moveTo(A.cx + PIT.wall * A.w, A.y - 320 * A.k); ctx.lineTo(A.cx + PIT.wall * A.w, A.y - 1150 * A.k); ctx.stroke();
+    }
     ctx.restore();
   }
 
-  // 정비하는 사람들 (팀 색 옷), 바퀴를 들고 있다
-  function drawCrew(cx, cy, cw, color) {
-    const h = cw * 0.42, w = cw * 0.09;
-    const spots = [[-0.62, 0], [0.62, 0], [-0.55, -0.32], [0.55, -0.32], [0, 0.12]];
-    const bob = Math.sin(performance.now() / 90) * h * 0.03;
-    spots.forEach(([dx, dy], i) => {
-      const x = cx + dx * cw, y = cy + dy * h + (i % 2 ? bob : -bob);
-      ctx.fillStyle = color;
-      ctx.fillRect(x - w / 2, y - h * 0.75, w, h * 0.55);
-      ctx.fillStyle = '#1b1d22';
-      ctx.fillRect(x - w / 2, y - h * 0.22, w * 0.42, h * 0.22);
-      ctx.fillRect(x + w * 0.08, y - h * 0.22, w * 0.42, h * 0.22);
-      ctx.fillStyle = '#f2f2f2';
-      ctx.beginPath(); ctx.arc(x, y - h * 0.85, w * 0.42, 0, Math.PI * 2); ctx.fill();
-      if (i < 2) {
-        ctx.fillStyle = '#141414';
-        ctx.beginPath(); ctx.arc(x + dx * w * 1.2, y - h * 0.4, w * 0.75, 0, Math.PI * 2); ctx.fill();
+  // 차고 건물: 팀마다 문이 열린 차고 (안쪽 불빛, 문 위에 팀 색 띠). 로고 없음
+  function drawGarages(s, z0, f) {
+    const L = pitLane;
+    const a = Math.max(L.w0, z0), b = Math.min(L.w1, z0 + SEG);
+    if (a >= b) return;
+    const GH = 1900;
+    const A = segPt(s, z0, a), B = segPt(s, z0, b);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    face(A, B, PIT.garage, 0, GH, fogged(dim('#cfd3d8'), f));
+    face(A, B, PIT.garage, GH * 0.9, GH, fogged(dim('#8e949c'), f));
+    for (const g of L.garages) {
+      const za = Math.max(a, g.zc - GARAGE_LEN * 0.44), zb = Math.min(b, g.zc + GARAGE_LEN * 0.44);
+      if (za >= zb) continue;
+      const P = segPt(s, z0, za), Q = segPt(s, z0, zb);
+      face(P, Q, PIT.garage, 0, GH * 0.62, fogged(scene.night ? '#4b463d' : '#3a3d44', f));
+      face(P, Q, PIT.garage, GH * 0.5, GH * 0.62, fogged(scene.night ? '#f3e3b8' : '#e9ecef', f));
+      face(P, Q, PIT.garage, GH * 0.68, GH * 0.82, fogged(dim(g.color), f));
+      face(P, Q, PIT.garage, GH * 0.82, GH * 0.86, fogged(dim(g.color2), f));
+    }
+    ctx.restore();
+  }
+
+  // 사람 한 명 (정비사): 팀 색 옷, 흰 헬멧. x,y 발 자리, h 키(픽셀). tyre: 든 타이어 줄 색, crouch: 쪼그려 앉음
+  function drawPerson(x, y, h, color, tyre = null, crouch = false) {
+    const w = h * 0.24, body = crouch ? h * 0.62 : h;
+    ctx.fillStyle = '#1b1d22';
+    ctx.fillRect(x - w * 0.45, y - body * 0.42, w * 0.38, body * 0.42);
+    ctx.fillRect(x + w * 0.07, y - body * 0.42, w * 0.38, body * 0.42);
+    ctx.fillStyle = color;
+    ctx.fillRect(x - w / 2, y - body * 0.82, w, body * 0.44);
+    ctx.fillStyle = '#f4f4f4';
+    ctx.beginPath(); ctx.arc(x, y - body * 0.9, w * 0.4, 0, Math.PI * 2); ctx.fill();
+    if (tyre) {
+      const r = h * 0.2;
+      ctx.fillStyle = '#141414';
+      ctx.beginPath(); ctx.arc(x, y - body * 0.55, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = tyre; ctx.lineWidth = Math.max(1, r * 0.22);
+      ctx.beginPath(); ctx.arc(x, y - body * 0.55, r * 0.68, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // 피트 레인 물건: 제한 속도 표지판, 다른 팀 차고 앞 정비사, 내 칸에서 기다리는 정비사, 내 칸 신호등
+  function drawPitProps(s, z0, f) {
+    const L = pitLane;
+    const inSeg = (z) => z >= z0 && z < z0 + SEG;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    ctx.globalAlpha = 1 - f * 0.7;
+    const signZ = L.w0 - SEG * 2;
+    if (inSeg(signZ)) {
+      const P = segPt(s, z0, signZ), x = P.cx + (PIT.outer + 0.12) * P.w, r = 260 * P.k;
+      ctx.fillStyle = '#6b7078'; ctx.fillRect(x - 35 * P.k, P.y - 1500 * P.k, 70 * P.k, 1500 * P.k);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, P.y - 1500 * P.k, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#d9302a'; ctx.lineWidth = Math.max(1, r * 0.2);
+      ctx.beginPath(); ctx.arc(x, P.y - 1500 * P.k, r * 0.88, 0, Math.PI * 2); ctx.stroke();
+      if (r > 6) {
+        ctx.fillStyle = '#111'; ctx.font = `bold ${Math.round(r * 0.9)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(PIT_KMH), x, P.y - 1500 * P.k);
       }
+    }
+    for (const g of L.garages) {
+      if (g.mine) continue;
+      for (const dz of [-0.22, 0.25]) {
+        const z = g.zc + dz * GARAGE_LEN;
+        if (!inSeg(z)) continue;
+        const P = segPt(s, z0, z);
+        drawPerson(P.cx + (PIT.outer - 0.08) * P.w, P.y, 640 * P.k, dim(g.color));
+      }
+    }
+    // 내 칸: 정비 전·후에는 양옆에 서서 기다린다 (정비 중에는 차 옆에 따로 그린다)
+    const stopping = pit && pit.p >= PP.stop && pit.p < PP.go;
+    if (!stopping) {
+      const spots = [[0.15, PIT.split + 0.1], [0.85, PIT.split + 0.1], [0.15, PIT.outer - 0.1], [0.85, PIT.outer - 0.1], [1.25, PIT.box]];
+      spots.forEach(([dz, x], i) => {
+        const z = L.boxZ + dz * CAR_LEN;
+        if (!inSeg(z)) return;
+        if (i === 4 && pit && pit.p >= PP.go) return; // 앞에 선 사람은 출발할 때 비켜 있다
+        const P = segPt(s, z0, z);
+        drawPerson(P.cx + x * P.w, P.y, 640 * P.k, dim(me.color), i < 4 ? (pit && pit.p >= PP.go ? null : pit && pit.newColor) : null);
+      });
+    }
+    // 신호등: 정비 끝나기 전 빨강, 출발할 때 초록
+    const lz = L.boxZ + CAR_LEN * 1.4;
+    if (inSeg(lz)) {
+      const P = segPt(s, z0, lz), x = P.cx + (PIT.outer - 0.02) * P.w;
+      ctx.fillStyle = '#4b5058'; ctx.fillRect(x - 30 * P.k, P.y - 1300 * P.k, 60 * P.k, 1300 * P.k);
+      ctx.fillStyle = '#16181c'; ctx.fillRect(x - 130 * P.k, P.y - 1650 * P.k, 260 * P.k, 380 * P.k);
+      const green = !pit || pit.p >= PP.go;
+      ctx.fillStyle = green ? '#2c2f33' : '#ff2a1a';
+      ctx.beginPath(); ctx.arc(x, P.y - 1560 * P.k, 80 * P.k, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = green ? '#36e05a' : '#2c2f33';
+      ctx.beginPath(); ctx.arc(x, P.y - 1370 * P.k, 80 * P.k, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 정비 중: 앞바퀴 정비사(차 뒤에 가려짐)·뒷바퀴 정비사·타이어 든 사람·뒤 잭. q: 정비 진행 0~1
+  // 헌 타이어(지난 타이어 색 줄)를 빼서 옆으로 나르고, 새 타이어(새 타이어 색 줄)를 가져온다
+  function drawStopCrew(cx, cy, cw, q, front) {
+    const ch = (cw * SPR_H) / SPR_W, h = cw * 0.62, col = me.color;
+    const swap = q < 0.45 ? smooth(0.08, 0.4, q) : 1 - smooth(0.5, 0.82, q); // 타이어 든 사람이 옆으로 나간 정도
+    const tyre = q < 0.45 ? pit.oldColor : pit.newColor;
+    const away = q > 0.9;
+    if (front) {
+      [-1, 1].forEach((sd) => {
+        drawPerson(cx + sd * (0.5 + (away ? 0.25 : 0)) * cw, cy - ch * 0.5, h * 0.82, col, null, !away);
+        drawPerson(cx + sd * (0.82 + swap * 0.3) * cw, cy - ch * 0.46, h * 0.82, col, q > 0.08 && q < 0.86 ? tyre : null);
+      });
+      return;
+    }
+    [-1, 1].forEach((sd) => {
+      drawPerson(cx + sd * (0.92 + swap * 0.4) * cw, cy + ch * 0.06, h, col, q > 0.08 && q < 0.86 ? tyre : null);
+      drawPerson(cx + sd * (0.6 + (away ? 0.3 : 0)) * cw, cy + ch * 0.02, h, col, null, !away);
     });
+    if (!away) {
+      ctx.fillStyle = '#c8ccd2';
+      ctx.fillRect(cx - cw * 0.015, cy - ch * 0.04, cw * 0.03, ch * 0.3);
+      drawPerson(cx, cy + ch * 0.3, h * 0.8, col, null, true);
+    }
   }
 
   // 그리드 칸·출발선 (도로 위에 그린다)
@@ -1027,7 +1240,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     const camY = GRID_CAM_H + (CAMH - GRID_CAM_H) * kc + hill(base.index + basePct);
     const camX = camXs * ROAD * kc;
     if (grid && camBlend >= 1 && camPos > grid.max) grid = null;
-    if (pitLane && !pit && camPos > pitLane.z1) pitLane = null;
+    if (pitLane && !pit && camPos > pitLane.x1) pitLane = null;
     let x = 0;
     let dx = -(base.curve * basePct);
     let maxy = H;
@@ -1067,7 +1280,7 @@ export function onboardView(world, circuit, myIds, race, running) {
         quad(s.p1.sx + s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx + s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
       }
       if (grid && z0 + SEG > grid.min && z0 < grid.max) drawDecals(s, z0, f);
-      if (pitLane && z0 + SEG > pitLane.z0 && z0 < pitLane.z1) drawPitLane(s, z0, f);
+      if (pitLane && z0 + SEG > pitLane.e0 && z0 < pitLane.x1) drawPitGround(s, z0, f);
       if (s.skid !== undefined) {
         const sa = `rgba(28,28,32,${(0.32 * (1 - f)).toFixed(3)})`;
         [0, 0.2].forEach((d0) => {
@@ -1082,12 +1295,15 @@ export function onboardView(world, circuit, myIds, race, running) {
       const s = drawn[m];
       if (s.p1.cz <= CAM_DEPTH) continue;
       const z0 = (baseAbs + m) * SEG;
-      const inPitZone = pitLane && z0 + SEG > pitLane.z0 && z0 < pitLane.z1;
+      const inPitZone = pitLane && z0 + SEG > pitLane.e0 && z0 < pitLane.x1;
       if (s.fence && s.p2.cz > CAM_DEPTH && !(inPitZone && s.fence > 0)) drawFence(s, s.fence);
-      if (scene.wall && s.p2.cz > CAM_DEPTH) { drawWall(s, -1); drawWall(s, 1); }
-      if (inPitZone && s.p2.cz > CAM_DEPTH) { if (!scene.wall) drawWall(s, 1, 1.27); drawGarage(s); }
+      if (scene.wall && s.p2.cz > CAM_DEPTH) { drawWall(s, -1); if (!inPitZone) drawWall(s, 1); }
       if (grid && grid.startZ >= z0 && grid.startZ < z0 + SEG) drawStartLights(s);
-      for (const sp of s.sprites) if (!(inPitZone && sp.offset > 1.2 && sp.offset < 3)) drawSprite(sp, s.p1.sx + (s.p1.scale * sp.offset * ROAD * W) / 2, s.p1.sy, s.p1.scale, s.clip);
+      for (const sp of s.sprites) if (!(inPitZone && sp.offset > 1.1 && sp.offset < 3.4)) drawSprite(sp, s.p1.sx + (s.p1.scale * sp.offset * ROAD * W) / 2, s.p1.sy, s.p1.scale, s.clip);
+      if (inPitZone && s.p2.cz > CAM_DEPTH) { drawGarages(s, z0, s.fogF); drawPitProps(s, z0, s.fogF); }
+      // 피트 벽은 도로 위 차들보다 앞(카메라 쪽)에 있다: 다른 차 → 벽 → 내 차 순서로 그린다
+      let wallDone = !(inPitZone && s.p2.cz > CAM_DEPTH);
+      const wallNow = () => { if (!wallDone) { wallDone = true; drawPitWall(s, z0, s.fogF); } };
       // 같은 구간 안에서는 먼 차부터
       s.cars.sort((a, b) => b.z - a.z);
       for (const c of s.cars) {
@@ -1099,14 +1315,18 @@ export function onboardView(world, circuit, myIds, race, running) {
         ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
         const cw = (sc * CAR_W * W) / 2;
         if (c === me) {
+          wallNow();
+          const stopQ = pit && pit.p >= PP.stop && pit.p < PP.go ? (pit.p - PP.stop) / (PP.go - PP.stop) : -1;
+          if (stopQ >= 0) drawStopCrew(cx, cy, cw, stopQ, true);
+          const lift = stopQ > 0.06 && stopQ < 0.9 ? cw * 0.03 : 0;
           const bounce = Math.sin(performance.now() / 70) * (speed / MAX) * cw * 0.003;
-          ctx.translate(cx, cy + bounce);
+          ctx.translate(cx, cy + bounce - lift);
           ctx.rotate(steer * 0.035);
           drawCar(0, 0, cw, c);
           ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
           drawPuffs(cx, cy, cw);
           if (camBlend < 1) drawMeMarker(cx, cy - (cw * SPR_H) / SPR_W, 1 - camBlend);
-          if (pit && pit.phase === 'stop') drawCrew(cx, cy, cw, c.color);
+          if (stopQ >= 0) drawStopCrew(cx, cy, cw, stopQ, false);
           ctx.restore();
           continue;
         }
@@ -1120,6 +1340,7 @@ export function onboardView(world, circuit, myIds, race, running) {
         }
         ctx.restore();
       }
+      wallNow();
     }
     // 젖은 노면: 화면 전체를 흐리고 어둡게
     if (wet > 0) {
