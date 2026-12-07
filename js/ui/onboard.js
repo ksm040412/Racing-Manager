@@ -364,6 +364,25 @@ function carSprite(color, color2, me, brake) {
  * - refresh: 랩이 끝날 때마다 부른다. durationMs 동안 차들이 새 간격으로 달려간다.
  * - running(): 레이스가 진행 중인지 (일시정지면 화면도 멈춘다)
  */
+// 둥근 번짐 그림 (물보라·불빛). 한 번 그려 두고 크기·투명도만 바꿔 쓴다 (프레임마다 그라데이션을 만들면 느리다)
+const blobCache = new Map();
+function blob(rgb, core = 0) {
+  const key = rgb + core;
+  let c = blobCache.get(key);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, `rgba(${rgb},1)`);
+    if (core) rg.addColorStop(core, `rgba(${rgb},0.5)`);
+    rg.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    blobCache.set(key, c);
+  }
+  return c;
+}
+
 // 세이프티카 그림 (뒤에서 본 은색 쿠페, 지붕 경광등은 그릴 때 깜빡인다). 로고 없음
 let scSpriteCache = null;
 function scSprite() {
@@ -481,7 +500,13 @@ export function onboardView(world, circuit, myIds, race, running) {
   let leaderV = null; // 선두 차 (세이프티카가 그 앞을 달린다)
   let safety = null; // 세이프티카 { sc, z, offset, alpha, leaving, t, visible }
   let flag = null; // 체커기 { t0, pos }
-  let wet = 0;
+  let wet = 0; // 화면 속 노면 젖음 0~1 (계산 결과 쪽으로 천천히 바뀐다)
+  let wetTarget = 0;
+  let rainK = 0; // 화면 속 비 세기 0~1 (약한 비 0.55, 강한 비 1)
+  let rainTarget = 0;
+  let lastRain = null;
+  const drops = []; // 빗줄기 (화면 좌표)
+  const lens = []; // 카메라에 맺힌 물방울
   let toastT = 0;
   let active = true;
   let raf = 0;
@@ -588,7 +613,15 @@ export function onboardView(world, circuit, myIds, race, running) {
     scOn = sc;
     lastPos = meCar ? meCar.position : null;
     lastLap = state.lap;
-    wet = weatherNow(world, state).wetness / 100;
+    const wx = weatherNow(world, state);
+    wetTarget = wx.wetness / 100;
+    rainTarget = state.finished ? rainTarget : wx.rain >= 2 ? 1 : wx.rain >= 1 ? 0.55 : 0;
+    if (!run) { wet = wetTarget; rainK = rainTarget; }
+    // 비 알림 (비가 오기 시작·강해짐·약해짐·그침)
+    if (run && lastRain !== null && wx.rain !== lastRain) {
+      showToast(lastRain === 0 ? '🌧 비가 내리기 시작해요' : wx.rain === 0 ? '비가 그쳤어요' : wx.rain > lastRain ? '🌧 비가 강해졌어요' : '비가 약해졌어요');
+    }
+    lastRain = wx.rain;
     // 순위·간격·타이어 글
     const rows = getLiveStandings(state);
     const i = rows.findIndex((r) => r.car.driverId === me.id);
@@ -863,6 +896,10 @@ export function onboardView(world, circuit, myIds, race, running) {
       }
       if (safety) { safety.brake = speed < MAX * 0.5; safety.lz = L ? L.z : undefined; }
     }
+    // 5-3) 비·노면: 계산 결과 쪽으로 천천히 (갑자기 바뀌지 않게)
+    rainK += clamp(rainTarget - rainK, -dt * 0.5, dt * 0.5);
+    wet += clamp(wetTarget - wet, -dt * 0.25, dt * 0.25);
+    updateRain(dt);
     // 6) 내 차 기울기·카메라·배경
     const curve = segAt(me.z).curve;
     steer += (curve * 0.09 + me.vx * 0.7 - steer) * Math.min(1, dt * 4);
@@ -875,13 +912,33 @@ export function onboardView(world, circuit, myIds, race, running) {
     speedText.textContent = `${Math.round((mySpeed / MAX) * KMH)} km/h`;
   }
 
+  // 빗줄기: 위에서 떨어지며, 차가 앞으로 가니 화면 가운데(소실점)에서 바깥으로 퍼진다
+  function updateRain(dt) {
+    const want = Math.round(170 * rainK * (W > 700 ? 1.3 : 1));
+    while (drops.length < want) drops.push({ x: rnd() * W, y: rnd() * H, v: 0.8 + rnd() * 0.6, l: 0.6 + rnd() * 0.8 });
+    if (drops.length > want) drops.length = want;
+    const sp = speed / MAX;
+    for (const d of drops) {
+      const fall = H * (1.1 + sp * 0.9) * d.v;
+      const out = (d.x - W / 2) * (0.5 + sp * 1.6) * d.v;
+      d.x += (out - steer * W * 0.25) * dt;
+      d.y += (fall + Math.abs(d.y - CY * 0.6) * sp * 0.8) * dt;
+      d.dx = out * 0.045 * d.l; d.dy = fall * 0.045 * d.l;
+      if (d.y > H + 20 || d.x < -40 || d.x > W + 40) { d.x = W / 2 + (rnd() - 0.5) * W * 1.1; d.y = -rnd() * H * 0.3; }
+    }
+    // 카메라 물방울 (강한 비일수록 자주), 천천히 흐려진다
+    if (rainK > 0.3 && rnd() < dt * 3 * rainK && lens.length < 10) lens.push({ x: rnd() * W, y: rnd() * H * 0.8, r: 4 + rnd() * 9, life: 0, max: 1.2 + rnd() * 1.5 });
+    for (let j = lens.length - 1; j >= 0; j--) { lens[j].life += dt; lens[j].y += dt * 6; if (lens[j].life > lens[j].max) lens.splice(j, 1); }
+  }
+
   function updatePuffs(dt) {
     const sp = speed / MAX;
-    let chance = sp > 0.4 ? (0.25 + Math.abs(steer) * 1.2 + (me.brake ? 0.8 : 0) + wet * 2) * dt * 30 : 0;
+    // 비 올 때는 덩어리를 크게 하는 대신 개수는 줄인다 (많이 그리면 느려진다). 최대 36개
+    let chance = sp > 0.4 && puffs.length < 36 ? (0.25 + Math.abs(steer) * 1.2 + (me.brake ? 0.8 : 0) + wet * 0.8) * dt * 30 : 0;
     while (chance > 0) {
       if (rnd() < chance) {
         const side = rnd() < 0.5 ? -1 : 1;
-        puffs.push({ x: side * 0.4, y: -0.02, vx: side * (0.08 + rnd() * 0.18) - steer * 0.15, vy: 0.02 + rnd() * 0.05, life: 0, max: 0.7 + rnd() * 0.5, r: 0.05 + rnd() * 0.04 });
+        puffs.push({ x: side * 0.4, y: -0.02, vx: side * (0.08 + rnd() * 0.18) - steer * 0.15, vy: 0.02 + rnd() * 0.05 + wet * 0.06, life: 0, max: 0.7 + rnd() * 0.5 + wet * 0.5, r: 0.05 + rnd() * 0.04 + wet * 0.07 });
       }
       chance -= 1;
     }
@@ -929,7 +986,36 @@ export function onboardView(world, circuit, myIds, race, running) {
     if (cw < 14) { ctx.fillStyle = c.color; ctx.fillRect(cx - cw / 2, by - h * 0.6, cw, h * 0.6); return; }
     ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath(); ctx.ellipse(cx, by - h * 0.01, cw * 0.56, h * 0.06, 0, 0, Math.PI * 2); ctx.fill();
+    // 젖은 노면: 차 아래로 팀 색이 흐릿하게 비친다
+    if (wet > 0.2) {
+      const rh = h * 0.7 * wet;
+      ctx.fillStyle = c.color;
+      ctx.globalAlpha = 0.22 * wet;
+      ctx.fillRect(cx - cw * 0.36, by, cw * 0.72, rh * 0.45);
+      ctx.globalAlpha = 0.1 * wet;
+      ctx.fillRect(cx - cw * 0.3, by + rh * 0.45, cw * 0.6, rh * 0.55);
+      ctx.globalAlpha = 1;
+    }
     ctx.drawImage(carSprite(c.color, c.color2, c.me, c.brake), cx - cw / 2, by - h, cw, h);
+    // 젖은 노면: 뒤 빨간 레인 라이트가 깜빡인다
+    if (wet > 0.3 && Math.floor(performance.now() / 160 + (c.bias || 0) * 20) % 2 === 0) {
+      const ly = by - h * 0.43, r = Math.max(2, cw * 0.05) * 3;
+      ctx.drawImage(blob('255,60,50', 0.3), cx - r, ly - r, r * 2, r * 2);
+    }
+  }
+  // 물보라: 젖은 노면에서 뒷바퀴 뒤로 하얀 물안개 (빠를수록 크다)
+  function drawSpray(cx, by, cw) {
+    const h = (cw * SPR_H) / SPR_W, k = wet * Math.min(1, speed / (MAX * 0.5));
+    if (k < 0.05 || cw < 10) return;
+    ctx.globalAlpha = 0.12 + 0.3 * k;
+    ctx.imageSmoothingQuality = 'low'; // 번짐은 부드러운 그림이라 빠른 확대로 충분하다
+    const img = blob('215,222,230');
+    [[-0.34, -0.15, 0.42], [0.34, -0.15, 0.42], [0, -0.45, 0.6]].forEach(([ox, oy, rr]) => {
+      const x = cx + ox * cw, y = by + oy * h, r = cw * rr * (0.6 + 0.7 * k);
+      ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
+    });
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingQuality = 'high';
   }
   function drawSprite(sp, x, y, scale, clip) {
     let px = scale * W / 2;
@@ -1309,6 +1395,30 @@ export function onboardView(world, circuit, myIds, race, running) {
     ctx.restore();
   }
 
+  // 비: 지평선 쪽 물안개, 빗줄기, 카메라 물방울
+  function drawRain() {
+    const hz = ctx.createLinearGradient(0, 0, 0, H);
+    const fogC = scene.night ? '40,46,56' : '170,178,190';
+    hz.addColorStop(0, `rgba(${fogC},${(0.25 * rainK).toFixed(3)})`);
+    hz.addColorStop(clamp(CY / H, 0.05, 0.9), `rgba(${fogC},${(0.4 * rainK).toFixed(3)})`);
+    hz.addColorStop(1, `rgba(${fogC},0)`);
+    ctx.fillStyle = hz; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = scene.night ? 'rgba(170,185,205,0.38)' : 'rgba(225,232,242,0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (const d of drops) {
+      if (d.dx === undefined) continue;
+      ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.dx, d.y - d.dy);
+    }
+    ctx.stroke();
+    const dropImg = blob('235,240,248', 0.55);
+    for (const l of lens) {
+      ctx.globalAlpha = 0.3 * (1 - l.life / l.max);
+      ctx.drawImage(dropImg, l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // 체커기: 화면 위쪽에 펄럭이는 흑백 바둑판 깃발 + "체커기 · P3 완주"
   function drawFlag() {
     const t = (performance.now() - flag.t0) / 1000;
@@ -1370,19 +1480,26 @@ export function onboardView(world, circuit, myIds, race, running) {
   }
 
   function drawPuffs(cx, by, pw) {
+    const img = blob('225,225,222');
+    ctx.imageSmoothingQuality = 'low';
     puffs.forEach((p) => {
-      const a = 0.4 * (1 - p.life / p.max);
+      ctx.globalAlpha = 0.4 * (1 - p.life / p.max);
       const px = cx + p.x * pw, py = by + p.y * pw, r = p.r * pw;
-      const rg = ctx.createRadialGradient(px, py, 0, px, py, r);
-      rg.addColorStop(0, `rgba(225,225,222,${a.toFixed(3)})`); rg.addColorStop(1, 'rgba(225,225,222,0)');
-      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      ctx.drawImage(img, px - r, py - r, r * 2, r * 2);
     });
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingQuality = 'high';
   }
 
   const buckets = [];
   for (let m = 0; m < DRAW; m++) buckets.push([]);
   function render() {
     drawBackdrop(ctx, W, H, CY, bgX, scene);
+    // 비: 하늘과 먼 배경을 어둡고 흐리게 (도로·차는 그 위에 그린다)
+    if (rainK > 0) {
+      ctx.fillStyle = `rgba(${scene.night ? '20,24,30' : '96,104,116'},${(0.55 * rainK).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
     // 카메라는 내 차 뒤에 있다. 내 차도 다른 차와 같은 방법으로 그려서 크기·위치가 맞는다
     // 출발 전에는 그리드 맨 뒤 높은 곳에서 보고, 출발하면 내 차 뒤로 내려온다
     const kc = ease(camBlend);
@@ -1491,22 +1608,22 @@ export function onboardView(world, circuit, myIds, race, running) {
           continue;
         }
         drawCar(cx, cy, cw, c);
-        if (cw > 50 && started && (c.brake || Math.abs(segAt(c.z).curve) > 1 || wet > 0.2)) {
-          [-0.42, 0.42].forEach((o) => {
-            const rg = ctx.createRadialGradient(cx + o * cw, cy, 0, cx + o * cw, cy, cw * 0.18);
-            rg.addColorStop(0, 'rgba(225,225,222,0.35)'); rg.addColorStop(1, 'rgba(225,225,222,0)');
-            ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(cx + o * cw, cy, cw * 0.18, 0, Math.PI * 2); ctx.fill();
-          });
+        if (wet > 0.15 && started) drawSpray(cx, cy, cw);
+        else if (cw > 50 && started && (c.brake || Math.abs(segAt(c.z).curve) > 1)) {
+          ctx.globalAlpha = 0.35;
+          [-0.42, 0.42].forEach((o) => ctx.drawImage(blob('225,225,222'), cx + o * cw - cw * 0.18, cy - cw * 0.18, cw * 0.36, cw * 0.36));
+          ctx.globalAlpha = 1;
         }
         ctx.restore();
       }
       wallNow();
     }
-    // 젖은 노면: 화면 전체를 흐리고 어둡게
+    // 젖은 노면: 화면 전체를 조금 어둡게
     if (wet > 0) {
-      ctx.fillStyle = `rgba(70,80,92,${(0.3 * Math.min(1, wet)).toFixed(3)})`;
+      ctx.fillStyle = `rgba(70,80,92,${(0.16 * Math.min(1, wet)).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
     }
+    if (rainK > 0) drawRain();
     if (flag) drawFlag();
   }
 
