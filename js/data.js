@@ -111,7 +111,7 @@ export function validateWorld(world) {
   const rc = world.balance?.racecraft;
   if (!rc) err('balance.racecraft: 더티에어·DRS·스타트·실수 수치가 필요해요');
   else {
-    for (const key of ['window', 'dirtyAirLoss', 'dirtyAirWear', 'slipGain', 'slipPassBonus', 'drsFromLap', 'drsGain', 'drsPassBonus', 'drsWetLimit', 'backOffGap', 'startBase', 'startSd', 'startPerPoint', 'badStartChance', 'badStartWetFactor', 'badStartLossMin', 'badStartLossMax', 'firstLapPassFactor', 'lightsStep', 'lightsHoldMin', 'lightsHoldMax', 'reactionMin', 'reactionRef', 'reactionPerSecond', 'reactionMaxGain', 'reactionMaxLoss', 'jumpStartPenalty', 'mistakeBase', 'mistakeWetFactor', 'mistakePressureFactor', 'mistakeLossMin', 'mistakeLossMax', 'lateBrakeLossMin', 'lateBrakeLossMax']) {
+    for (const key of ['window', 'dirtyAirLoss', 'dirtyAirWear', 'slipGain', 'slipPassBonus', 'drsFromLap', 'drsGain', 'drsPassBonus', 'drsZoneBase', 'drsZoneStep', 'drsWetLimit', 'backOffGap', 'startBase', 'startSd', 'startPerPoint', 'badStartChance', 'badStartWetFactor', 'badStartLossMin', 'badStartLossMax', 'firstLapPassFactor', 'lightsStep', 'lightsHoldMin', 'lightsHoldMax', 'reactionMin', 'reactionRef', 'reactionPerSecond', 'reactionMaxGain', 'reactionMaxLoss', 'jumpStartPenalty', 'mistakeBase', 'mistakeWetFactor', 'mistakePressureFactor', 'mistakeLossMin', 'mistakeLossMax', 'lateBrakeLossMin', 'lateBrakeLossMax']) {
       if (!isNum(rc[key]) || rc[key] < 0) err(`balance.racecraft.${key}: 0 이상의 숫자가 필요해요`);
     }
     for (const key of ['startModePace', 'badStartModeFactor', 'mistakeModeFactor', 'lateBrakeBonus', 'lateBrakeFail']) {
@@ -408,7 +408,7 @@ export function validateWorld(world) {
     if (c.scene !== undefined && (!['desert', 'city', 'green', 'mountain'].includes(c.scene?.theme) || typeof c.scene.night !== 'boolean')) {
       err(`${label}: 배경(scene)은 theme(desert/city/green/mountain)과 night(true/false)가 있어야 해요`);
     }
-    // 서킷 특징 (온보드 그림용): 높이 elev [맵 점, m], features (터널·뱅크·물가·성벽·네온·다리·랜드마크·코너 이름)
+    // 서킷 특징 (온보드 그림용): 높이 elev [맵 점, m], features (터널·뱅크·물가·성벽·네온·다리·랜드마크)
     const n = Array.isArray(c.map) ? c.map.length : 0;
     const okAt = (v) => isNum(v) && v >= 0 && v < n;
     if (c.elev !== undefined && (!Array.isArray(c.elev) || c.elev.length < 2 || !c.elev.every((e) => Array.isArray(e) && okAt(e[0]) && isNum(e[1]) && Math.abs(e[1]) <= 150))) {
@@ -416,14 +416,15 @@ export function validateWorld(world) {
     }
     for (const f of c.features || []) {
       const range = ['tunnel', 'bank', 'water', 'castle', 'neon'].includes(f.type);
-      const point = ['bridge', 'landmark', 'corner'].includes(f.type);
+      const point = ['bridge', 'landmark'].includes(f.type);
       const ok = (range && okAt(f.from) && okAt(f.to)) || (point && okAt(f.at));
       const extra = (f.type !== 'bank' || (isNum(f.deg) && f.deg > 0 && f.deg <= 30))
         && (!['water', 'landmark'].includes(f.type) || f.side === 1 || f.side === -1)
-        && (f.type !== 'landmark' || ['wheel', 'tower', 'stadium', 'sphere', 'oldbank', 'dunes'].includes(f.kind))
-        && (f.type !== 'corner' || (typeof f.name === 'string' && f.name.length > 0 && f.name.length <= 20));
+        && (f.type !== 'landmark' || ['wheel', 'tower', 'stadium', 'sphere', 'oldbank', 'dunes'].includes(f.kind));
       if (!ok || !extra) err(`${label}: 서킷 특징 ${JSON.stringify(f)}이(가) 잘못됐어요`);
     }
+    if (!Number.isInteger(c.drsZones) || c.drsZones < 1 || c.drsZones > 4) err(`${label}: DRS 구간 수(drsZones)는 1~4 정수여야 해요`);
+    if (c.drsAt !== undefined && (!Array.isArray(c.drsAt) || c.drsAt.length !== c.drsZones || !c.drsAt.every((v) => isNum(v) && v >= 0 && v < (Array.isArray(c.map) ? c.map.length : 0)))) err(`${label}: drsAt은 DRS 구간 수만큼의 맵 점 번호여야 해요`);
     if (isNum(c.powerWeight) && isNum(c.aeroWeight) && c.powerWeight + c.aeroWeight > 1) {
       err(`${label}: 파워+공력 가중치 합이 1을 넘어요`);
     }
