@@ -32,6 +32,8 @@ import {
   setPitGame,
   requestPit,
   pitRequestOdds,
+  setStayOut,
+  teamScPitLikely,
   controlledCar,
   driverPauseReason,
 } from '../sim/race.js';
@@ -228,9 +230,10 @@ export function renderRace(ctx) {
 
   // 세로 화면: 맵 → 조작 → 순위 → 레이더 → 사건 기록 (한 줄로, CSS order)
   // 가로 화면: 왼쪽(맵·순위) / 오른쪽(조작·레이더·사건 기록)
-  root.appendChild(box('race-layout',
+  const layout = box(`race-layout${onboard ? ' race-layout-ob' : ''}`,
     box('race-col race-col-main', mapPanel, standingsPanel),
-    box('race-col race-col-side', controlPanel, radar.node, logPanel)));
+    box('race-col race-col-side', controlPanel, radar.node, logPanel));
+  root.appendChild(layout);
 
   // 판단 칸 (자동 멈춤 때 화면 아래쪽에 고정)
   const decisionBox = box('decision-sheet');
@@ -412,7 +415,7 @@ export function renderRace(ctx) {
     const nameOf = (id) => world.tyres.compounds[id].name;
     const parts = [box('decision-head',
       el('strong', 'decision-title', decisionTitle(world, dp)),
-      el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 세이프티카 때 들어가면 시간을 덜 잃어요. 피트인하고 싶으면 팀에 요청한 뒤 ▶ 계속을 누르세요.`))];
+      el('span', 'decision-sub', `랩 ${dp.lap}에서 멈췄어요. 세이프티카 때 들어가면 시간을 덜 잃어요. 들어가고 싶으면 📻 피트 요청, 들어가기 싫으면 🚫 밖에 남기를 누른 뒤 ▶ 계속을 누르세요.`))];
     const plan = car.pendingPit
       ? `팀 계획: ${lapNo}랩 끝에 피트인 · 남은 전략은 새 타이어에 맞게 다시 짜요`
       : car.plan.length ? `팀 계획: ${car.plan.map((x) => `${x.lap}랩 ${nameOf(x.tyre)}`).join(' → ')}` : '팀 계획: 남은 피트 없음';
@@ -438,7 +441,19 @@ export function renderRace(ctx) {
       answer = '❌ 팀이 계획대로 간다고 합니다.';
       cls += ' warning-text';
     }
-    const row = box('decision-row', info, box('decision-actions', req), el('p', cls, answer));
+    const stay = button(car.stayOut ? '↩ 팀에 맡기기' : '🚫 밖에 남기 (피트 안 함)', () => {
+      setStayOut(world, race, car.driverId, !car.stayOut);
+      live.pitAnswer = null;
+      onCommand();
+    });
+    stay.classList.add('decision-btn');
+    if (car.stayOut) {
+      answer = '🚫 이번 세이프티카 동안 밖에 남아요. 팀이 불러들이지 않아요 (타이어가 아주 닳으면 예외).';
+      cls = 'decision-chosen ok-text';
+    } else if (!car.pendingPit && teamScPitLikely(world, race, car.driverId)) {
+      answer = `팀 생각: 이번 세이프티카 때 불러들일 수 있어요. 싫으면 "밖에 남기"를 누르세요. ${answer}`;
+    }
+    const row = box('decision-row', info, box('decision-actions', req, stay), el('p', cls, answer));
     parts.push(row);
     const go = button('▶ 계속', () => {
       live.paused = false;
@@ -702,7 +717,7 @@ function eventItem(world, names, myIds, e) {
   } else if (e.type === 'pit') {
     kind = '피트';
     const game = e.game === undefined ? '' : `, 미니게임 ${e.game <= 0 ? '−' : '+'}${Math.abs(e.game).toFixed(2)}초`;
-    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.underSC ? ', 세이프티카 중' : ''}${game})`;
+    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${game})`;
   } else if (e.type === 'fastestLap') {
     kind = '최고 랩';
     text = `${names.get(e.driverId)} ${formatTime(e.time)}`;

@@ -78,6 +78,14 @@ export function circuitNote(circuit) {
   return longStraight ? '시내 도로지만 아주 긴 직선이 있어 추월이 쉬운 편이에요' : '시내 도로지만 넓어서 추월이 쉬운 편이에요';
 }
 
+/** 추월이 어려운 서킷에서 팀이 세우는 전략 한 줄 (없으면 빈 글자) */
+export function trackPositionNote(world, circuit) {
+  const tp = world.balance.trackPosition;
+  if (!tp || circuit.overtakingDifficulty <= Math.max(55, tp.fromDifficulty)) return ''; // '어려움' 이상만 알려 준다
+  const hard = circuit.overtakingDifficulty >= tp.undercutFrom;
+  return `추월이 ${overtakingLabel(circuit.overtakingDifficulty).replace(/움$/, "운")} 서킷이라 팀이 피트를 되도록 적게 하는 전략을 짜요 (피트로 잃은 자리를 되찾기 어려워서).${hard ? ' 앞차에 막히면 먼저 들어가서 앞지르는 "언더컷"도 노려요.' : ''}`;
+}
+
 /** 레이스 결과 한 줄의 순위 글자: "3위" / "리타이어" / "실격" */
 export function placeLabel(row) {
   if (row.status === 'dsq') return '실격';

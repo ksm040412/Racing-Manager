@@ -1,7 +1,7 @@
 // 드라이버 모드 레이스 주말 (5단계-3): ① 예선 → ② 레이스 전(팀 전략, 출발 타이어 희망) → ③ 레이스(감독 모드와 같은 진행 화면) → 결과.
 // 계산은 sim(race.js, career.js)이 한다. 이 파일은 그리기와 버튼만.
 import { el, box, button } from './dom.js';
-import { teamById, formatTime, RETIRE_REASON, formatWallet } from './format.js';
+import { teamById, formatTime, RETIRE_REASON, formatWallet, trackPositionNote } from './format.js';
 import { teamTag, tyreTag } from './widgets.js';
 import { requestStartTyre, controlledCar } from '../sim/race.js';
 import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
@@ -90,6 +90,8 @@ export function renderDriverWeekend(ctx) {
     box('tyre-status', el('span', null, '출발 타이어 '), tyreTag(world, car.tyre), el('strong', null, ` ${nameOf(car.tyre)}`)),
     el('p', null, car.plan.length ? `피트 계획: ${car.plan.map((s) => `${s.lap}랩 ${nameOf(s.tyre)}`).join(' → ')}` : '피트 계획: 없음 (비가 오면 팀이 날씨에 맞춰 정해요)'),
   );
+  const tpNote = trackPositionNote(world, circuit);
+  if (tpNote) pre.appendChild(el('p', 'hint', `🧭 ${tpNote}`));
   const dry = Object.keys(world.tyres.compounds).filter((id) => world.tyres.compounds[id].dry);
   const req = race.startTyreRequest;
   if (!world.tyres.compounds[car.tyre].dry) {
