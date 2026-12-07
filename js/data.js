@@ -299,6 +299,8 @@ export function validateWorld(world) {
   if (!Array.isArray(tr?.accept) || tr.accept.length !== 2 || !tr.accept.every((x) => Array.isArray(x) && x.length === 2 && x.every(isNum)) || tr.accept[0][0] === tr.accept[1][0]) {
     err('driverMode.trust.accept: [[신뢰도, 확률], [신뢰도, 확률]]가 필요해요');
   }
+  if (!isNum(tr?.scShare) || tr.scShare < 0 || tr.scShare > 1) err('driverMode.trust.scShare: 0~1 숫자가 필요해요');
+  if (!isNum(tr?.agreeGain)) err('driverMode.trust.agreeGain: 숫자가 필요해요');
   if (!Array.isArray(dm?.nationalities) || dm.nationalities.length < 2 || !dm.nationalities.every(isText)) err('driverMode.nationalities: 국적 목록이 필요해요');
   const st = world.staff;
   const staffFields = { technicalDirector: ['salary', 'delayFactor'], raceEngineer: ['salary', 'pitSave'], facility: ['cost', 'gainBonus'] };
