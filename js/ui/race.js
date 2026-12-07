@@ -485,7 +485,9 @@ export function renderRace(ctx) {
   }
   function schedule(delay) {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(tick, delay === undefined ? SPEEDS[live.speed] : delay);
+    // 온보드 피트 장면이 끝날 때까지 다음 랩을 기다린다 (일시정지 뒤 계속을 눌러도). 보기만, 결과는 같다
+    const hold = onboard && live.view === 'onboard' ? onboard.holdMs() : 0;
+    timer = setTimeout(tick, Math.max(delay === undefined ? SPEEDS[live.speed] : delay, hold));
   }
   let checkedLap = race.lap; // 판단이 필요한 사건을 이 랩 뒤부터 찾는다
   let lastAdvice = null; // 지난 랩 타이어 추천 (예보가 바뀌어 추천이 바뀌면 알린다)
@@ -532,9 +534,7 @@ export function renderRace(ctx) {
       live.decision = dp;
     }
     afterLap();
-    // 온보드 피트 장면이 끝날 때까지 다음 랩을 기다린다 (보기만, 결과는 같다)
-    const hold = onboard && live.view === 'onboard' ? onboard.holdMs() : 0;
-    if (!race.finished && !live.paused) schedule(Math.max(SPEEDS[live.speed], hold));
+    if (!race.finished && !live.paused) schedule();
   }
 
   refreshAll();

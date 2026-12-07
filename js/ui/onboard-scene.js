@@ -65,6 +65,24 @@ export function sceneFor(circuit) {
 /** 길가 물건 놓기 (트랙을 만들 때 한 번). segs[i].sprites에 넣는다 */
 export function placeScenery(segs, scene) {
   const N = segs.length;
+  // 관중석: 넓어서 커브 안쪽에 두면 멀리 휘어 들어가는 도로 위에 겹쳐 보인다.
+  // 120구간마다 앞뒤 40구간 안에서 도로가 그쪽으로 가장 덜 휘는 자리·쪽을 고른다 (보통 직선이나 커브 바깥)
+  const stands = new Map();
+  const inward = (i, side) => {
+    let bad = 0;
+    for (let j = i - 8; j < i + 60; j++) bad += Math.max(0, segs[((j % N) + N) % N].curve * side);
+    return bad;
+  };
+  for (let c = 60; c < N - 20; c += 120) {
+    let best = null;
+    for (let i = Math.max(0, c - 40); i <= Math.min(N - 1, c + 40); i += 2) {
+      for (const side of [-1, 1]) {
+        const bad = inward(i, side);
+        if (!best || bad < best.bad) best = { i, side, bad };
+      }
+    }
+    stands.set(best.i, best.side);
+  }
   for (let i = 0; i < N; i++) {
     const s = segs[i];
     const side = Math.floor(i / 45) % 2 ? 1 : -1;
@@ -73,7 +91,7 @@ export function placeScenery(segs, scene) {
       if (i % 7 === 0) s.sprites.push({ type: 'building', offset: -(2.5 + (i % 3) * 0.25), h: 2600 + ((i * 37) % 7) * 600, w: 2600 + ((i * 13) % 4) * 400, v: i % 5 });
       if (i % 7 === 3) s.sprites.push({ type: 'building', offset: 2.5 + (i % 4) * 0.2, h: 2400 + ((i * 53) % 8) * 550, w: 2500 + ((i * 7) % 5) * 350, v: (i + 2) % 5 });
       if (i % 12 === 6) s.sprites.push({ type: 'lamp', offset: -1.3 }, { type: 'lamp', offset: 1.3 });
-      if (i % 90 === 40) s.sprites.push({ type: 'stand', offset: side * 1.75 });
+      if (stands.has(i)) s.sprites.push({ type: 'stand', offset: stands.get(i) * 2.0, w: 3000 });
     } else {
       if (i % 14 === 0) s.sprites.push({ type: 'ad', color: i % 28 ? '#2b6cb0' : '#c53030', offset: -1.9 });
       if (i % 14 === 7) s.sprites.push({ type: 'ad', color: i % 28 === 7 ? '#2f855a' : '#b7791f', offset: 1.9 });
@@ -84,7 +102,7 @@ export function placeScenery(segs, scene) {
         // 숲·초원·산: 나무 두 줄, 관중석, 가끔 광고판
         if (i % 6 === 2) s.sprites.push({ type: 'tree', offset: (i % 12 === 2 ? -1 : 1) * (2.5 + ((i * 7) % 5) * 0.35), v: i % 3 });
         if (i % 5 === 0) s.sprites.push({ type: 'tree', offset: (i % 10 === 0 ? 1 : -1) * (4.2 + ((i * 3) % 4) * 0.5), v: (i + 1) % 3 });
-        if (i % 120 === 60) s.sprites.push({ type: 'stand', offset: side * 2.4 });
+        if (stands.has(i)) s.sprites.push({ type: 'stand', offset: stands.get(i) * 2.6, w: 3600 });
         if (i % 90 === 30) s.sprites.push({ type: 'billboard', style: Math.floor(i / 90) % 4, offset: -side * 3.6 });
       }
       if (scene.night && i % 10 === 5) s.sprites.push({ type: 'lamp', offset: (i % 20 === 5 ? -1 : 1) * 1.65 });
@@ -252,7 +270,7 @@ export function drawSceneSprite(ctx, sp, x, y, px, scene) {
   }
   if (sp.type === 'stand') {
     // 관중석: 비스듬한 계단 + 지붕 + 관중 점
-    const w = 4200 * px, h = 1500 * px;
+    const w = (sp.w || 4200) * px, h = 1500 * px;
     if (h < 3) return true;
     ctx.fillStyle = night ? '#2b2f37' : '#8b9099';
     ctx.beginPath();
