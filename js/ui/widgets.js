@@ -22,3 +22,69 @@ export function tyreTag(world, id) {
   }
   return span;
 }
+
+/**
+ * 레이스 결과 위쪽 시상대 (1~3위): 팀 색 띠 + 이름 + 팀 + 기록 (5단계-23)
+ * rows: raceSummary rows (points 포함), nameOf(driverId), teamOf(teamId)
+ */
+export function podiumStrip(rows, nameOf, teamOf, timeText) {
+  const top = rows.filter((r) => r.status === 'finished').slice(0, 3);
+  const node = el('div', 'podium');
+  const order = top.length === 3 ? [top[1], top[0], top[2]] : top; // 가운데가 우승
+  for (const r of order) {
+    const t = teamOf(r.teamId);
+    const card = el('div', `podium-step podium-p${r.position}`);
+    card.style.setProperty('--tc', t.color);
+    card.append(
+      el('span', 'podium-pos', `${r.position}`),
+      el('span', 'podium-name', nameOf(r.driverId)),
+      el('span', 'podium-team', t.name),
+      el('span', 'podium-time', r.position === 1 ? timeText(r.totalTime) : `+${r.gap.toFixed(1)}초`),
+    );
+    node.appendChild(card);
+  }
+  return node;
+}
+
+/**
+ * 레이스 결과 목록: 한 줄 카드 (5단계-23). 좁은 화면에서도 옆으로 밀리지 않게 표 대신
+ *   [순위] [팀 색] 이름 · 팀          간격
+ *              출발 4 ▲3 · S→M 피트 1 · 최고 1:22.4     +12점
+ * opts: { world, nameOf, teamOf, timeText, mine(row) → 'me' | 'mate' | 'team' | null, fastestId, retireText(row) }
+ */
+export function resultRows(rows, opts) {
+  const list = el('ol', 'res-list');
+  for (const r of rows) {
+    const t = opts.teamOf(r.teamId);
+    const kind = opts.mine ? opts.mine(r) : null;
+    const li = el('li', `res-row${kind ? ` res-${kind}` : ''}${r.status !== 'finished' ? ' res-out' : ''}`);
+    li.style.setProperty('--tc', t.color);
+    const finished = r.status === 'finished';
+    const pos = el('span', 'res-pos', finished ? String(r.position) : r.status === 'dsq' ? '실격' : 'DNF');
+    const main = el('div', 'res-main');
+    const name = el('div', 'res-name');
+    name.append(el('strong', null, opts.nameOf(r.driverId)), el('span', 'res-team', t.name));
+    const info = el('div', 'res-info');
+    const move = finished ? r.gridPosition - r.position : 0;
+    info.append(el('span', null, `출발 ${r.gridPosition}`));
+    if (move) info.append(el('span', move > 0 ? 'move-up' : 'move-down', move > 0 ? ` ▲${move}` : ` ▼${-move}`));
+    const tyres = el('span', 'res-tyres');
+    (r.compoundsUsed || []).forEach((c) => tyres.appendChild(tyreTag(opts.world, c)));
+    const stops = Array.isArray(r.pitStops) ? r.pitStops.length : r.pitStops;
+    info.append(el('span', 'res-sep', '·'), tyres, el('span', null, ` 피트 ${stops}`));
+    if (r.bestLap) {
+      info.append(el('span', 'res-sep', '·'), el('span', opts.fastestId === r.driverId ? 'fastest' : null, `최고 ${opts.timeText(r.bestLap.time)}`));
+    }
+    main.append(name, info);
+    let gap = '';
+    if (finished) gap = r.position === 1 ? opts.timeText(r.totalTime) : `+${r.gap.toFixed(1)}초`;
+    else if (r.status === 'dnf') gap = opts.retireText ? opts.retireText(r) : `${r.retiredLap}랩`;
+    else gap = '규정 위반';
+    const side = el('div', 'res-side');
+    side.append(el('span', `res-gap${finished ? '' : ' status-bad'}`, gap));
+    if (typeof r.points === 'number') side.append(el('span', `res-pts${r.points ? '' : ' res-pts-zero'}`, r.points ? `+${r.points}점` : '0점'));
+    li.append(pos, main, side);
+    list.appendChild(li);
+  }
+  return list;
+}

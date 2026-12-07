@@ -173,7 +173,7 @@
       "mechanicalPerPoint": 0.000038,
       "crashBase": 0.00045,
       "crashModeFactor": { "attack": 1.6, "normal": 1, "save": 0.6 },
-      "wetCrashFactor": 2,
+      "wetCrashFactor": 2.8,
       "slickOnWetPerPoint": 0.04,
       "firstLapFactor": 6,
       "underSafetyCarFactor": 0.2,

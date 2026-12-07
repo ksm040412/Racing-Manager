@@ -1864,3 +1864,59 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
   .race-screen.has-dock { padding-bottom: 0; }
   .race-screen.has-dock.has-decision { padding-bottom: 62vh; }
 }
+
+/* ---------- 레이스 결과 (5단계-23): 시상대 + 한 줄 카드 목록 ---------- */
+.podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 8px; align-items: end; margin: 10px 0 14px; }
+.podium-step { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 10px 6px 12px; border-radius: 12px;
+  background: var(--panel, #1a1f27); border: 1px solid var(--line); border-top: 5px solid var(--tc); min-width: 0; }
+.podium-p1 { padding-top: 18px; padding-bottom: 18px; background: linear-gradient(180deg, rgba(255, 210, 0, 0.12), transparent 70%), var(--panel, #1a1f27); }
+.podium-pos { font-size: 1.5rem; font-weight: 900; font-style: italic; line-height: 1; }
+.podium-p1 .podium-pos { font-size: 2rem; color: #ffd400; }
+.podium-name { font-weight: 800; font-size: 0.92rem; line-height: 1.25; word-break: keep-all; }
+.podium-team { font-size: 0.75rem; color: var(--text-dim); }
+.podium-time { font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.res-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.res-row { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; padding: 8px 10px 8px 0; min-height: 56px;
+  border-radius: 10px; background: rgba(255, 255, 255, 0.03); border-left: 5px solid var(--tc); }
+.res-row.res-me { background: rgba(255, 212, 0, 0.12); outline: 1px solid rgba(255, 212, 0, 0.5); }
+.res-row.res-mate, .res-row.res-team { background: rgba(255, 255, 255, 0.07); }
+.res-row.res-out { opacity: 0.75; }
+.res-pos { text-align: center; font-weight: 900; font-style: italic; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.res-out .res-pos { font-size: 0.75rem; font-style: normal; color: var(--danger); }
+.res-main { min-width: 0; display: grid; gap: 3px; }
+.res-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.res-name strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.95rem; }
+.res-team { font-size: 0.75rem; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-info { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; font-size: 0.78rem; color: var(--text-dim); }
+.res-info .tyre-tag, .res-tyres .tyre { transform: scale(0.85); }
+.res-tyres { display: inline-flex; gap: 1px; align-items: center; }
+.res-sep { opacity: 0.5; }
+.res-side { display: grid; justify-items: end; gap: 2px; font-variant-numeric: tabular-nums; }
+.res-gap { font-weight: 700; font-size: 0.92rem; white-space: nowrap; }
+.res-pts { font-size: 0.78rem; font-weight: 800; color: var(--ok); }
+.res-pts-zero { color: var(--text-dim); font-weight: 400; }
+.res-info .fastest { color: #c77dff; font-weight: 700; }
+.res-more { width: 100%; margin-top: 8px; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.stat-tile { display: grid; align-content: start; gap: 2px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.stat-tile .st-label { font-size: 0.78rem; color: var(--text-dim); }
+.stat-tile .st-value { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat-tile .st-sub { font-size: 0.78rem; color: var(--text-dim); font-weight: 400; }
+.stat-tile .st-sub.ok-text { color: var(--ok); }
+.stat-tile .st-sub.warning-text { color: var(--warn); }
+.res-hero { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; padding: 14px; border-radius: 14px;
+  border: 1px solid var(--line); border-left: 6px solid var(--team); background: rgba(255, 255, 255, 0.04); margin-bottom: 14px; }
+.res-hero-pos { grid-row: span 2; font-size: 2.6rem; font-weight: 900; font-style: italic; line-height: 1; }
+.res-hero-title { font-weight: 800; font-size: 1.05rem; }
+.res-hero-sub { font-size: 0.85rem; color: var(--text-dim); }
+.res-hero-pts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.res-chip { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; background: rgba(255, 255, 255, 0.07); }
+.res-chip.good { background: rgba(61, 220, 132, 0.15); color: var(--ok); }
+.res-chip.bad { background: rgba(255, 90, 90, 0.15); color: var(--danger); }
+.res-fastest { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 12px; margin-bottom: 14px; border-radius: 10px; background: rgba(199, 125, 255, 0.1); border: 1px solid rgba(199, 125, 255, 0.35); }
+.res-fastest .fastest { color: #c77dff; font-weight: 800; }
+.res-mine-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.res-mine-head .result-points { margin: 0; }
+.result-mine { border-left: 5px solid var(--team); }
+@media (max-width: 480px) { .res-team { display: none; } }
+.res-chip.fastest { background: rgba(199, 125, 255, 0.15); color: #c77dff; }
