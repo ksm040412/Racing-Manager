@@ -82,6 +82,28 @@ export function renderSettings(ctx) {
   }
   root.appendChild(games);
 
+  // 중요한 레이스만 직접 하기 (5단계-29)
+  const ksw = el('button', 'switch');
+  ksw.type = 'button';
+  ksw.setAttribute('role', 'switch');
+  ksw.setAttribute('aria-label', '중요한 레이스만 직접 하기');
+  ksw.appendChild(el('span', 'switch-knob'));
+  const kText = el('span', 'switch-text');
+  const kPaint = () => {
+    const on = !!ctx.settings.keyRacesOnly;
+    ksw.setAttribute('aria-checked', on ? 'true' : 'false');
+    ksw.classList.toggle('switch-on', on);
+    kText.textContent = on ? '켜짐' : '꺼짐';
+  };
+  ksw.addEventListener('click', () => { ctx.setKeyRacesOnly(!ctx.settings.keyRacesOnly); kPaint(); });
+  kPaint();
+  root.appendChild(box(
+    'panel',
+    el('h2', 'panel-title', '중요한 레이스만 직접 하기'),
+    el('p', 'hint', '켜면 개막전·최종전·챔피언 싸움·순위 싸움·비 예보 같은 중요한 레이스(시즌당 8~10개)만 직접 하고, 나머지는 홈의 "다음 중요한 레이스까지 자동 진행"으로 팀 지시대로 빨리 넘길 수 있어요. 자동 진행할 레이스도 "이 레이스 직접 하기"로 직접 할 수 있어요.'),
+    box('row', ksw, kText),
+  ));
+
   // 테스트 모드 스위치
   const sw = el('button', 'switch');
   sw.type = 'button';

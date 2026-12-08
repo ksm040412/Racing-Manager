@@ -3,6 +3,7 @@ import { el, box, button, confirmDialog } from './dom.js';
 import { starText } from './format.js';
 import { playerDriverView, driverSeasonView, goalProgress } from '../sim/career.js';
 import { statBars, growthSummary, goalPanel } from './driver-parts.js';
+import { keyRaceButtons } from './widgets.js';
 
 export function renderDriverHome(ctx) {
   const { driver, team, stars, rating } = playerDriverView(ctx.baseWorld, ctx.save);
@@ -14,13 +15,11 @@ export function renderDriverHome(ctx) {
   const season = box('panel drv-season');
   if (sv.next) {
     const going = ctx.weekend && ctx.weekend.driverMode && ctx.weekend.round === sv.round;
-    const start = button(going ? '레이스 주말 이어하기 →' : '레이스 주말 시작 →', () => ctx.openDriverWeekend(), 'primary');
-    start.classList.add('drv-next');
     season.append(
       el('h2', 'panel-title', `다음 레이스 · ${sv.round} / ${sv.totalRounds} 라운드`),
       el('div', 'drv-hero-name', sv.next.name),
       el('p', 'drv-hero-sub', `${sv.next.laps}랩`),
-      start,
+      ...keyRaceButtons(ctx, going, going ? '레이스 주말 이어하기 →' : '레이스 주말 시작 →', () => ctx.openDriverWeekend(), 'drv-next'),
     );
   } else {
     const end = button('시즌 마무리 보기 →', () => ctx.go('driverSeasonEnd'), 'primary');

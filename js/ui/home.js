@@ -2,7 +2,7 @@
 import { el, box, button } from './dom.js';
 import { teamView, teamById, driverById, placeLabel, forecastText, formatMoney } from './format.js';
 import { activeProjects } from '../sim/economy.js';
-import { teamTag } from './widgets.js';
+import { teamTag, keyRaceButtons } from './widgets.js';
 import { seasonStandings, expandResult, raceSummary, weekendSeed, seasonSeed } from '../sim/season.js';
 import { weatherForecast } from '../sim/weather.js';
 import { marketView } from '../sim/career.js';
@@ -124,9 +124,8 @@ function nextRacePanel(ctx, total) {
     el('p', 'next-race-meta', `${circuit.type} 서킷 · ${circuit.laps}랩`),
     el('p', 'next-race-meta', `날씨 예보: ${forecastText(weatherForecast(world, circuit.id, weekendSeed(seasonSeed(save), save.round + 1)))}`),
   );
-  const start = button('레이스 주말 시작', () => ctx.openWeekend(), 'primary');
-  start.classList.add('btn-big');
-  panel.appendChild(start);
+  const going = !!(ctx.weekend && !ctx.weekend.driverMode && ctx.weekend.round === save.round + 1);
+  panel.append(...keyRaceButtons(ctx, going, going ? '레이스 주말 이어하기' : '레이스 주말 시작', () => ctx.openWeekend(), 'btn-big'));
   if (ctx.settings && ctx.settings.testMode) {
     const auto = button('다음 레이스 자동 진행', () => ctx.autoRace(), 'ghost');
     auto.classList.add('btn-big', 'btn-test');

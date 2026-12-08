@@ -1985,3 +1985,16 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
   .standings-table th, .standings-table td { padding: 9px 5px; }
   .standings-table .team-tag { white-space: normal; }
 }
+
+/* 중요한 레이스 · 자동 진행 (5단계-29) */
+.key-badge { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: rgba(255, 212, 0, 0.12); color: var(--accent); font-weight: 700; font-size: 0.9rem; line-height: 1.45; }
+.key-badge.key-skip { background: var(--bg-raise); color: var(--text-dim); font-weight: 600; }
+.key-count { margin: 6px 0 0; font-size: 0.8rem; }
+.auto-round { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.auto-round:last-child { border-bottom: none; }
+.auto-round-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.auto-round-no { font-family: var(--mono); font-weight: 800; color: var(--text-dim); }
+.auto-round-name { font-weight: 700; }
+.auto-pts { color: var(--ok); font-weight: 700; }
+.auto-winner { margin: 4px 0 0; font-size: 0.82rem; }
+.auto-next .next-race-name { margin: 2px 0 8px; }

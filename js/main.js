@@ -14,6 +14,8 @@ import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
 import { worldForSave, startNextSeason, makeOffer, cancelSigning, renameTeam, resetTeamName, renameDriver } from './sim/career.js';
 import { autoWeekend, autoDriverWeekend } from './sim/weekend.js';
 import { weekendMissions } from './sim/sponsor.js';
+import { nextKeyRace } from './sim/keyrace.js';
+import { renderAutoSummary } from './ui/auto-summary.js';
 import { el, setChildren, showError, toast } from './ui/dom.js';
 import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
@@ -77,6 +79,8 @@ const SCREENS = {
   weekend: { layout: 'full', needsGame: true, needs: 'weekend', render: renderWeekend },
   race: { layout: 'full', needsGame: true, needs: 'race', render: renderRace, driverOk: true }, // 감독·드라이버 모드 함께 씀
   raceResult: { layout: 'full', needsGame: true, needs: 'lastRace', render: renderRaceResult },
+  // 중요하지 않은 레이스 자동 진행 요약 (5단계-29, 감독·드라이버 모드)
+  autoSummary: { layout: 'full', needsGame: true, driverOk: true, needs: 'autoSummary', render: renderAutoSummary },
   settings: { layout: 'tabs', tab: null, render: renderSettings, needsGame: true, driverOk: true, retiredOk: true },
 };
 
@@ -95,6 +99,7 @@ const ctx = {
   academyBack: 'title', // 코인 강화 화면에서 "뒤로"를 누르면 갈 화면
   driverChoice: null, // 드라이버 모드 시즌 끝: 받은 계약 제안 { offers, picked, year } (메모리에만)
   race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
+  autoSummary: null, // 자동 진행한 라운드 요약 { rounds, before, driverMode } (메모리에만)
 
   go(name) {
     const screen = SCREENS[name];
@@ -409,6 +414,50 @@ const ctx = {
   setTestMode(on) {
     ctx.settings.testMode = !!on;
     saveSettings(ctx.settings);
+  },
+
+  /** 중요한 레이스만 직접 하기 켜기·끄기 (5단계-29) */
+  setKeyRacesOnly(on) {
+    ctx.settings.keyRacesOnly = !!on;
+    saveSettings(ctx.settings);
+  },
+
+  /**
+   * 다음 중요한 레이스까지 자동 진행 (5단계-29): 중요하지 않은 라운드를 팀 지시·추천 전략대로 끝내고 반영·저장한다.
+   * 다음 라운드가 중요한 레이스이거나 시즌이 끝나면 멈추고, 지나간 라운드 요약 화면(autoSummary)으로.
+   */
+  autoUntilKey() {
+    const { save } = ctx;
+    const driverMode = save.mode === 'driver';
+    const rounds = [];
+    const before = driverMode ? { trust: save.playerDriver.trust, reputation: save.playerDriver.reputation, money: save.playerDriver.money } : { budget: save.teams[save.playerTeamId].budget };
+    for (let guard = 0; guard < 30; guard++) {
+      if (isSeasonOver(ctx.world, save)) break;
+      if (rounds.length) {
+        const k = nextKeyRace(ctx.world, save);
+        if (!k || k.key) break;
+      }
+      const round = save.round + 1;
+      const world = ctx.world;
+      if (driverMode) {
+        const auto = autoDriverWeekend(world, save);
+        finishRound(world, save, auto.result, null);
+        const growth = applyDriverRace(ctx.world, save, auto.result, auto.events);
+        rounds.push({ round, circuitId: world.circuits[round - 1].id, result: auto.result, growth });
+      } else {
+        const missions = weekendMissions(world, save.cars, save.playerTeamId, weekendSeed(seasonSeed(save), round));
+        const result = autoWeekend(world, save);
+        const settle = finishRound(world, save, result, missions[1]);
+        rounds.push({ round, circuitId: world.circuits[round - 1].id, result, settle });
+      }
+      useSave(save); // 시즌 중 드라이버가 바뀌는 일은 없지만, 세계를 세이브에 맞춰 둔다
+    }
+    ctx.commit(save);
+    ctx.weekend = null;
+    ctx.race = null;
+    ctx.lastRace = null;
+    ctx.autoSummary = { rounds, before, driverMode };
+    ctx.go('autoSummary');
   },
 
   startNewGame(teamId) {

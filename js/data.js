@@ -170,6 +170,10 @@ export function validateWorld(world) {
     const rh = wx.rainHold;
     if (!rh || !['lookahead', 'maxWear', 'requestFactor'].every((k) => isNum(rh[k]) && rh[k] >= 0)) err('balance.weather.rainHold: lookahead·maxWear·requestFactor 숫자가 필요해요');
   }
+  const kr = world.balance?.keyRaces;
+  const KR_KEYS = ['target', 'min', 'max', 'strongScore', 'minGap', 'maxGap', 'deciderRounds', 'titleGap', 'battleTop', 'battleGap', 'mateGap', 'teamGap'];
+  if (!kr || !KR_KEYS.every((k) => isNum(kr[k]) && kr[k] >= 0) || !(kr.min <= kr.target && kr.target <= kr.max)) err('balance.keyRaces: 중요한 레이스 수치(min ≤ target ≤ max)가 필요해요');
+  else if (!['decider', 'title', 'battle', 'mate', 'teamBattle', 'rain', 'street'].every((k) => isNum(kr.score?.[k]))) err('balance.keyRaces.score: 이유별 점수가 필요해요');
   const ic = world.balance?.incidents;
   const IC_KEYS = ['mechanicalPerPoint', 'crashBase', 'wetCrashFactor', 'slickOnWetPerPoint', 'firstLapFactor', 'underSafetyCarFactor',
     'safetyCarLapsMin', 'safetyCarLapsMax', 'scLapFactor', 'scGapClose', 'scMinGap',
