@@ -207,12 +207,12 @@ const ctx = {
     ctx.finishDriverQuali(q);
   },
 
-  /** Q3 직접 달리기 결과 (5단계-31·32): corners [{ brake, throttle, line }] | null(팀에 맡기기), offs 코너 밖 코스 이탈 횟수. 나머지 예선을 끝낸다 */
-  driverQ3(corners, offs = 0) {
+  /** Q3 직접 달리기 결과 (5단계-31): corners [{ brake, throttle }] | null(팀에 맡기기). 나머지 예선을 끝낸다 */
+  driverQ3(corners) {
     const wk = ctx.weekend;
     if (!wk || !wk.q || wk.grid) return;
     const q = wk.q;
-    if (corners) wk.q3 = { delta: setDriveLap(ctx.world, q, corners, offs), corners, offs };
+    if (corners) wk.q3 = { delta: setDriveLap(ctx.world, q, corners), corners };
     runQualifyingToEnd(ctx.world, q);
     wk.q = null;
     ctx.finishDriverQuali(q);

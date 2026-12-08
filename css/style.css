@@ -2023,12 +2023,7 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .qdrive-meter-mark { position: absolute; left: calc(100% / 1.08); top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; }
 .qdrive-meter-brake .qdrive-meter-fill { background: var(--danger); }
 .qdrive-meter-gas .qdrive-meter-fill { background: var(--ok); }
-.qdrive-pads { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.qdrive-pad-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.qdrive-pad-pair .qdrive-btn { padding: 0 4px; white-space: nowrap; font-size: clamp(0.95rem, 3.8vw, 1.15rem); }
-.qdrive-pad-pair .qdrive-steer { font-size: 1.6rem; }
-.qdrive-steer { background: rgba(120, 150, 255, 0.14); border: 2px solid var(--accent); color: var(--text); font-size: 1.6rem; touch-action: none; }
-.qdrive-steer.qdrive-held { background: var(--accent); color: #fff; }
+.qdrive-pads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .qdrive-btn { min-height: 72px; font-size: 1.15rem; font-weight: 800; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .qdrive-brake { background: rgba(229, 72, 77, 0.18); border: 2px solid var(--danger); color: var(--text); }
 .qdrive-gas { background: rgba(47, 209, 122, 0.15); border: 2px solid var(--ok); color: var(--text); }
