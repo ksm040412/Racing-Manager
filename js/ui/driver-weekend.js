@@ -1,10 +1,10 @@
-// 드라이버 모드 레이스 주말 (5단계-3): ① 예선 → ② 레이스 전(팀 전략, 출발 타이어 희망) → ③ 레이스(감독 모드와 같은 진행 화면) → 결과.
+// 드라이버 모드 레이스 주말 (5단계-3): ① 예선 → ② 레이스 전(팀 전략, 전략 제안 5단계-34) → ③ 레이스(감독 모드와 같은 진행 화면) → 결과.
 // 계산은 sim(race.js, career.js)이 한다. 이 파일은 그리기와 버튼만.
 import { el, box, button, setChildren } from './dom.js';
 import { teamById, formatTime, RETIRE_REASON, formatWallet, trackPositionNote } from './format.js';
 import { teamTag, tyreTag, podiumStrip, resultRows } from './widgets.js';
 import { trustMeter, reputationMeter, effectText } from './driver-parts.js';
-import { requestStartTyre, controlledCar } from '../sim/race.js';
+import { controlledCar, strategyPitchView, pitchStrategy, pitchStopLaps } from '../sim/race.js';
 import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
 import { isSeasonOver, raceSummary } from '../sim/season.js';
 import { nextKeyRace } from '../sim/keyrace.js';
@@ -120,38 +120,8 @@ export function renderDriverWeekend(ctx) {
   );
   const tpNote = trackPositionNote(world, circuit);
   if (tpNote) pre.appendChild(el('p', 'hint', `🧭 ${tpNote}`));
-  const dry = Object.keys(world.tyres.compounds).filter((id) => world.tyres.compounds[id].dry);
-  const req = race.startTyreRequest;
-  if (!world.tyres.compounds[car.tyre].dry) {
-    pre.appendChild(el('p', 'hint', '비 오는 출발이라 팀이 젖은 노면용 타이어로 출발해요. 이번엔 출발 타이어를 요청할 수 없어요.'));
-  } else {
-    pre.appendChild(el('p', 'field-label', `출발 타이어 희망 (한 번만 요청할 수 있어요. 팀이 받아줄 확률 약 ${race.teamTrust}%)`));
-    const wish = box('drv-tyre-wish');
-    for (const id of dry) {
-      const b = el('button', `btn ${req && req.tyre === id ? 'btn-primary' : 'btn-ghost'}`);
-      b.type = 'button';
-      b.append(tyreTag(world, id), el('span', null, nameOf(id)));
-      b.disabled = !!req || id === car.tyre;
-      if (id === car.tyre && !req) b.setAttribute('aria-label', `${nameOf(id)} (지금 팀 계획)`);
-      b.addEventListener('click', () => {
-        const r = requestStartTyre(world, race, me, id);
-        wk.wish = { tyre: id, ...r };
-        ctx.go('driverWeekend');
-      });
-      wish.appendChild(b);
-    }
-    pre.appendChild(wish);
-    if (req) {
-      const ans = el('p', `drv-wish-answer ${req.accepted ? 'ok-text' : 'warning-text'}`, req.accepted
-        ? `✅ 팀이 받아들였어요. 출발 타이어: ${nameOf(req.tyre)}`
-        : `❌ 팀이 계획대로 간다고 합니다. 출발 타이어: ${nameOf(car.tyre)}`);
-      ans.setAttribute('role', 'status');
-      pre.appendChild(ans);
-    } else {
-      pre.appendChild(el('p', 'hint', '지금 계획이 좋으면 요청하지 않고 바로 출발해도 돼요.'));
-    }
-  }
-  pre.appendChild(el('p', 'hint', '레이스에서는 내 드라이버만 조작해요: 페이스(공격/보통/절약)와 피트 요청. 피트 시점과 타이어는 팀이 정해요.'));
+  pre.appendChild(strategyPitchPanel(ctx, world, race, me));
+  pre.appendChild(el('p', 'hint', '레이스에서는 내 드라이버만 조작해요: 페이스(공격/보통/절약)와 피트 요청. 레이스 중 피트 시점과 타이어는 팀이 정해요.'));
   root.appendChild(pre);
 
   // 레이스 전 인터뷰 (5단계-30): 중요한 레이스에서만. 답은 레이스가 끝난 뒤 정산
@@ -165,6 +135,110 @@ export function renderDriverWeekend(ctx) {
   go.classList.add('drv-next');
   root.appendChild(go);
   return root;
+}
+
+/**
+ * 레이스 전 전략 제안 (5단계-34): 몇 스톱, 구간마다 타이어, 피트 랩을 골라 팀에 한 번 낸다.
+ * 고르는 중인 전략은 ctx.weekend.pitchDraft { seq: [타이어], laps: [피트 랩] }. 계산은 sim(strategyPitchView, pitchStopLaps, pitchStrategy)
+ */
+function strategyPitchPanel(ctx, world, race, me) {
+  const wk = ctx.weekend;
+  const car = controlledCar(race);
+  const wrap = box('drv-pitch');
+  const nameOf = (id) => world.tyres.compounds[id].name;
+  const done = race.strategyPitch;
+  const planText = (p) => [`${nameOf(p.startTyre)} 출발`, ...p.stops.map((s) => `${s.lap}랩 ${nameOf(s.tyre)}`)].join(' → ');
+  wrap.appendChild(el('h3', 'drv-pitch-title', '📋 전략 제안'));
+  if (!world.tyres.compounds[car.tyre].dry && !done) {
+    wrap.appendChild(el('p', 'hint', '비 오는 출발이라 팀이 젖은 노면용 타이어로 출발해요. 이번엔 전략을 제안할 수 없어요.'));
+    return wrap;
+  }
+  if (done) {
+    const ans = el('p', `drv-wish-answer ${done.accepted ? 'ok-text' : 'warning-text'}`, done.accepted
+      ? `✅ 팀이 받아들였어요: ${planText(done.proposal)}`
+      : `❌ 팀이 원래 계획대로 간다고 합니다 (낸 전략: ${planText(done.proposal)})`);
+    ans.setAttribute('role', 'status');
+    wrap.appendChild(ans);
+    return wrap;
+  }
+  const rules = world.driverMode.strategyPitch;
+  const laps = world.circuits.find((c) => c.id === race.circuitId).laps;
+  if (!wk.pitchDraft) wk.pitchDraft = { seq: [car.tyre, ...car.plan.map((s) => s.tyre)], laps: car.plan.map((s) => s.lap) };
+  const d = wk.pitchDraft;
+  const redraw = () => ctx.go('driverWeekend');
+  const refit = () => { const l = pitchStopLaps(world, race, d.seq); if (l) d.laps = l; };
+  const dry = Object.keys(world.tyres.compounds).filter((id) => world.tyres.compounds[id].dry);
+
+  // 몇 스톱
+  const stopsRow = box('drv-pitch-stops');
+  for (let n = 1; n <= rules.maxStops; n++) {
+    const b = el('button', `btn ${d.seq.length - 1 === n ? 'btn-primary' : 'btn-ghost'}`, `${n}스톱`);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(d.seq.length - 1 === n));
+    b.addEventListener('click', () => {
+      while (d.seq.length - 1 < n) d.seq.push(d.seq[d.seq.length - 1] === 'hard' ? 'medium' : 'hard');
+      d.seq.length = n + 1;
+      refit();
+      redraw();
+    });
+    stopsRow.appendChild(b);
+  }
+  wrap.appendChild(stopsRow);
+
+  // 구간마다: 타이어 고르기 + (피트) 랩 바꾸기
+  d.seq.forEach((tyre, i) => {
+    const from = i === 0 ? 1 : d.laps[i - 1] + 1;
+    const to = i < d.laps.length ? d.laps[i] : laps;
+    const row = box('drv-pitch-stint');
+    row.appendChild(el('span', 'drv-pitch-label', `${i + 1}구간 · ${from}~${to}랩 (${to - from + 1}랩)`));
+    const tyres = box('drv-pitch-tyres');
+    for (const id of dry) {
+      const b = el('button', `btn btn-ghost${tyre === id ? ' drv-pitch-on' : ''}`);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(tyre === id));
+      b.setAttribute('aria-label', `${i + 1}구간 ${nameOf(id)}`);
+      b.append(tyreTag(world, id));
+      b.addEventListener('click', () => { d.seq[i] = id; refit(); redraw(); });
+      tyres.appendChild(b);
+    }
+    row.appendChild(tyres);
+    wrap.appendChild(row);
+    if (i < d.laps.length) {
+      const min = (i === 0 ? 0 : d.laps[i - 1]) + rules.minStint;
+      const max = (i + 1 < d.laps.length ? d.laps[i + 1] : laps) - rules.minStint;
+      const step = (delta) => { d.laps[i] = Math.max(min, Math.min(max, d.laps[i] + delta)); redraw(); };
+      const minus = el('button', 'btn btn-ghost', '−');
+      minus.type = 'button';
+      minus.setAttribute('aria-label', `${i + 1}번째 피트 한 랩 일찍`);
+      minus.disabled = d.laps[i] <= min;
+      minus.addEventListener('click', () => step(-1));
+      const plus = el('button', 'btn btn-ghost', '+');
+      plus.type = 'button';
+      plus.setAttribute('aria-label', `${i + 1}번째 피트 한 랩 늦게`);
+      plus.disabled = d.laps[i] >= max;
+      plus.addEventListener('click', () => step(1));
+      wrap.appendChild(box('drv-pitch-pit', el('span', 'drv-pitch-label', `🔧 ${i + 1}번째 피트`), minus, el('strong', 'drv-pitch-lap', `${d.laps[i]}랩`), plus));
+    }
+  });
+
+  const proposal = { startTyre: d.seq[0], stops: d.laps.map((lap, i) => ({ lap, tyre: d.seq[i + 1] })) };
+  const view = strategyPitchView(world, race, me, proposal);
+  const same = proposal.startTyre === view.team.startTyre && proposal.stops.length === view.team.stops.length &&
+    proposal.stops.every((s, i) => s.lap === view.team.stops[i].lap && s.tyre === view.team.stops[i].tyre);
+  let verdict;
+  if (view.problems.length) verdict = el('p', 'warning-text', `⚠️ ${view.problems.join(' · ')}`);
+  else if (same) verdict = el('p', 'hint', '지금은 팀 계획과 같아요. 바꾸고 싶은 곳을 골라 보세요.');
+  else {
+    const t = Math.abs(view.diff) < 0.5 ? '팀 계획과 거의 같음' : view.diff < 0 ? `팀 계획보다 약 ${(-view.diff).toFixed(1)}초 빠름` : `팀 계획보다 약 ${view.diff.toFixed(1)}초 느림`;
+    verdict = el('p', view.diff <= 0 ? 'ok-text' : 'hint', `팀 계산: ${t} · 받아줄 확률 약 ${view.chance}%`);
+  }
+  wrap.appendChild(verdict);
+  const reset = button('팀 계획으로', () => { wk.pitchDraft = null; redraw(); }, 'ghost');
+  const send = button('팀에 제안하기', () => { pitchStrategy(world, race, me, proposal); wk.pitchDraft = null; redraw(); }, 'primary');
+  send.disabled = !!view.problems.length || same;
+  wrap.appendChild(box('drv-detail-actions', reset, send));
+  wrap.appendChild(el('p', 'hint', `한 번만 낼 수 있어요. 타이어를 바꾸면 피트 랩은 가장 빠른 랩으로 다시 맞춰져요. 팀 계산은 혼자 달린다고 본 예상이에요 (팀 계획보다 빠르면 거의 받아 주고, 비슷하면 팀 신뢰도 ${race.teamTrust}%, 느릴수록 낮아요).`));
+  return wrap;
 }
 
 export function renderDriverResult(ctx) {

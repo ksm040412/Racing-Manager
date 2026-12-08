@@ -128,6 +128,56 @@ export function rankStrategies(world, circuit, wearFactor = 1) {
   }));
 }
 
+/**
+ * 전략의 예상 손해(초, 혼자 달린다고 가정): 구간마다 타이어 속도·마모 손해 합 + 피트마다 stopCost. 작을수록 빠르다 (5단계-34 전략 제안)
+ * strategy: { startTyre, stops: [{ lap, tyre }] } (랩 순서가 맞아야 한다)
+ */
+export function strategyCost(world, circuit, strategy, wearFactor = 1) {
+  const laps = circuit.laps;
+  const seq = [strategy.startTyre, ...strategy.stops.map((s) => s.tyre)];
+  const ends = [...strategy.stops.map((s) => s.lap), laps];
+  let cost = strategy.stops.length * stopCost(world, circuit);
+  let from = 0;
+  seq.forEach((tyre, i) => {
+    const n = ends[i] - from;
+    cost += stintCostTable(world, tyre, Math.max(0, n), wearFactor)[Math.max(0, n)];
+    from = ends[i];
+  });
+  return cost;
+}
+
+/**
+ * 타이어 순서(seq: 출발 타이어, 피트마다 끼울 타이어)가 정해졌을 때 가장 빠른 피트 랩들 (구간마다 minStint랩 이상).
+ * 돌려주는 값: [피트 랩] (seq.length - 1개) 또는 랩이 모자라면 null
+ */
+export function bestStopLaps(world, circuit, seq, wearFactor = 1, minStint = 5) {
+  const laps = circuit.laps;
+  const k = seq.length;
+  if (k * minStint > laps) return null;
+  const tables = seq.map((c) => stintCostTable(world, c, laps, wearFactor));
+  // best[i][e]: 앞 i+1개 구간을 e랩에서 끝낼 때 가장 적은 손해, from[i][e]: 그때 i번째 구간 시작 랩
+  const best = [];
+  const from = [];
+  for (let i = 0; i < k; i++) {
+    best.push(new Array(laps + 1).fill(Infinity));
+    from.push(new Array(laps + 1).fill(-1));
+    for (let e = (i + 1) * minStint; e <= laps - (k - 1 - i) * minStint; e++) {
+      if (i === 0) { best[0][e] = tables[0][e]; from[0][e] = 0; continue; }
+      for (let st = i * minStint; st <= e - minStint; st++) {
+        const c = best[i - 1][st] + tables[i][e - st];
+        if (c < best[i][e]) { best[i][e] = c; from[i][e] = st; }
+      }
+    }
+  }
+  const stops = [];
+  let e = laps;
+  for (let i = k - 1; i > 0; i--) {
+    e = from[i][e];
+    stops.unshift(e);
+  }
+  return stops;
+}
+
 /** 플레이어용 추천 전략: 이 드라이버에게 가장 무난한 계획 */
 export function recommendStrategy(world, circuit, driver) {
   const factor = tyreManagementFactor(world, driver?.tyreManagement ?? 80);
