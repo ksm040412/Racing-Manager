@@ -4,14 +4,14 @@ import { el, box, button, confirmDialog, setChildren } from './dom.js';
 import { saveCodeExport } from './save-code.js';
 import { DRIVER_STAT_LABELS, teamById } from './format.js';
 import { teamTag } from './widgets.js';
-import { endSeasonReview, careerSummary, evaluateCareer } from '../sim/career.js';
+import { endSeasonReview, careerSummary, evaluateCareer, negotiationView } from '../sim/career.js';
 import { gradeBadge } from './hall.js';
 import { coinBadge, bonusText } from './legacy.js';
 import { collectLine, collectShelf } from './collect.js';
 import { collectStats } from '../sim/collect.js';
 import { careerCoins, legacyBalance } from '../sim/legacy.js';
 import { loadLegacy } from '../state.js';
-import { meterBar, goalPanel, trustMeter, reputationMeter } from './driver-parts.js';
+import { meterBar, goalPanel, trustMeter, reputationMeter, rivalPanel } from './driver-parts.js';
 import { offerGrid, offerDetail } from './driver-create.js';
 
 const RETIRE_TEXT = {
@@ -81,11 +81,19 @@ export function renderDriverSeasonEnd(ctx) {
   const repRace = Math.round((rv.reputation.now - rv.reputation.from) * 10) / 10;
   const repSeason = Math.round((rv.reputation.to - rv.reputation.now) * 10) / 10;
   const rep = reputationMeter(world, rv.reputation.to, Math.round((rv.reputation.to - rv.reputation.from) * 10) / 10, true);
-  rep.insertBefore(el('p', 'lvl-next', `이번 시즌: 레이스 ${signed(repRace)} · 시즌 순위 ${signed(repSeason)}`), rep.querySelector('.lvl-next'));
+  rep.insertBefore(el('p', 'lvl-next', `이번 시즌: 레이스 ${signed(repRace)} · 시즌 순위${rv.rivalWon ? '·라이벌' : ''} ${signed(repSeason)}`), rep.querySelector('.lvl-next'));
   standing.appendChild(box('lvl-pair', rep,
     trustMeter(world, rv.trust, rv.trustFrom === null ? null : Math.round((rv.trust - rv.trustFrom) * 10) / 10, true)));
 
-  root.append(result, goal, standing, change, nextPanel(ctx, rv));
+  // 라이벌 대결 결과 (5단계-30)
+  let rival = null;
+  if (rv.rival) {
+    rival = rivalPanel(rv.rival, rv.rival.teamId ? teamById(world, rv.rival.teamId) : null, world.driverMode.rival);
+    rival.classList.add('se-goal', rv.rivalWon ? 'se-goal-ok' : 'se-goal-miss');
+    rival.querySelector('.panel-title').textContent = '라이벌 대결';
+    rival.querySelector('.panel-title').appendChild(el('span', `se-badge ${rv.rivalWon ? 'se-badge-ok' : 'se-badge-miss'}`, rv.rivalWon ? `✓ 이김 · 평판 +${rv.reputation.rival}` : '✗ 짐'));
+  }
+  root.append(result, goal, ...(rival ? [rival] : []), standing, change, nextPanel(ctx, rv));
   return root;
 }
 
@@ -155,6 +163,7 @@ export function renderDriverContract(ctx) {
       sign: (offer) => ctx.driverNextSeason(offer),
       back: () => { choice.picked = null; ctx.go('driverContract'); },
       confirmMessage: null,
+      nego: (() => { const v = negotiationView(ctx.baseWorld, save, picked); return v ? { view: v, ask: (kind) => ctx.driverNegotiate(picked.teamId, kind) } : null; })(),
     }));
   }
   return root;

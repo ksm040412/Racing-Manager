@@ -40,7 +40,8 @@ export function renderDriverTeam(ctx) {
     box('meta-item', el('span', 'meta-label', '연봉'), el('span', 'meta-value', `${formatMoney(c.salary)} / 시즌`)),
     box('meta-item', el('span', 'meta-label', '계약 기간'), el('span', 'meta-value', `${c.startYear}~${c.untilYear} (${c.years}시즌)`)),
     box('meta-item', el('span', 'meta-label', '계약 때 팀 목표'), el('span', 'meta-value', c.goal.text)),
-  ));
+    box('meta-item', el('span', 'meta-label', '대우'), el('span', 'meta-value', c.lead ? '⭐ 1번 드라이버 (팀 오더 양보 없음)' : '보통')),
+  ), el('p', 'hint', '계약이 끝나는 시즌에 받은 제안마다 한 번씩 연봉 협상을 할 수 있어요.'));
   const extra = el('div');
   const codeBtn = button('세이브 코드 만들기', () => {
     setChildren(extra, saveCodeExport(ctx.save, ctx.baseWorld));

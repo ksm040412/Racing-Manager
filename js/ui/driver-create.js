@@ -209,6 +209,8 @@ export function offerDetail(ctx, world, save, offer, opts) {
     offer.teammate ? el('h3', 'mini-title', `팀메이트: ${offer.teammate.name} (종합 ${offer.teammate.rating})`) : null,
     offer.teammate ? box('team-card-stats', ...DRIVER_STAT_LABELS.map(([key, label]) => statBar(label, offer.teammate.stats[key], team.color))) : null,
     el('p', 'hint', seatText),
+    offer.lead ? el('p', 'ok-text', '⭐ 1번 드라이버 대우: 레이스에서 팀메이트에게 양보하라는 팀 오더가 없어요.') : null,
+    opts.nego ? negotiationBox(offer, opts.nego) : null,
   ];
   for (const part of parts) if (part) panel.appendChild(part);
   const sign = button(offer.renew ? '재계약하기' : '이 팀과 계약', async () => {
@@ -225,6 +227,37 @@ export function offerDetail(ctx, world, save, offer, opts) {
   }, 'primary');
   const back = button('다른 제안 보기', opts.back, 'ghost');
   panel.appendChild(box('drv-detail-actions', back, sign));
+  return panel;
+}
+
+const NEGO_LABEL = {
+  salary: ['💰 연봉 25% 더', '연봉을 올려 달라고 해요'],
+  years: ['📅 계약 1시즌 더 길게', '오래 머물 자리를 지켜요'],
+  lead: ['⭐ 1번 드라이버 대우', '팀 오더로 양보하지 않아요'],
+};
+
+/** 연봉 협상 칸 (5단계-30): 요구 3가지와 성공 확률. nego: { view(career.js negotiationView), ask(kind) } */
+function negotiationBox(offer, nego) {
+  const v = nego.view;
+  const panel = box('drv-nego', el('h3', 'mini-title', '연봉 협상 (팀마다 한 번)'));
+  if (v.done) {
+    const [label] = NEGO_LABEL[v.done.kind];
+    panel.appendChild(el('p', v.done.ok ? 'ok-text' : 'warning-text', v.done.ok ? `✅ 협상 성공: ${label}. 위 조건에 반영했어요.` : `❌ 협상 실패: ${label}. 처음 조건 그대로예요.`));
+    return panel;
+  }
+  const list = box('drv-answers');
+  for (const o of v.options) {
+    const [label, sub] = NEGO_LABEL[o.kind];
+    const b = el('button', 'btn btn-ghost drv-answer');
+    b.type = 'button';
+    b.append(el('span', 'drv-answer-text', label), el('span', 'drv-answer-hint', o.can ? `${sub} · 성공 확률 약 ${o.chance}%` : o.why));
+    b.disabled = !o.can;
+    b.addEventListener('click', () => nego.ask(o.kind));
+    list.appendChild(b);
+  }
+  panel.append(list, el('p', 'hint', v.canWalk
+    ? `평판이 높을수록, 다른 팀 제안이 많을수록 잘 받아 줘요${offer.renew ? ' (재계약은 팀 신뢰도도 봐요)' : ''}. 실패하면 약 ${v.walkAway}% 확률로 팀이 제안을 거둬들여요.`
+    : `평판이 높을수록 잘 받아 줘요${offer.renew ? ' (재계약은 팀 신뢰도도 봐요)' : ''}. 다른 제안이 없어서 실패해도 이 제안은 남아요.`));
   return panel;
 }
 

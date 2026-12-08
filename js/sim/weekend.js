@@ -44,6 +44,7 @@ export function autoDriverWeekend(world, save) {
     grid: qualifyingGrid(q),
     controlledDriverId: save.playerDriver.id,
     teamTrust: weekendTeamTrust(world, save),
+    leadDriver: !!save.playerDriver.contract.lead,
     cars: save.cars,
     pitCrew: pitCrewOf(world, save),
   });

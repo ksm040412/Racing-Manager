@@ -823,12 +823,15 @@ export function generateOffers(world, driver, seed, cars = null) {
 
 /** 내 드라이버를 save.drivers 목록 모양으로 */
 function playerTuple(pd) {
+  // 부상 중이면 (5단계-30) 레이스에 쓰는 속도·일관성이 pen만큼 낮다 (능력치 자체는 그대로)
+  const pen = pd.injury ? pd.injury.pen : 0;
+  const stats = pen ? { ...pd.stats, speed: Math.max(0, pd.stats.speed - pen), consistency: Math.max(0, pd.stats.consistency - pen) } : pd.stats;
   return packDriver({
     id: pd.id,
     name: pd.name,
     nationality: pd.nationality,
     age: pd.age,
-    ...pd.stats,
+    ...stats,
     salary: pd.contract ? pd.contract.salary : 0,
     contractEnd: pd.contract ? pd.contract.untilYear : 0,
     trait: 'balanced',
@@ -875,9 +878,70 @@ export function signFirstContract(world, save, driver, offer) {
   save.mode = 'driver';
   save.playerDriver = pd;
   save.playerTeamId = offer.teamId;
+  // 라이벌·이벤트·부상·연봉 협상 (세이브 버전 13, 5단계-30)
+  pd.event = null;
+  pd.injury = null;
+  pd.nego = null;
   syncPlayerDriver(save);
   team.driverIds[seat] = pd.id;
+  pd.rival = pickRival(worldForSave(world, save), save);
   return save;
+}
+
+// ---- 라이벌 (5단계-30). 규칙 숫자는 world.json driverMode.rival ----
+
+/**
+ * 이번 시즌 라이벌을 고른다: 팀메이트가 아닌 드라이버 중 팀 예상 순위와 종합 능력치가 나와 가장 비슷한 한 명.
+ * 난수를 쓰지 않는다 (같은 세이브면 같은 라이벌). world: 세이브에 맞춘 세계. 돌려주는 값: 드라이버 id | null
+ */
+export function pickRival(world, save) {
+  const pd = save.playerDriver;
+  const cfg = world.driverMode.rival;
+  const ranks = expectedRanks(world, save.cars);
+  const myRank = ranks.get(pd.contract.teamId);
+  const myRating = driverRating(pd.stats);
+  const mate = teammateId(world, save);
+  let best = null;
+  for (const t of world.teams) {
+    for (const id of t.driverIds) {
+      if (id === pd.id || id === mate) continue;
+      const d = world.drivers.find((x) => x.id === id);
+      if (!d) continue;
+      const score = Math.abs(ranks.get(t.id) - myRank) * cfg.rankWeight + Math.abs(driverRating(d) - myRating);
+      if (!best || score < best.score || (score === best.score && id < best.id)) best = { id, score };
+    }
+  }
+  return best ? best.id : null;
+}
+
+/**
+ * 라이벌과의 이번 시즌 대결. world: 세이브에 맞춘 세계
+ * 돌려주는 값: { id, name, teamId, rating, races(둘 다 달린 레이스), ahead(내가 앞선 레이스), behind, points: { me, rival }, leading(포인트가 앞서면 true) } | null
+ */
+export function rivalView(world, save) {
+  const pd = save.playerDriver;
+  const id = pd.rival;
+  const d = id ? world.drivers.find((x) => x.id === id) : null;
+  if (!d) return null;
+  const team = world.teams.find((t) => t.driverIds.includes(id));
+  let ahead = 0;
+  let behind = 0;
+  let races = 0;
+  const points = { me: 0, rival: 0 };
+  const rank = (r) => (r.status === 'finished' ? r.position : 1000 + r.position);
+  for (const compact of save.results) {
+    const res = expandResult(world, compact);
+    const a = res.rows.find((r) => r.driverId === pd.id);
+    const b = res.rows.find((r) => r.driverId === id);
+    if (a) points.me += pointsFor(world, a.position, a.status);
+    if (b) points.rival += pointsFor(world, b.position, b.status);
+    if (a && b) {
+      races += 1;
+      if (rank(a) < rank(b)) ahead += 1;
+      else behind += 1;
+    }
+  }
+  return { id, name: d.name, teamId: team ? team.id : null, rating: driverRating(d), races, ahead, behind, points, leading: points.me > points.rival || (points.me === points.rival && ahead > behind) };
 }
 
 /** 세이브의 내 드라이버가 올바른지 (드라이버 모드). 문제가 있으면 쉬운 말 오류 */
@@ -894,6 +958,7 @@ export function checkPlayerDriver(world, save) {
     !Number.isInteger(c.startYear) || !Number.isInteger(c.untilYear) || !c.goal || !GOAL_TYPES.includes(c.goal.type) || typeof c.goal.text !== 'string') {
     throw new Error('세이브의 내 드라이버 계약 정보가 망가졌어요');
   }
+  if (c.lead !== undefined && c.lead !== true) throw new Error('세이브의 내 드라이버 계약 정보가 망가졌어요');
   if (save.playerTeamId !== c.teamId || !save.teams[c.teamId].driverIds.includes(pd.id)) throw new Error('세이브의 내 드라이버 팀 정보가 맞지 않아요');
   const g = pd.seasonGoal;
   if (!g || !GOAL_TYPES.includes(g.type) || !Number.isInteger(g.target) || typeof g.text !== 'string' || !Number.isInteger(g.year) || typeof g.done !== 'boolean') {
@@ -919,6 +984,12 @@ export function checkPlayerDriver(world, save) {
   if (!num(pd.money, 0, 1e6) || !validItems(world, pd.items) || !Number.isInteger(pd.care) || pd.care < 0 || pd.care > 1000 ||
     !pd.breaks || typeof pd.breaks !== 'object' || !Object.entries(pd.breaks).every(([k, v]) => DRIVER_STATS.includes(k) && Number.isInteger(v) && v >= 0 && v <= 100)) throw new Error(BAD);
   if (ss.rk !== undefined && !num(ss.rk, 1, 100)) throw new Error(CAREER);
+  // 버전 13: 라이벌·이벤트·부상·연봉 협상
+  if (!(pd.rival === null || (typeof pd.rival === 'string' && save.drivers.some((d) => d[0] === pd.rival)))) throw new Error(BAD);
+  if (!(pd.event === null || (pd.event && typeof pd.event.id === 'string' && Number.isInteger(pd.event.r)))) throw new Error(BAD);
+  if (!(pd.injury === null || (pd.injury && Number.isInteger(pd.injury.left) && pd.injury.left > 0 && num(pd.injury.pen, 0, 50)))) throw new Error(BAD);
+  if (!(pd.nego === null || (pd.nego && Number.isInteger(pd.nego.y) && Array.isArray(pd.nego.list) &&
+    pd.nego.list.every((x) => x && world.teams.some((t) => t.id === x.t) && NEGO_KINDS.includes(x.k) && [0, 1].includes(x.ok) && [0, 1].includes(x.gone))))) throw new Error(BAD);
   const r = pd.retired;
   if (r !== null && (!r || !Number.isInteger(r.y) || !Number.isInteger(r.age) || !['age', 'decline', 'noOffers', 'choice'].includes(r.why) || (r.mid !== undefined && r.mid !== true))) throw new Error(CAREER);
 }
@@ -1149,6 +1220,10 @@ export function applyRaceResult(world, save, result, events = []) {
   if (finished && me.position === 1) addRep('win', rp.win);
   else if (finished && me.position <= 3) addRep('podium', rp.podium);
   if (finished && expected - me.position >= 3) addRep('aboveExpected', rp.aboveExpected);
+  // 라이벌보다 앞에서 끝나면 (5단계-30)
+  const rv = pd.rival ? result.rows.find((r) => r.driverId === pd.rival) : null;
+  const beatRival = !!(rv && finished && (rv.status !== 'finished' || me.position < rv.position));
+  if (beatRival) addRep('beatRival', world.driverMode.rival.beat);
   const scored = (r) => r.p !== null && pointsFor(world, r.p, r.s) > 0;
   const now = { y: save.seasonYear, r: save.round, p: finished ? me.position : null, s: me ? me.status : 'dnf', xp, t: trust, g: me ? me.gridPosition : null };
   let streak = 0;
@@ -1162,7 +1237,7 @@ export function applyRaceResult(world, save, result, events = []) {
   const reputation = round1(pd.reputation - repBefore);
 
   pd.records.push(now);
-  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation, repParts, pay };
+  return { xp, xpBase: gr.xpBase, xpBonus, expected, trainingPoints, trust, trustParts: parts, goalDone, reputation, repParts, pay, rival: rv ? { id: pd.rival, beat: beatRival } : null };
 }
 
 /** 능력치 한 칸 올리는 비용 (지금 값이 높을수록 비싸다) */
@@ -1258,7 +1333,7 @@ export function breakLimit(world, driver, stat) {
 //   retired: null | { y 은퇴한 시즌, age, why: 'age' | 'decline' | 'noOffers' | 'choice' }
 
 /** 평판을 바꾼다 (0·100 가까이에서는 그쪽으로 가는 양이 줄어든다). 새 평판 (소수 첫째 자리) */
-function changeReputation(world, value, delta) {
+export function changeReputation(world, value, delta) {
   const z = world.driverMode.reputation.softZone;
   const scaled = delta > 0 ? delta * Math.min(1, (100 - value) / z) : delta * Math.min(1, value / z);
   return Math.max(0, Math.min(100, round1(value + scaled)));
@@ -1375,10 +1450,12 @@ export function endSeasonReview(world, save) {
   const summary = seasonSummary(live, save);
   const goal = goalProgress(live, save);
   const start = pd.seasonStart || { stats: pd.stats, reputation: pd.reputation };
-  const season = seasonReputation(world, summary.position);
+  const rival = rivalView(live, save);
+  const rivalWon = !!(rival && rival.races && rival.leading);
+  const season = seasonReputation(world, summary.position) + (rivalWon ? world.driverMode.rival.season : 0);
   const repTo = changeReputation(world, pd.reputation, season);
   const contractLeft = pd.contract.untilYear > year;
-  const offers = contractLeft ? [] : contractOffers(live, save, seasonSeed(save), repTo, summary.position);
+  const offers = contractLeft ? [] : withNegotiation(world, pd, year, contractOffers(live, save, seasonSeed(save), repTo, summary.position));
   const retire = shouldRetire(world, pd, contractLeft ? null : offers.length);
   let lastChance = null;
   if (!contractLeft && !offers.length && !retire.forced) {
@@ -1408,7 +1485,9 @@ export function endSeasonReview(world, save) {
     goalMet: !!goal.achieved,
     stats: DRIVER_STATS.map((stat) => ({ stat, from: start.stats[stat], to: pd.stats[stat] })),
     statSum: { from: statSum(start.stats), to: statSum(pd.stats) },
-    reputation: { from: start.reputation, now: pd.reputation, season, to: repTo },
+    reputation: { from: start.reputation, now: pd.reputation, season, to: repTo, rival: rivalWon ? world.driverMode.rival.season : 0 },
+    rival,
+    rivalWon,
     trust: pd.trust,
     trustFrom: start && typeof start.trust === 'number' ? start.trust : null,
     contract: pd.contract,
@@ -1461,6 +1540,81 @@ function closeSeason(world, save, review) {
   };
   if (pd.seasonStart && Number.isInteger(pd.seasonStart.rk)) entry.rk = pd.seasonStart.rk;
   pd.history.push(entry);
+}
+
+// ---- 연봉 협상 (5단계-30). 규칙 숫자는 world.json driverMode.negotiation ----
+
+export const NEGO_KINDS = ['salary', 'years', 'lead'];
+
+/** 이번 시즌 협상 결과를 제안에 반영한다: 성공한 요구는 제안에 더하고, 협상이 틀어져 철회한 제안은 뺀다 */
+function withNegotiation(world, pd, year, offers) {
+  const n = pd.nego && pd.nego.y === year ? pd.nego.list : [];
+  if (!n.length) return offers;
+  const cfg = world.driverMode.negotiation;
+  const out = [];
+  for (const o of offers) {
+    const e = n.find((x) => x.t === o.teamId);
+    if (!e) { out.push(o); continue; }
+    if (e.gone) continue;
+    const m = { ...o, negotiated: e.k, negoOk: !!e.ok };
+    if (e.ok && e.k === 'salary') m.salary = round1(o.salary * (1 + cfg.salaryUp));
+    if (e.ok && e.k === 'years') m.years = Math.min(world.career.maxContractYears, o.years + 1);
+    if (e.ok && e.k === 'lead') m.lead = true;
+    out.push(m);
+  }
+  return out;
+}
+
+/**
+ * 제안 하나에 할 수 있는 협상과 성공 확률 (시즌이 끝나고 계약이 끝났을 때, 팀마다 한 번).
+ * 확률(%) = 요구별 기본 + (평판 − repFrom)×repWeight + 재계약이면 (신뢰도 − 50)×trustWeight + 다른 제안 수×otherOffers,
+ *   1번 드라이버는 팀메이트가 나보다 종합이 높으면 그 차이×leadMatePenalty만큼 낮다. min~max로 자른다.
+ * 실패하면 walkAway 확률로 팀이 제안을 거둬들인다 (다른 제안이 남아 있을 때만).
+ * world: 기본 데이터. 돌려주는 값: { done: { kind, ok } | null, canWalk, options: [{ kind, chance, can, why }] } | null (협상할 수 없는 제안)
+ */
+export function negotiationView(world, save, offer, review = null) {
+  if (!offer || offer.lastChance) return null;
+  const pd = save.playerDriver;
+  const cfg = world.driverMode.negotiation;
+  const rv = review || endSeasonReview(world, save);
+  if (rv.contractLeft) return null;
+  const e = pd.nego && pd.nego.y === rv.year ? pd.nego.list.find((x) => x.t === offer.teamId) : null;
+  const others = rv.offers.filter((o) => o.teamId !== offer.teamId).length;
+  const base = (rv.reputation.to - cfg.repFrom) * cfg.repWeight + (offer.renew ? (pd.trust - 50) * cfg.trustWeight : 0) + others * cfg.otherOffers;
+  const myRating = driverRating(pd.stats);
+  const options = NEGO_KINDS.map((kind) => {
+    let chance = cfg.base[kind] + base;
+    let can = true;
+    let why = null;
+    if (kind === 'lead' && offer.teammate && offer.teammate.rating > myRating) chance -= (offer.teammate.rating - myRating) * cfg.leadMatePenalty;
+    if (kind === 'years' && offer.years >= world.career.maxContractYears) { can = false; why = '이미 가장 긴 계약이에요'; }
+    return { kind, chance: Math.round(Math.max(cfg.min, Math.min(cfg.max, chance))), can, why };
+  });
+  return { done: e ? { kind: e.k, ok: !!e.ok } : null, canWalk: others > 0, walkAway: Math.round(cfg.walkAway * 100), options };
+}
+
+/**
+ * 협상한다 (세이브를 바꾼다). teamId: 제안한 팀, kind: 'salary' | 'years' | 'lead'. 시드 난수라 같은 세이브면 같은 결과.
+ * 돌려주는 값: { ok, gone(제안 철회), kind, chance }
+ */
+export function negotiate(world, save, teamId, kind) {
+  const pd = save.playerDriver;
+  if (!NEGO_KINDS.includes(kind)) throw new Error('없는 요구예요');
+  if (save.round < world.circuits.length) throw new Error('시즌이 끝난 뒤에 협상할 수 있어요');
+  const rv = endSeasonReview(world, save);
+  const offer = rv.offers.find((o) => o.teamId === teamId);
+  if (!offer) throw new Error('이 팀의 제안이 없어요');
+  const view = negotiationView(world, save, offer, rv);
+  if (!view) throw new Error('이 제안은 협상할 수 없어요');
+  if (view.done) throw new Error('이 팀과는 이미 협상했어요');
+  const opt = view.options.find((o) => o.kind === kind);
+  if (!opt.can) throw new Error(opt.why);
+  const rng = createRng(`nego:${seasonSeed(save)}:${teamId}:${kind}`);
+  const ok = rng.next() * 100 < opt.chance;
+  const gone = !ok && view.canWalk && rng.chance(world.driverMode.negotiation.walkAway);
+  if (!pd.nego || pd.nego.y !== rv.year) pd.nego = { y: rv.year, list: [] };
+  pd.nego.list.push({ t: teamId, k: kind, ok: ok ? 1 : 0, gone: gone ? 1 : 0 });
+  return { ok, gone, kind, chance: opt.chance };
 }
 
 /** 고른 제안이 시즌 끝 평가의 제안 중 하나인지 확인하고 평가 쪽 제안을 돌려준다 */
@@ -1528,6 +1682,7 @@ export function startDriverSeason(world, save, choice = {}) {
   const moved = !!offer && offer.teamId !== oldTeam;
   if (offer) {
     pd.contract = { teamId: offer.teamId, salary: offer.salary, years: offer.years, startYear: next, untilYear: next + offer.years - 1, goal: { ...offer.goal } };
+    if (offer.lead) pd.contract.lead = true; // 1번 드라이버 대우 (연봉 협상, 5단계-30)
     out.news.unshift(moved
       ? `이적: ${pd.name} · ${teamName(oldTeam)} → ${teamName(offer.teamId)} · 연 ${offer.salary}M · ${pd.contract.untilYear}년까지`
       : `재계약: ${pd.name} · ${teamName(offer.teamId)} · 연 ${offer.salary}M · ${pd.contract.untilYear}년까지`);
@@ -1538,7 +1693,10 @@ export function startDriverSeason(world, save, choice = {}) {
   pd.seasonGoal = { ...goalFor(world, rank), year: next, done: false };
   pd.seasonStart = { stats: { ...pd.stats }, reputation: pd.reputation, trust: pd.trust, rk: rank };
   pd.records = [];
+  pd.nego = null;
+  pd.injury = null; // 시즌 사이에 다 낫는다
   syncPlayerDriver(save);
+  pd.rival = pickRival(worldForSave(world, save), save);
   save.news = out.news;
   return { year: next, news: out.news, teamId: pd.contract.teamId, moved, changes, saved: savedNow };
 }

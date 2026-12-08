@@ -173,7 +173,7 @@ export function validateWorld(world) {
   const kr = world.balance?.keyRaces;
   const KR_KEYS = ['target', 'min', 'max', 'strongScore', 'minGap', 'maxGap', 'deciderRounds', 'titleGap', 'battleTop', 'battleGap', 'mateGap', 'teamGap'];
   if (!kr || !KR_KEYS.every((k) => isNum(kr[k]) && kr[k] >= 0) || !(kr.min <= kr.target && kr.target <= kr.max)) err('balance.keyRaces: 중요한 레이스 수치(min ≤ target ≤ max)가 필요해요');
-  else if (!['decider', 'title', 'battle', 'mate', 'teamBattle', 'rain', 'street'].every((k) => isNum(kr.score?.[k]))) err('balance.keyRaces.score: 이유별 점수가 필요해요');
+  else if (!['decider', 'title', 'battle', 'mate', 'teamBattle', 'rain', 'street', 'rival'].every((k) => isNum(kr.score?.[k]))) err('balance.keyRaces.score: 이유별 점수가 필요해요');
   const ic = world.balance?.incidents;
   const IC_KEYS = ['mechanicalPerPoint', 'crashBase', 'wetCrashFactor', 'slickOnWetPerPoint', 'firstLapFactor', 'underSafetyCarFactor',
     'safetyCarLapsMin', 'safetyCarLapsMax', 'scLapFactor', 'scGapClose', 'scMinGap',
@@ -272,6 +272,29 @@ export function validateWorld(world) {
     err('driverMode.offers: count, minRank, salaryNoiseMin, salaryNoiseMax, goals가 필요해요 (마지막 goal의 maxRank는 팀 수 이상)');
   }
   if (!isNum(dm?.start?.trust) || !isNum(dm?.start?.reputation)) err('driverMode.start: trust, reputation이 필요해요');
+  // 인터뷰·랜덤 이벤트 (5단계-30)
+  const okEff = (e) => e && typeof e === 'object' && ['trust', 'rep', 'money', 'tp', 'xp'].every((k) => e[k] === undefined || isNum(e[k])) &&
+    (e.injury === undefined || (Array.isArray(e.injury) && e.injury.length === 2 && e.injury.every((v) => Number.isInteger(v) && v > 0)));
+  const iv = dm?.interview;
+  if (!iv || !isText(iv.pre?.question?.rival) || !isText(iv.pre?.question?.mate) || !Array.isArray(iv.pre.answers) || !iv.pre.answers.length ||
+    !iv.pre.answers.every((a) => isText(a.id) && isText(a.text) && typeof a.hint === 'string' && okEff(a.kept) && okEff(a.broken))) err('driverMode.interview.pre: question { rival, mate }, answers [{ id, text, hint, kept, broken }]가 필요해요');
+  for (const k of ['win', 'podium', 'points', 'noPoints', 'crash', 'mechanical', 'collision']) {
+    const q = iv?.post?.[k];
+    if (!q || !isText(q.question) || !Array.isArray(q.answers) || !q.answers.length || !q.answers.every((a) => isText(a.text) && okEff(a))) err(`driverMode.interview.post.${k}: question, answers [{ text, trust, rep }]가 필요해요`);
+  }
+  const evc = dm?.events;
+  const CONDS = ['any', 'rival', 'goodForm', 'poorForm', 'rich', 'mateClose', 'notInjured'];
+  if (!evc || !(evc.chance >= 0 && evc.chance <= 1) || !['minGap', 'richFrom', 'mateCloseGap'].every((k) => isNum(evc[k]) && evc[k] >= 0) || !Array.isArray(evc.list) || !evc.list.length) err('driverMode.events: chance(0~1), minGap, richFrom, mateCloseGap, list가 필요해요');
+  const evIds = new Set();
+  for (const ev of evc?.list || []) {
+    if (!isText(ev.id) || evIds.has(ev.id) || !CONDS.includes(ev.cond || 'any') || !isText(ev.title) || !isText(ev.text) || !Array.isArray(ev.choices) || ev.choices.length < 2 ||
+      !ev.choices.every((c) => isText(c.text) && okEff(c) && (c.risk === undefined || (c.risk.chance > 0 && c.risk.chance < 1 && okEff(c.risk.fail))))) err(`driverMode.events: 이벤트 ${ev.id} (id 겹침 없이, cond, title, text, choices 2개 이상)`);
+    evIds.add(ev.id);
+  }
+  const ng = dm?.negotiation;
+  if (!ng || !['salary', 'years', 'lead'].every((k) => isNum(ng.base?.[k])) || !['repFrom', 'repWeight', 'trustWeight', 'otherOffers', 'leadMatePenalty', 'min', 'max', 'salaryUp'].every((k) => isNum(ng[k]) && ng[k] >= 0) ||
+    !(ng.walkAway >= 0 && ng.walkAway <= 1) || ng.min > ng.max) err('driverMode.negotiation: base { salary, years, lead }, repFrom, repWeight, trustWeight, otherOffers, leadMatePenalty, min ≤ max, walkAway(0~1), salaryUp이 필요해요');
+  if (!['rankWeight', 'beat', 'season', 'keyGap'].every((k) => isNum(dm?.rival?.[k]) && dm.rival[k] >= 0)) err('driverMode.rival: rankWeight, beat, season, keyGap(0 이상)이 필요해요');
   if (!['window', 'delay', 'agreeWear', 'maxWear'].every((k) => isNum(dm?.noPit?.[k]) && dm.noPit[k] >= 0)) err('driverMode.noPit: window, delay, agreeWear, maxWear(0 이상)가 필요해요');
   const rep = dm?.reputation;
   for (const k of ['win', 'podium', 'aboveExpected', 'poorFrom', 'poor', 'softZone', 'fade', 'seasonPoorFrom', 'seasonPoor']) {

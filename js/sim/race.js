@@ -52,6 +52,7 @@ import {
  *   플레이어는 그 드라이버에게만 지시한다: 타이어 희망(setTyreWish), 페이스 모드(setPaceMode), 피트 요청(requestPit).
  *   팀메이트와 나머지 드라이버는 모두 AI. playerDriverIds에 같은 드라이버가 있어도 조작 드라이버로 본다. 없으면 예전과 똑같다
  * options.teamTrust: 조작 드라이버의 팀 신뢰도 0~100 (피트 요청 수락 확률). 없으면 50
+ * options.leadDriver: 조작 드라이버가 1번 드라이버 대우 계약이면 true (팀 오더 양보 요청 없음)
  */
 export function createRace(world, options) {
   const { circuitId, seed } = options;
@@ -148,7 +149,7 @@ export function createRace(world, options) {
     yellowLap: 0, // 이 랩은 사고 지점 황색기 (추월이 어렵고 조금 느리다)
     drs: false, // 지금 DRS를 쓸 수 있는지 (바뀔 때 사건 기록)
     ...(controlled
-      ? { controlledDriverId: controlledId, teamTrust: clampTrust(options.teamTrust ?? 50), pitRequests: [] }
+      ? { controlledDriverId: controlledId, teamTrust: clampTrust(options.teamTrust ?? 50), pitRequests: [], leadDriver: !!options.leadDriver }
       : {}),
   };
 }
@@ -1104,7 +1105,8 @@ function maybeRadioCall(world, race, car, say) {
   const gapA = ahead ? car.totalTime - ahead.totalTime : Infinity;
   const done = (kind) => calls.some((c) => c.kind === kind);
   let call = null;
-  if (behind && behind.teamId === car.teamId && gapB < rc.closeGap && behind.tyreLaps + rc.tyreDiff <= car.tyreLaps && !done('teamOrder')) {
+  // 1번 드라이버 대우 계약(5단계-30)이면 팀메이트에게 양보하라는 요청이 없다
+  if (behind && behind.teamId === car.teamId && !race.leadDriver && gapB < rc.closeGap && behind.tyreLaps + rc.tyreDiff <= car.tyreLaps && !done('teamOrder')) {
     call = { kind: 'teamOrder', otherId: behind.driverId, options: ['obey', 'refuse'], def: 'obey' };
   } else if (behind && behind.teamId !== car.teamId && gapB < rc.defendGap && behind.tyreLaps + rc.tyreDiff <= car.tyreLaps && calls.filter((c) => c.kind === 'defend').length < 2) {
     call = { kind: 'defend', otherId: behind.driverId, options: ['defend', 'letBy', 'normal'], def: 'normal' };
