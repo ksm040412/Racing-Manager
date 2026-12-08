@@ -627,8 +627,8 @@ export function applyRaceResult(world, save, result) {
 // ---------- 설정 (세이브와 따로 저장: 테스트 모드 등) ----------
 const SETTINGS_KEY = 'racingManager.settings';
 
-/** 미니게임 설정 이름 (모두 기본은 켜짐): 스타트 신호, 피트스톱, 예선 마지막 랩, 차량 세팅 */
-export const MINI_GAMES = ['startGame', 'pitGame', 'qualiGame'];
+/** 미니게임 설정 이름 (모두 기본은 켜짐): 스타트 신호, 피트스톱, 예선 마지막 랩, 드라이버 모드 Q3 직접 달리기 (5단계-31) */
+export const MINI_GAMES = ['startGame', 'pitGame', 'qualiGame', 'qualiDrive'];
 
 /** 설정 읽기. 없거나 망가졌으면 기본값 */
 export function loadSettings() {

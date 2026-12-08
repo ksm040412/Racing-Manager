@@ -176,6 +176,37 @@ export function setLapGame(world, q, grades) {
   return delta;
 }
 
+// ---- 드라이버 모드 Q3 직접 달리기 (5단계-31). 규칙 숫자는 world.json balance.qualifying.drive ----
+
+/**
+ * 직접 달리기 등급: kind 'brake'(브레이크 표시 지점) | 'throttle'(코너 가운데), err = 누른 때 − 맞는 때(초, 안 눌렀으면 null).
+ * 돌려주는 값: 'perfect' | 'good' | 'early' | 'late' | 'miss'
+ */
+export function driveGrade(world, kind, err) {
+  const g = world.balance.qualifying.drive[kind];
+  if (err === null || err === undefined) return 'miss';
+  if (Math.abs(err) <= g.perfect) return 'perfect';
+  if (Math.abs(err) <= g.good) return 'good';
+  return err < 0 ? 'early' : 'late';
+}
+
+/** 코너 등급들 [{ brake, throttle }]을 기록에 더할 초로 (corners곳 기준으로 맞춘 합, −maxGain ~ +maxLoss). 음수면 빨라진다 */
+export function driveDelta(world, corners) {
+  const d = world.balance.qualifying.drive;
+  // 서킷마다 조작하는 코너 수가 달라도 효과 크기가 비슷하게 (corners곳 기준으로 맞춘다)
+  const scale = corners.length ? d.corners / corners.length : 0;
+  const sum = scale * corners.reduce((acc, c) => acc + (d.grades.brake[c.brake] ?? d.grades.brake.miss) + (d.grades.throttle[c.throttle] ?? d.grades.throttle.miss), 0);
+  return round3(Math.max(-d.maxGain, Math.min(d.maxLoss, sum)));
+}
+
+/** 직접 달린 결과를 지금 단계에 넣는다 (내 드라이버 기록에 더함, playerDriverIds에 내 드라이버가 있어야 한다). 돌려주는 값: 더하는 초 */
+export function setDriveLap(world, q, corners) {
+  const delta = driveDelta(world, corners);
+  if (!q.lapGames) q.lapGames = {};
+  q.lapGames[q.sessionIndex] = { delta, grades: corners.map((c) => c.brake[0] + c.throttle[0]).join(' '), drive: true };
+  return delta;
+}
+
 /** 남은 단계를 모두 계산한다 (지시는 단계마다 같은 orders, 없으면 추천) */
 export function runQualifyingToEnd(world, q, orders = {}) {
   while (!q.finished) runQualifyingSession(world, q, orders);

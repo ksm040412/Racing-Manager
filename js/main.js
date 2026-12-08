@@ -9,7 +9,7 @@ import { buyItem } from './sim/collect.js';
 import { startDevelopment, changeStaff, pitCrewOf } from './sim/economy.js';
 import { createRace, getRaceResult } from './sim/race.js';
 import { recommendStrategy } from './sim/strategy.js';
-import { createQualifying, runQualifyingToEnd, qualifyingGrid } from './sim/qualifying.js';
+import { createQualifying, runQualifyingToEnd, runQualifyingSession, qualifyingGrid, setDriveLap } from './sim/qualifying.js';
 import { weekendSeed, seasonSeed, isSeasonOver } from './sim/season.js';
 import { worldForSave, startNextSeason, makeOffer, cancelSigning, renameTeam, resetTeamName, renameDriver } from './sim/career.js';
 import { autoWeekend, autoDriverWeekend } from './sim/weekend.js';
@@ -188,10 +188,42 @@ const ctx = {
   driverQualifying() {
     const { world, save } = ctx;
     const wk = ctx.weekend;
-    if (!wk || wk.grid) return;
-    const q = createQualifying(world, { circuitId: wk.circuitId, seed: wk.seed, cars: save.cars });
+    if (!wk || wk.grid || wk.q) return;
+    const me = save.playerDriver.id;
+    const q = createQualifying(world, { circuitId: wk.circuitId, seed: wk.seed, cars: save.cars, playerDriverIds: [me] });
+    // 중요한 레이스: Q1·Q2를 먼저 하고, Q3에 오르면 직접 달리기를 기다린다 (5단계-31)
+    const key = nextKeyRace(world, save);
+    if (key && key.key && (!ctx.settings || ctx.settings.qualiDrive !== false)) {
+      const last = world.balance.qualifying.sessions.length - 1;
+      while (!q.finished && q.sessionIndex < last) runQualifyingSession(world, q);
+      if (!q.finished && q.entrants.includes(me)) {
+        wk.q = q;
+        ctx.go('driverWeekend');
+        return;
+      }
+      wk.noQ3 = true;
+    }
     runQualifyingToEnd(world, q);
+    ctx.finishDriverQuali(q);
+  },
+
+  /** Q3 직접 달리기 결과 (5단계-31): corners [{ brake, throttle }] | null(팀에 맡기기). 나머지 예선을 끝낸다 */
+  driverQ3(corners) {
+    const wk = ctx.weekend;
+    if (!wk || !wk.q || wk.grid) return;
+    const q = wk.q;
+    if (corners) wk.q3 = { delta: setDriveLap(ctx.world, q, corners), corners };
+    runQualifyingToEnd(ctx.world, q);
+    wk.q = null;
+    ctx.finishDriverQuali(q);
+  },
+
+  /** 예선이 끝나면 출발 순서와 레이스 상태(팀 전략)를 만든다 */
+  finishDriverQuali(q) {
+    const { world, save } = ctx;
+    const wk = ctx.weekend;
     wk.grid = qualifyingGrid(q);
+    wk.qSessions = q.sessions.map((s) => ({ name: s.name, row: s.rows.find((r) => r.driverId === save.playerDriver.id) || null }));
     // 레이스 전 단계: 팀이 전략을 정한 레이스 상태를 미리 만든다 (출발 타이어 희망은 이 상태에 요청)
     wk.raceState = createRace(world, {
       circuitId: wk.circuitId,
