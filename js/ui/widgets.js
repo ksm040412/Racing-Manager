@@ -1,5 +1,6 @@
 // 여러 화면에서 같이 쓰는 작은 표시 조각 (팀 색 점, 타이어 동그라미)
-import { el } from './dom.js';
+import { el, button } from './dom.js';
+import { nextKeyRace, keyRaceStatus, KEY_REASON_TEXT } from '../sim/keyrace.js';
 
 /** 팀 색 점 + 이름 */
 export function teamTag(team, text) {
@@ -88,4 +89,33 @@ export function resultRows(rows, opts) {
     list.appendChild(li);
   }
   return list;
+}
+
+/**
+ * 다음 레이스 버튼들 (5단계-29, 감독·드라이버 모드 홈): "중요한 레이스만 직접 하기"가 켜져 있으면
+ * 중요한 레이스는 ⭐ 표시 + 직접 하기, 중요하지 않은 레이스는 "다음 중요한 레이스까지 자동 진행"(주 버튼) + "이 레이스 직접 하기".
+ * going: 이미 이 라운드 주말을 시작했으면 직접 하기만. 돌려주는 값: 노드 목록
+ */
+export function keyRaceButtons(ctx, going, startLabel, onStart, cls) {
+  const k = ctx.settings && ctx.settings.keyRacesOnly ? nextKeyRace(ctx.world, ctx.save) : null;
+  const start = (label, kind) => {
+    const b = button(label, onStart, kind);
+    b.classList.add(cls);
+    return b;
+  };
+  if (!k || going) return [start(startLabel, 'primary')];
+  const why = k.reasons.map((r) => `${KEY_REASON_TEXT[r.id] || r.id}${r.detail ? ` (${r.detail})` : ''}`).join(' · ');
+  const st = keyRaceStatus(ctx.world, ctx.save);
+  const past = st.rounds.slice(0, -1).filter((x) => x.key).length;
+  const kr = ctx.world.balance.keyRaces;
+  const count = el('p', 'hint key-count', `중요한 레이스는 시즌당 ${kr.min}~${kr.max}개예요 (지난 라운드 중 ${past}개). 설정에서 끄면 모든 레이스를 직접 해요.`);
+  if (k.key) return [el('p', 'key-badge', `⭐ 중요한 레이스 · ${why}`), start(startLabel, 'primary'), count];
+  const auto = button('다음 중요한 레이스까지 자동 진행 →', () => ctx.autoUntilKey(), 'primary');
+  auto.classList.add(cls);
+  return [
+    el('p', 'key-badge key-skip', '중요하지 않은 레이스예요. 팀 지시대로 자동 진행할 수 있어요.'),
+    auto,
+    start('이 레이스 직접 하기', 'ghost'),
+    count,
+  ];
 }

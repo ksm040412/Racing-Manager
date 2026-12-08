@@ -615,12 +615,12 @@ export const MINI_GAMES = ['startGame', 'pitGame', 'qualiGame'];
 /** 설정 읽기. 없거나 망가졌으면 기본값 */
 export function loadSettings() {
   const s = storage();
-  const base = { testMode: false, autoPause: true };
+  const base = { testMode: false, autoPause: true, keyRacesOnly: true };
   for (const k of MINI_GAMES) base[k] = true;
   if (!s) return base;
   try {
     const raw = JSON.parse(s.getItem(SETTINGS_KEY) || '{}');
-    const out = { ...base, testMode: raw.testMode === true, autoPause: raw.autoPause !== false };
+    const out = { ...base, testMode: raw.testMode === true, autoPause: raw.autoPause !== false, keyRacesOnly: raw.keyRacesOnly !== false };
     for (const k of MINI_GAMES) out[k] = raw[k] !== false;
     return out;
   } catch (err) {
