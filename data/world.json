@@ -115,6 +115,19 @@
       "perPoint": 0.005
     },
     "qualifying": {
+      "drive": {
+        "_설명": "드라이버 모드 Q3 직접 달리기 (5단계-31, 중요한 레이스만). 온보드 화면에서 한 바퀴를 달리고, 크게 꺾이는 코너 corners곳에서 브레이크 표시('1' 표지판)를 지날 때 브레이크, 코너 가운데에서 가속을 누른다. 화면 속 시간은 timeScale배로 느리다. 누른 때 − 맞는 때(실제 초): perfect초 안 perfect, good초 안 good, 더 이르면 early, 늦으면 late, 안 누르면 miss(브레이크를 놓치면 코스 이탈). 기록에 등급별 초(grades)를 더하고, 합은 −maxGain ~ +maxLoss초",
+        "corners": 6,
+        "timeScale": 0.55,
+        "brake": { "perfect": 0.08, "good": 0.2 },
+        "throttle": { "perfect": 0.12, "good": 0.3 },
+        "grades": {
+          "brake": { "perfect": -0.05, "good": -0.02, "early": 0.03, "late": 0.06, "miss": 0.3 },
+          "throttle": { "perfect": -0.03, "good": -0.01, "early": 0.03, "late": 0.02, "miss": 0.04 }
+        },
+        "maxGain": 0.45,
+        "maxLoss": 0.9
+      },
       "lapGame": {
         "_설명": "예선 마지막 랩 미니게임 (마지막 단계 Q3를 시작할 때 한 번, 그 단계 내 드라이버 모두의 기록에 더함. 다음 코너 동그라미는 그 코너 차례에만 보인다). 서킷 맵 위를 점이 lapSeconds초에 한 바퀴 돌고, 가장 크게 꺾이는 코너 corners곳 앞(brakeLead = 한 바퀴 비율만큼 앞)의 브레이킹 표시에 닿을 때 누른다. 누른 때 − 브레이킹 때(초): perfect초 안이면 perfect, good초 안이면 good, 그보다 이르면 early, 늦으면 late, 브레이킹 뒤 missAfter초까지 안 누르면 miss. 기록에 등급별 초(grades)를 더한다 (음수면 빨라짐)",
         "lapSeconds": 7,

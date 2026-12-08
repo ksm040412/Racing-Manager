@@ -555,7 +555,12 @@ function scSprite() {
   return c;
 }
 
-export function onboardView(world, circuit, myIds, race, running) {
+/**
+ * opts.drive (5단계-31, 드라이버 모드 Q3 직접 달리기): 레이스 계산 없이 내 차 혼자 한 바퀴. 속도는 drive가 정한다.
+ *   { want(z, speed, autoWant, MAX) → 목표 속도, braking() → 브레이크 등, wide() → 옆으로 밀리는 양, timeScale, startZ, startSpeed }
+ */
+export function onboardView(world, circuit, myIds, race, running, opts = {}) {
+  const drive = opts.drive || null;
   const { segs, N, hill, segOf, pointAt, drsZones } = buildTrack(circuit);
   const scene = sceneFor(circuit);
   const FOG = hex(scene.fog);
@@ -998,7 +1003,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     }
     if (anim && k >= 1) anim = null;
     // 2) 화면 속 속도 (커브 앞에서 줄고, 세이프티카 때 느리다, 출발 전엔 서 있다)
-    const want = !started ? 0 : targetSpeed(camZ) * (FLAG_SLOW[flagOn] || 1);
+    const want = drive ? drive.want(camZ, speed, targetSpeed(camZ), MAX) : !started ? 0 : targetSpeed(camZ) * (FLAG_SLOW[flagOn] || 1);
     const slowing = want < speed - MAX * 0.02;
     speed += (want > speed ? MAX * 0.32 : -MAX * 1.3) * dt;
     if (slowing && speed < want) speed = want;
@@ -1046,6 +1051,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       if (r === me && pit) continue; // 피트 장면의 내 차는 위에서 정한 자리
       const line = clampLane(clamp(lineAhead(r.z) * 0.07, -0.4, 0.4) + r.bias);
       let tx = !started ? r.offset : line;
+      if (drive && r === me) tx = clamp(line + drive.wide(), -1.25, 1.25); // 직접 달리기: 늦게 브레이크하면 바깥으로 밀린다
       if (r.passCar) {
         const pc = r.passCar;
         const ahead = pc.z - r.z;
@@ -1141,6 +1147,7 @@ export function onboardView(world, circuit, myIds, race, running) {
       if (r.lag > 0.02 && inView) stats.held++;
       r.z = z;
       r.brake = r.lag > 0.01 || (started && curveAhead(r.z, 1, 10) > 2.2 && Math.abs(segAt(r.z).curve) < 1.5) || (!started);
+      if (drive && r === me) r.brake = drive.braking();
       placed.push(r);
     }
     // 5-1) 마지막 확인: 그래도 두 차가 겹쳐 그려지면 (한 번에 옮겨진 차 등) 내 차가 아닌 쪽을 빈 줄로, 없으면 바로 뒤로
@@ -1231,7 +1238,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     // 피트 장면에서는 카메라가 내 차를 바짝 따라간다 (옆으로 크게 움직여도 화면 밖으로 나가지 않게)
     camXs += (me.offset - camXs) * Math.min(1, dt * (pit || Math.abs(me.offset - camXs) > 0.6 ? 12 : 2.5));
     bgX += curve * (speed / MAX) * dt * 60;
-    me.brake = me.brake || slowing;
+    me.brake = drive ? drive.braking() : me.brake || slowing;
     updatePuffs(dt);
     speedText.textContent = `${Math.round((mySpeed / MAX) * KMH)} km/h`;
   }
@@ -2151,7 +2158,7 @@ export function onboardView(world, circuit, myIds, race, running) {
     if (!active || !document.body.contains(node)) { last = 0; return; }
     resize();
     if (!W) { last = 0; return; }
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 0) * (drive ? drive.timeScale : 1);
     last = now;
     // 일시정지여도 지난 랩의 움직임은 끝까지 보여 준다
     const moving = running() || !!anim || (started && camBlend < 1);
@@ -2177,7 +2184,29 @@ export function onboardView(world, circuit, myIds, race, running) {
     if (on) { W = 0; wake(); }
   }
 
-  refresh(race, 0);
+  if (drive) {
+    // 직접 달리기: 레이스 계산 없이 출발선 조금 앞에서 달리는 중으로 시작
+    started = true;
+    camBlend = 1;
+    camZ = drive.startZ;
+    speed = mySpeed = drive.startSpeed * MAX;
+    me.rel = me.from = me.to = 0;
+    me.tz = me.z = camZ;
+    leaderV = me;
+    posText.textContent = 'Q3';
+    aheadText.textContent = '어택 랩';
+    behindText.textContent = '';
+    const t = world.tyres.compounds.soft;
+    tyreRing.textContent = t.short;
+    tyreRing.style.borderColor = t.color;
+    tyreText.textContent = `새 ${t.name}`;
+    scText.style.display = 'none';
+    drsChip.style.display = 'none';
+    const dot = node.querySelector('.ob-dot');
+    if (dot) dot.style.display = 'none';
+    node.obDrive = () => ({ z: camZ, speed, MAX, SEG, N });
+    node.obToast = showToast;
+  } else refresh(race, 0);
   // 확인용: 화면 속 차 자리 (겹침 검사에 쓴다)
   node.obStats = () => ({ ...stats });
   // 확인용: 맵 점 at 조금 앞으로 화면을 옮긴다

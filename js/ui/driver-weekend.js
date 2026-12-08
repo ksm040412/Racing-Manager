@@ -9,6 +9,7 @@ import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
 import { isSeasonOver, raceSummary } from '../sim/season.js';
 import { nextKeyRace } from '../sim/keyrace.js';
 import { preRaceInterview, postRaceInterview } from '../sim/story.js';
+import { qualiDrive } from './quali-drive.js';
 
 const STEPS = ['① 예선', '② 레이스 전', '③ 레이스'];
 const TRUST_WHY = {
@@ -63,10 +64,27 @@ export function renderDriverWeekend(ctx) {
   // ① 예선
   const quali = box('panel');
   quali.appendChild(el('h2', 'panel-title', '① 예선'));
+  const keyNow = nextKeyRace(world, save);
+  const driveOn = !!(keyNow && keyNow.key && (!ctx.settings || ctx.settings.qualiDrive !== false));
+  if (wk.q) {
+    // Q3 직접 달리기 기다림 (5단계-31)
+    const rowOf = (sess) => sess.rows.find((r) => r.driverId === me);
+    const lines = wk.q.sessions.map((sess) => { const r = rowOf(sess); return `${sess.name} ${r ? `${r.position}위${r.best ? ` (${formatTime(r.best)})` : ''}` : '-'}`; });
+    const go = button('🏎️ Q3 직접 달리기', () => qualiDrive(world, circuit, { driverId: me, teamId: team.id, name: save.playerDriver.name }, (corners) => ctx.driverQ3(corners)), 'primary');
+    quali.append(
+      el('p', 'ok-text', `Q3 진출! ${lines.join(' · ')}`),
+      el('p', null, '중요한 레이스라 마지막 단계(Q3)는 직접 한 바퀴를 달려요. 큰 코너에서 브레이크와 가속 타이밍을 맞추면 기록이 빨라져요.'),
+      box('drv-detail-actions', button('팀에 맡기기', () => ctx.driverQ3(null), 'ghost'), go),
+    );
+    root.appendChild(quali);
+    return root;
+  }
   if (!wk.grid) {
     quali.append(
-      el('p', null, '한 바퀴 기록으로 출발 순서를 정해요. 예선 운영은 팀이 맡고, 결과는 바로 나와요.'),
-      box('drv-detail-actions', button('예선 달리기', () => ctx.driverQualifying(), 'primary')),
+      el('p', null, driveOn
+        ? '한 바퀴 기록으로 출발 순서를 정해요. 중요한 레이스라 Q1·Q2는 팀이 맡고, Q3에 오르면 직접 달려요.'
+        : '한 바퀴 기록으로 출발 순서를 정해요. 예선 운영은 팀이 맡고, 결과는 바로 나와요.'),
+      box('drv-detail-actions', button(driveOn ? 'Q1·Q2 달리기' : '예선 달리기', () => ctx.driverQualifying(), 'primary')),
     );
     root.appendChild(quali);
     return root;
@@ -84,6 +102,10 @@ export function renderDriverWeekend(ctx) {
     compareCards(world, [qRow(qv.me, true), qRow(qv.mate, false)], qv.beat ? me : mate),
     el('p', 'hint', `폴포지션: ${poleName}${pole.time ? ` ${formatTime(pole.time)}` : ''} · ${qv.beat ? '팀메이트보다 앞에서 출발해요!' : '팀메이트가 앞에서 출발해요.'}`),
   );
+  if (wk.q3) {
+    const d = wk.q3.delta;
+    quali.appendChild(el('p', d <= 0 ? 'ok-text' : 'warning-text', `🏎️ Q3 직접 달리기: ${d < -0.005 ? `기록 ${(-d).toFixed(2)}초 단축` : d > 0.005 ? `기록 ${d.toFixed(2)}초 느려짐` : '기록 그대로'}`));
+  } else if (wk.noQ3) quali.appendChild(el('p', 'hint', 'Q3에 오르지 못해서 이번엔 직접 달리기가 없었어요.'));
   root.appendChild(quali);
 
   // ② 레이스 전: 팀 전략과 출발 타이어 희망

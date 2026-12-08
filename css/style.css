@@ -2010,3 +2010,23 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .auto-pts { color: var(--ok); font-weight: 700; }
 .auto-winner { margin: 4px 0 0; font-size: 0.82rem; }
 .auto-next .next-race-name { margin: 2px 0 8px; }
+
+/* 드라이버 모드 Q3 직접 달리기 (5단계-31) */
+.qdrive-overlay { padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+.qdrive-dialog { max-width: 760px; max-height: 100%; overflow-y: auto; border-top: 4px solid var(--team); padding: 12px; }
+.qdrive-dialog .dialog-title { margin-bottom: 8px; }
+.qdrive-dialog .onboard-canvas { height: min(46vh, 380px); }
+.qdrive-meter { margin: 10px 0 8px; }
+.qdrive-meter-label { display: block; font-weight: 700; font-size: 0.95rem; min-height: 1.4em; margin-bottom: 4px; }
+.qdrive-meter-bar { position: relative; display: block; height: 18px; border-radius: 9px; background: var(--bg); overflow: hidden; border: 1px solid var(--line); }
+.qdrive-meter-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--text-dim); }
+.qdrive-meter-mark { position: absolute; left: calc(100% / 1.08); top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; }
+.qdrive-meter-brake .qdrive-meter-fill { background: var(--danger); }
+.qdrive-meter-gas .qdrive-meter-fill { background: var(--ok); }
+.qdrive-pads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.qdrive-btn { min-height: 72px; font-size: 1.15rem; font-weight: 800; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.qdrive-brake { background: rgba(229, 72, 77, 0.18); border: 2px solid var(--danger); color: var(--text); }
+.qdrive-gas { background: rgba(47, 209, 122, 0.15); border: 2px solid var(--ok); color: var(--text); }
+.qdrive-btn.qdrive-next { box-shadow: 0 0 0 3px var(--accent); }
+.qdrive-btn:disabled { opacity: 0.45; }
+.qdrive-corners { margin-top: 10px; }
