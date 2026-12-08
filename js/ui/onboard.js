@@ -557,7 +557,8 @@ function scSprite() {
 
 /**
  * opts.drive (5단계-31, 드라이버 모드 Q3 직접 달리기): 레이스 계산 없이 내 차 혼자 한 바퀴. 속도는 drive가 정한다.
- *   { want(z, speed, autoWant, MAX) → 목표 속도, braking() → 브레이크 등, wide() → 옆으로 밀리는 양, timeScale, startZ, startSpeed }
+ *   { want(z, speed, autoWant, MAX) → 목표 속도, braking() → 브레이크 등, wide(line) → 레이싱 라인(line)에서 떨어진 옆 자리 (5단계-32), timeScale, startZ, startSpeed }
+ *   직접 달리기 화면에는 레이싱 라인을 초록 띠로 그린다
  */
 export function onboardView(world, circuit, myIds, race, running, opts = {}) {
   const drive = opts.drive || null;
@@ -591,6 +592,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     return sum / 24;
   };
   const targetSpeed = (z) => MAX * (1 - Math.min(0.45, curveAhead(z, 0, 18) * 0.06));
+  /** 레이싱 라인 (차가 이 z에서 가려는 옆 자리, 치우침 없이) */
+  const idealLine = (z) => clampLane(clamp(lineAhead(z) * 0.07, -0.4, 0.4));
 
   // ---------- 화면 ----------
   const canvas = el('canvas', 'onboard-canvas');
@@ -1051,7 +1054,12 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       if (r === me && pit) continue; // 피트 장면의 내 차는 위에서 정한 자리
       const line = clampLane(clamp(lineAhead(r.z) * 0.07, -0.4, 0.4) + r.bias);
       let tx = !started ? r.offset : line;
-      if (drive && r === me) tx = clamp(line + drive.wide(), -1.25, 1.25); // 직접 달리기: 늦게 브레이크하면 바깥으로 밀린다
+      if (drive && r === me && started) {
+        // 직접 달리기 (5단계-32): 레이싱 라인 + 내가 조작한 만큼 (밀림·◀ ▶는 drive가 계산). 도로 밖까지 갈 수 있다
+        r.offset = clamp(idealLine(r.z) + drive.wide(idealLine(r.z)), -1.3, 1.3);
+        r.vx = 0;
+        continue;
+      }
       if (r.passCar) {
         const pc = r.passCar;
         const ahead = pc.z - r.z;
@@ -1969,6 +1977,11 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
         quad(s.p1.sx, s.p1.sy, s.p1.sw * 0.015, s.p2.sx, s.p2.sy, s.p2.sw * 0.015, fogged(dim('#e6e6e6'), f));
         quad(s.p1.sx - s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx - s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
         quad(s.p1.sx + s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx + s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
+      }
+      // 직접 달리기: 레이싱 라인 (초록 띠)
+      if (drive && m < 60) {
+        const l1 = idealLine(z0), l2 = idealLine(z0 + SEG);
+        quad(s.p1.sx + l1 * s.p1.sw, s.p1.sy, s.p1.sw * 0.035, s.p2.sx + l2 * s.p2.sw, s.p2.sy, s.p2.sw * 0.035, `rgba(70,225,120,${(0.6 * (1 - f)).toFixed(3)})`);
       }
       if (grid && z0 + SEG > grid.min && z0 < grid.max) drawDecals(s, z0, f);
       if (pitLane && z0 + SEG > pitLane.e0 && z0 < pitLane.x1) drawPitGround(s, z0, f);

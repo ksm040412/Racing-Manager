@@ -70,10 +70,10 @@ export function renderDriverWeekend(ctx) {
     // Q3 직접 달리기 기다림 (5단계-31)
     const rowOf = (sess) => sess.rows.find((r) => r.driverId === me);
     const lines = wk.q.sessions.map((sess) => { const r = rowOf(sess); return `${sess.name} ${r ? `${r.position}위${r.best ? ` (${formatTime(r.best)})` : ''}` : '-'}`; });
-    const go = button('🏎️ Q3 직접 달리기', () => qualiDrive(world, circuit, { driverId: me, teamId: team.id, name: save.playerDriver.name }, (corners) => ctx.driverQ3(corners)), 'primary');
+    const go = button('🏎️ Q3 직접 달리기', () => qualiDrive(world, circuit, { driverId: me, teamId: team.id, name: save.playerDriver.name }, (corners, offs) => ctx.driverQ3(corners, offs)), 'primary');
     quali.append(
       el('p', 'ok-text', `Q3 진출! ${lines.join(' · ')}`),
-      el('p', null, '중요한 레이스라 마지막 단계(Q3)는 직접 한 바퀴를 달려요. 큰 코너에서 브레이크와 가속 타이밍을 맞추면 기록이 빨라져요.'),
+      el('p', null, '중요한 레이스라 마지막 단계(Q3)는 직접 한 바퀴를 달려요. ◀ ▶로 차를 초록 레이싱 라인 위에 두고, 큰 코너에서 브레이크와 가속 타이밍을 맞추면 기록이 빨라져요.'),
       box('drv-detail-actions', button('팀에 맡기기', () => ctx.driverQ3(null), 'ghost'), go),
     );
     root.appendChild(quali);
