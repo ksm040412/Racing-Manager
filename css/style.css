@@ -1660,6 +1660,18 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .drv-goal-bar { height: 14px; border-radius: 7px; }
 .drv-goal-vs { position: relative; }
 .drv-goal-mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
+/* 인터뷰·이벤트 (5단계-30) */
+.drv-question { font-weight: 600; margin: 4px 0 10px; }
+.drv-answers { display: flex; flex-direction: column; gap: 8px; }
+.drv-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-height: 52px; padding: 8px 14px; white-space: normal; }
+.drv-answer-hint { font-size: 0.8rem; color: var(--text-dim); font-weight: 400; }
+.drv-answer.btn-primary .drv-answer-hint { color: inherit; opacity: 0.85; }
+.drv-event { border: 1px solid var(--accent); }
+.drv-injury { margin: 6px 0; }
+/* 라이벌 (5단계-30) */
+.drv-rival-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.drv-rival-name .team-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.drv-rival .team-card-meta { margin-top: 10px; }
 .drv-train-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .drv-train-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .drv-train-btn { flex: none; min-width: 112px; min-height: 52px; }

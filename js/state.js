@@ -4,7 +4,7 @@
 import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
-import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName } from './sim/career.js';
+import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName, pickRival } from './sim/career.js';
 import { collectStats } from './sim/collect.js';
 import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from './sim/legacy.js';
 
@@ -18,7 +18,8 @@ import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from
 // 10: 5단계-6에서 커리어 평가 점수용 기록(playerDriver.origin, 시즌 기록 칸)과 세이브 코드 속 명예의 전당(hallOfFame)을 넣으며 올림
 // 11: 5단계-7에서 코인 강화(playerDriver.bonus, origin.ss)와 세이브 코드 속 코인 기록(legacy)을 넣으며 올림
 // 12: 5단계-10에서 드라이버 지갑·수집품·컨디션·한계 돌파(playerDriver.money, items, care, breaks)를 넣으며 올림
-export const SAVE_VERSION = 12;
+// 13: 5단계-30에서 라이벌·랜덤 이벤트·부상·연봉 협상(playerDriver.rival, event, injury, nego)을 넣으며 올림
+export const SAVE_VERSION = 13;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -211,6 +212,23 @@ export function migrateSave(world, save) {
       if (pd.breaks === undefined) pd.breaks = {};
     }
     s.version = 12;
+  }
+  if (s.version === 12) {
+    // 12 → 13: 이벤트·부상·협상 없음, 라이벌은 지금 팀·능력치로 고른다
+    const pd = s.mode === 'driver' ? s.playerDriver : null;
+    if (pd && typeof pd === 'object') {
+      if (pd.event === undefined) pd.event = null;
+      if (pd.injury === undefined) pd.injury = null;
+      if (pd.nego === undefined) pd.nego = null;
+      if (pd.rival === undefined) {
+        try {
+          pd.rival = pd.contract && !pd.retired ? pickRival(worldForSave(world, s), s) : null;
+        } catch {
+          pd.rival = null;
+        }
+      }
+    }
+    s.version = 13;
   }
   return s;
 }

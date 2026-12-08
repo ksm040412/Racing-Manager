@@ -17,6 +17,7 @@ export const KEY_REASON_TEXT = {
   battle: '순위 싸움',
   teamBattle: '컨스트럭터 순위 싸움',
   mate: '팀메이트 대결',
+  rival: '라이벌 대결',
   rain: '비 예보',
   street: '시가지 서킷',
   rhythm: '오랜만의 직접 레이스',
@@ -79,6 +80,11 @@ function interest(world, save, r, cache) {
         const mateId = team ? team.driverIds.find((id) => id !== mine.driverId) : null;
         const mate = mateId ? rows.find((d) => d.driverId === mateId) : null;
         if (mate && (mine.points > 0 || mate.points > 0) && Math.abs(mate.points - mine.points) <= k.mateGap) add('mate', k.score.mate, mate.points > mine.points ? `${mate.points - mine.points}점 뒤` : mate.points < mine.points ? `${mine.points - mate.points}점 앞` : '동점');
+        // 라이벌과 포인트가 비슷하면 (5단계-30)
+        const rivalId = save.playerDriver.rival;
+        const rival = rivalId ? rows.find((d) => d.driverId === rivalId) : null;
+        const gapR = rival ? rival.points - mine.points : 0;
+        if (rival && (mine.points > 0 || rival.points > 0) && Math.abs(gapR) <= world.driverMode.rival.keyGap) add('rival', k.score.rival, gapR > 0 ? `${gapR}점 뒤` : gapR < 0 ? `${-gapR}점 앞` : '동점');
       }
     }
     // 감독 모드: 컨스트럭터 바로 앞·뒤 팀과 포인트가 비슷하면

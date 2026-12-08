@@ -3,10 +3,12 @@
 import { el, box, button, setChildren } from './dom.js';
 import { teamById, formatTime, RETIRE_REASON, formatWallet, trackPositionNote } from './format.js';
 import { teamTag, tyreTag, podiumStrip, resultRows } from './widgets.js';
-import { trustMeter, reputationMeter } from './driver-parts.js';
+import { trustMeter, reputationMeter, effectText } from './driver-parts.js';
 import { requestStartTyre, controlledCar } from '../sim/race.js';
 import { driverQualiView, driverRaceView, teammateId } from '../sim/career.js';
 import { isSeasonOver, raceSummary } from '../sim/season.js';
+import { nextKeyRace } from '../sim/keyrace.js';
+import { preRaceInterview, postRaceInterview } from '../sim/story.js';
 
 const STEPS = ['① 예선', '② 레이스 전', '③ 레이스'];
 const TRUST_WHY = {
@@ -128,10 +130,18 @@ export function renderDriverWeekend(ctx) {
     }
   }
   pre.appendChild(el('p', 'hint', '레이스에서는 내 드라이버만 조작해요: 페이스(공격/보통/절약)와 피트 요청. 피트 시점과 타이어는 팀이 정해요.'));
+  root.appendChild(pre);
+
+  // 레이스 전 인터뷰 (5단계-30): 중요한 레이스에서만. 답은 레이스가 끝난 뒤 정산
+  const key = nextKeyRace(world, save);
+  const iv = key && key.key ? preRaceInterview(world, save) : null;
+  if (iv) root.appendChild(interviewPanel('🎤 레이스 전 인터뷰', iv.question,
+    iv.answers.map((a) => ({ text: a.text, hint: a.hint, picked: wk.promise && wk.promise.answer === a.id, onPick: () => ctx.driverPromise(a.id, iv.target.id) })),
+    !!wk.promise, wk.promise ? '답했어요. 레이스가 끝나면 약속을 지켰는지 결과에 나와요.' : '중요한 레이스라 기자가 찾아왔어요. 답하지 않고 출발해도 돼요.'));
+
   const go = button('③ 레이스 시작 →', () => ctx.startDriverRace(), 'primary');
   go.classList.add('drv-next');
-  pre.appendChild(go);
-  root.appendChild(pre);
+  root.appendChild(go);
   return root;
 }
 
@@ -164,6 +174,11 @@ export function renderDriverResult(ctx) {
   if (v.me) {
     const chips = [el('span', `res-chip${v.me.points ? ' good' : ''}`, `+${v.me.points}점`)];
     if (v.mate) chips.push(el('span', `res-chip ${v.beat ? 'good' : 'bad'}`, `${v.beat ? '✔ 팀메이트를 이김' : '✘ 팀메이트에게 짐'} (${nameOf(mate)} ${place(v.mate)})`));
+    const gr = last.growth && last.growth.rival;
+    if (gr) {
+      const rr = result.rows.find((r) => r.driverId === gr.id);
+      chips.push(el('span', `res-chip ${gr.beat ? 'good' : 'bad'}`, `${gr.beat ? '✔ 라이벌보다 앞' : '✘ 라이벌보다 뒤'} (${nameOf(gr.id)} ${rr ? place(rr) : '-'})`));
+    }
     if (v.fastestLap) chips.push(el('span', 'res-chip fastest', '🟣 레이스 최고 랩'));
     root.appendChild(box('res-hero',
       el('span', 'res-hero-pos', place(v.me)),
@@ -207,6 +222,27 @@ export function renderDriverResult(ctx) {
     root.appendChild(gp);
   }
 
+  // 인터뷰 약속·레이스 뒤 인터뷰·소식 (5단계-30)
+  if (g && g.promise) {
+    const p = g.promise;
+    const who = nameOf(p.targetId);
+    root.appendChild(box(`panel drv-promise ${p.kept ? 'se-goal-ok' : 'se-goal-miss'}`,
+      el('h2', 'panel-title', '🎤 레이스 전 인터뷰 약속'),
+      el('p', null, p.kept ? `${who} 선수보다 먼저 들어왔어요. 약속을 지켰어요!` : `${who} 선수를 이기지 못했어요.`),
+      el('p', 'hint', effectText(p.effect))));
+  }
+  const post = postRaceInterview(world, save, result);
+  const done = last.interview;
+  root.appendChild(interviewPanel('🎤 레이스 뒤 인터뷰', post.question,
+    post.answers.map((a, i) => ({ text: a.text, hint: effectText(a.effect), picked: done && done.index === i, onPick: () => ctx.driverInterview(i) })),
+    !!done, done ? `반영했어요: ${effectText(done.effect)}` : '답을 고르면 팀 신뢰도와 평판이 조금 바뀌어요. 답하지 않아도 돼요.'));
+  const story = g && g.story;
+  if (story && (story.event || story.healed)) {
+    root.appendChild(box('panel drv-news', el('h2', 'panel-title', '📰 소식'),
+      story.healed ? el('p', 'ok-text', '부상이 다 나았어요.') : null,
+      story.event ? el('p', null, '새 소식이 생겼어요. 홈에서 확인하고 골라 주세요.') : null));
+  }
+
   // 전체 결과: 처음엔 상위 10위 + 나 (내 드라이버·팀메이트 강조), "전체 보기"로 모두
   const summary = raceSummary(world, result, team.id);
   const fl = result.fastestLap;
@@ -237,6 +273,24 @@ export function renderDriverResult(ctx) {
   go.classList.add('drv-next');
   root.appendChild(go);
   return root;
+}
+
+/**
+ * 인터뷰 칸: 질문과 답 버튼. answers: [{ text, hint, picked, onPick }], locked: 이미 답함, note: 아래 설명
+ */
+function interviewPanel(title, question, answers, locked, note) {
+  const panel = box('panel drv-interview', el('h2', 'panel-title', title), el('p', 'drv-question', question));
+  const list = box('drv-answers');
+  for (const a of answers) {
+    const b = el('button', `btn drv-answer ${a.picked ? 'btn-primary' : 'btn-ghost'}`);
+    b.type = 'button';
+    b.append(el('span', 'drv-answer-text', a.text), el('span', 'drv-answer-hint', a.hint));
+    b.disabled = locked;
+    b.addEventListener('click', a.onPick);
+    list.appendChild(b);
+  }
+  panel.append(list, el('p', 'hint', note));
+  return panel;
 }
 
 /** 결과 화면 숫자 칸: 이름, 큰 값, 작은 설명 */

@@ -130,6 +130,41 @@ export function growthSummary(world, driver) {
 }
 
 /** 시즌 목표 진행 막대. p: career.js goalProgress 결과 */
+/**
+ * 라이벌 카드 (5단계-30): 이름·팀, 이번 시즌 레이스 대결(누가 앞에서 끝났는지)과 포인트.
+ * v: career.js rivalView 결과, team: { name, color }, rule: 보상 설명 한 줄 (world.json driverMode.rival)
+ */
+export function rivalPanel(v, team, rival) {
+  const panel = box('panel drv-rival');
+  panel.appendChild(el('h2', 'panel-title', '이번 시즌 라이벌'));
+  const name = box('drv-rival-name', el('span', 'team-dot'), el('strong', null, v.name), el('span', 'hint', ` ${team ? team.name : ''} · 종합 ${v.rating}`));
+  if (team) name.firstChild.style.background = team.color;
+  panel.appendChild(name);
+  const total = v.points.me + v.points.rival;
+  panel.append(
+    box('drv-goal-vs', meterBar(total ? v.points.me / total : 0.5, v.leading ? 'var(--ok)' : 'var(--warn)', 'drv-goal-bar'), el('span', 'drv-goal-mid')),
+    box('team-card-meta',
+      box('meta-item', el('span', 'meta-label', '포인트 (나 : 라이벌)'), el('span', 'meta-value', `${v.points.me} : ${v.points.rival}`)),
+      box('meta-item', el('span', 'meta-label', '레이스 대결 (먼저 들어온 횟수)'), el('span', 'meta-value', v.races ? `${v.ahead} : ${v.behind}` : '아직 없음'))),
+    el('p', 'hint', `${!v.races ? '시즌 시작 때 실력과 팀 수준이 나와 비슷한 드라이버로 정해요.' : v.leading ? '지금은 내가 앞서요.' : '지금은 라이벌이 앞서요.'} 레이스에서 라이벌보다 먼저 들어오면 평판 +${rival.beat}, 시즌 포인트에서 이기면 시즌 끝에 평판 +${rival.season}.`),
+  );
+  return panel;
+}
+
+/** 효과 한 줄 (인터뷰·이벤트, 5단계-30): { trust, rep, money, tp, xp, injury } → "신뢰도 +2 · 평판 +1" (없으면 '변화 없음') */
+export function effectText(e) {
+  if (!e) return '변화 없음';
+  const sg = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100) / 100}`;
+  const out = [];
+  if (e.trust) out.push(`신뢰도 ${sg(e.trust)}`);
+  if (e.rep) out.push(`평판 ${sg(e.rep)}`);
+  if (e.money) out.push(`지갑 ${sg(e.money)}M`);
+  if (e.tp) out.push(`훈련 포인트 ${sg(e.tp)}`);
+  if (e.xp) out.push(`경험치 ${sg(e.xp)}`);
+  if (e.injury) out.push(`부상: ${e.injury[0]}레이스 동안 속도·일관성 −${e.injury[1]}`);
+  return out.length ? out.join(' · ') : '변화 없음';
+}
+
 export function goalPanel(p) {
   const panel = box('panel drv-goal');
   panel.appendChild(el('h2', 'panel-title', '시즌 목표'));

@@ -78,6 +78,9 @@ export function renderAutoSummary(ctx) {
   }
   totals.appendChild(tiles);
   if (driverMode && save.playerDriver.trainingPoints > 0) totals.appendChild(el('p', 'hint', '훈련 포인트가 쌓였어요. 다음 레이스 전에 훈련 탭에서 써 보세요.'));
+  // 소식·부상 (5단계-30)
+  if (driverMode && save.playerDriver.event && !save.playerDriver.event.done) totals.appendChild(el('p', 'warning-text', '📰 새 소식이 생겼어요. 홈에서 확인하고 골라 주세요.'));
+  if (driverMode && sum.rounds.some((r) => r.growth && r.growth.story && r.growth.story.healed)) totals.appendChild(el('p', 'ok-text', '그동안 부상이 다 나았어요.'));
 
   // 다음
   const nextPanel = box('panel auto-next');

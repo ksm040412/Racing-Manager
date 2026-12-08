@@ -25,9 +25,10 @@ import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/dri
 import { renderDriverHome } from './ui/driver-home.js';
 import { renderDriverTraining } from './ui/driver-training.js';
 import { renderDriverTeam } from './ui/driver-team.js';
-import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, buyCare, breakLimit, syncPlayerDriver, endSeasonReview, startDriverSeason, retireDriver } from './sim/career.js';
+import { createDriver, weekendTeamTrust, applyRaceResult as applyDriverRace, spendTrainingPoint, buyCare, breakLimit, syncPlayerDriver, endSeasonReview, startDriverSeason, retireDriver, negotiate } from './sim/career.js';
 import { renderDriverSeasonEnd, renderDriverContract, renderDriverCareer } from './ui/driver-season.js';
 import { renderDriverWeekend, renderDriverResult } from './ui/driver-weekend.js';
+import { afterDriverRace, settlePromise, answerPostRace, resolveEvent } from './sim/story.js';
 import { renderHome } from './ui/home.js';
 import { renderSettings } from './ui/settings.js';
 import { renderTeam } from './ui/team.js';
@@ -99,6 +100,7 @@ const ctx = {
   academyBack: 'title', // 코인 강화 화면에서 "뒤로"를 누르면 갈 화면
   driverChoice: null, // 드라이버 모드 시즌 끝: 받은 계약 제안 { offers, picked, year } (메모리에만)
   race: null, // 진행 중인 레이스 { state, round, speed, paused, saved }. 메모리에만 둔다
+  eventResult: null, // 드라이버 모드: 방금 고른 랜덤 이벤트 결과 (홈에 한 번 보여 줌, 메모리에만)
   autoSummary: null, // 자동 진행한 라운드 요약 { rounds, before, driverMode } (메모리에만)
 
   go(name) {
@@ -197,6 +199,7 @@ const ctx = {
       grid: wk.grid,
       controlledDriverId: save.playerDriver.id,
       teamTrust: weekendTeamTrust(world, save),
+      leadDriver: !!save.playerDriver.contract.lead,
       cars: save.cars,
       pitCrew: pitCrewOf(world, save),
     });
@@ -220,6 +223,10 @@ const ctx = {
       const settle = finishRound(ctx.world, ctx.save, result, null);
       // 성장과 신뢰도 (경험치, 훈련 포인트, 팀 신뢰도, 시즌 목표)
       const growth = applyDriverRace(ctx.world, ctx.save, result, live.state.events);
+      // 레이스 전 인터뷰 약속 정산, 부상·랜덤 이벤트 (5단계-30)
+      const wk = ctx.weekend;
+      growth.promise = settlePromise(ctx.world, ctx.save, result, wk && wk.promise);
+      growth.story = afterDriverRace(ctx.world, ctx.save);
       ctx.commit(ctx.save);
       ctx.lastRace = { result, round: live.round, applied: true, settle, growth, radio: live.state.radio || [] };
       ctx.race = null;
@@ -240,11 +247,49 @@ const ctx = {
     const auto = autoDriverWeekend(world, save);
     const settle = finishRound(world, save, auto.result, null);
     const growth = applyDriverRace(ctx.world, save, auto.result, auto.events);
+    growth.story = afterDriverRace(ctx.world, save);
     ctx.commit(save);
     ctx.weekend = null;
     ctx.race = null;
     ctx.lastRace = { result: auto.result, round, applied: true, settle, growth, radio: auto.radio };
     ctx.go('driverResult');
+  },
+
+  /** 레이스 전 인터뷰 답 (5단계-30): 레이스가 끝나면 약속을 지켰는지 정산한다. answer: 답 id, targetId: 이길 대상 */
+  driverPromise(answer, targetId) {
+    const wk = ctx.weekend;
+    if (!wk || wk.promise) return;
+    wk.promise = { answer, targetId };
+    ctx.go('driverWeekend');
+  },
+
+  /** 레이스 뒤 인터뷰 답 (5단계-30): 신뢰도·평판에 반영하고 저장 */
+  driverInterview(index) {
+    const last = ctx.lastRace;
+    if (!last || last.interview) return;
+    try {
+      last.interview = { index, effect: answerPostRace(ctx.world, ctx.save, last.result, index) };
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    ctx.commit(ctx.save);
+    ctx.go('driverResult');
+  },
+
+  /** 랜덤 이벤트 선택 (5단계-30): 효과를 반영하고 저장, 결과를 홈에 잠깐 보여 준다 */
+  driverEvent(index) {
+    let out;
+    try {
+      out = resolveEvent(ctx.world, ctx.save, index);
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    if (out.effect.injury && ctx.weekend && !ctx.race) ctx.weekend = null; // 다친 몸으로 레이스 주말을 다시 준비
+    ctx.commit(ctx.save);
+    ctx.eventResult = out;
+    ctx.go('driverHome');
   },
 
   /** 드라이버 모드 시즌 끝: 계약 제안 화면 (제안이 없으면 "마지막 기회" 계약 하나) */
@@ -254,6 +299,24 @@ const ctx = {
     const offers = rv.offers.length ? rv.offers : [rv.lastChance];
     ctx.driverChoice = { offers, picked: null, year: rv.year };
     ctx.go('driverContract');
+  },
+
+  /** 연봉 협상 (5단계-30): 결과를 저장하고 제안 목록을 새로 만든다 (철회된 제안은 빠진다) */
+  driverNegotiate(teamId, kind) {
+    const choice = ctx.driverChoice;
+    let out;
+    try {
+      out = negotiate(ctx.baseWorld, ctx.save, teamId, kind);
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    ctx.commit(ctx.save);
+    const rv = endSeasonReview(ctx.baseWorld, ctx.save);
+    choice.offers = rv.offers.length ? rv.offers : [rv.lastChance];
+    if (!choice.offers.some((o) => o.teamId === choice.picked)) choice.picked = null;
+    ctx.go('driverContract');
+    toast(out.ok ? '협상 성공! 조건을 바꿨어요' : out.gone ? '협상 실패… 팀이 제안을 거둬들였어요' : '협상 실패. 처음 조건 그대로예요');
   },
 
   /** 드라이버 모드 다음 시즌 시작 (offer: 고른 계약 제안, 계약이 남았으면 null) */
@@ -443,6 +506,7 @@ const ctx = {
         const auto = autoDriverWeekend(world, save);
         finishRound(world, save, auto.result, null);
         const growth = applyDriverRace(ctx.world, save, auto.result, auto.events);
+        growth.story = afterDriverRace(ctx.world, save);
         rounds.push({ round, circuitId: world.circuits[round - 1].id, result: auto.result, growth });
       } else {
         const missions = weekendMissions(world, save.cars, save.playerTeamId, weekendSeed(seasonSeed(save), round));

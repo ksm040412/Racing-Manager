@@ -1,8 +1,10 @@
 // 드라이버 모드 홈 탭: 다음 레이스와 "레이스 주말 시작", 시즌 목표 막대, 내 드라이버(능력치·경험치·훈련 포인트·신뢰도), 순위, 최근 결과
 import { el, box, button, confirmDialog } from './dom.js';
 import { starText } from './format.js';
-import { playerDriverView, driverSeasonView, goalProgress } from '../sim/career.js';
-import { statBars, growthSummary, goalPanel } from './driver-parts.js';
+import { playerDriverView, driverSeasonView, goalProgress, rivalView } from '../sim/career.js';
+import { statBars, growthSummary, goalPanel, rivalPanel, effectText } from './driver-parts.js';
+import { pendingEvent } from '../sim/story.js';
+import { teamById } from './format.js';
 import { keyRaceButtons } from './widgets.js';
 
 export function renderDriverHome(ctx) {
@@ -13,13 +15,15 @@ export function renderDriverHome(ctx) {
   // 다음 레이스
   const sv = driverSeasonView(ctx.world, ctx.save);
   const season = box('panel drv-season');
+  const ev = pendingEvent(ctx.world, ctx.save);
   if (sv.next) {
     const going = ctx.weekend && ctx.weekend.driverMode && ctx.weekend.round === sv.round;
     season.append(
       el('h2', 'panel-title', `다음 레이스 · ${sv.round} / ${sv.totalRounds} 라운드`),
       el('div', 'drv-hero-name', sv.next.name),
       el('p', 'drv-hero-sub', `${sv.next.laps}랩`),
-      ...keyRaceButtons(ctx, going, going ? '레이스 주말 이어하기 →' : '레이스 주말 시작 →', () => ctx.openDriverWeekend(), 'drv-next'),
+      // 답하지 않은 소식이 있으면 먼저 고른다 (5단계-30)
+      ...(ev ? [el('p', 'warning-text', '먼저 위의 소식에 답해 주세요.')] : keyRaceButtons(ctx, going, going ? '레이스 주말 이어하기 →' : '레이스 주말 시작 →', () => ctx.openDriverWeekend(), 'drv-next')),
     );
   } else {
     const end = button('시즌 마무리 보기 →', () => ctx.go('driverSeasonEnd'), 'primary');
@@ -27,10 +31,33 @@ export function renderDriverHome(ctx) {
     season.append(el('h2', 'panel-title', '시즌 끝'), el('p', null, `${ctx.save.seasonYear} 시즌 레이스를 모두 마쳤어요. 최종 성적과 다음 시즌 계약을 확인하세요.`), end);
   }
   // 테스트 모드: 다음 레이스 자동 진행
-  if (sv.next && ctx.settings && ctx.settings.testMode) {
+  if (sv.next && !ev && ctx.settings && ctx.settings.testMode) {
     const auto = button('다음 레이스 자동 진행', () => ctx.autoDriverRace(), 'ghost');
     auto.classList.add('drv-next');
     season.appendChild(auto);
+  }
+
+  // 랜덤 이벤트 (5단계-30): 답하지 않은 소식, 방금 고른 결과
+  const news = [];
+  if (ev) {
+    const panel = box('panel drv-event', el('h2', 'panel-title', `📰 ${ev.title}`), el('p', 'drv-question', ev.text));
+    const list = box('drv-answers');
+    ev.choices.forEach((c, i) => {
+      const b = el('button', 'btn btn-ghost drv-answer');
+      b.type = 'button';
+      b.append(el('span', 'drv-answer-text', c.text), el('span', 'drv-answer-hint', c.hint));
+      b.addEventListener('click', () => ctx.driverEvent(i));
+      list.appendChild(b);
+    });
+    panel.append(list, el('p', 'hint', '고르면 바로 반영되고 저장돼요.'));
+    news.push(panel);
+  }
+  if (ctx.eventResult) {
+    const r = ctx.eventResult;
+    ctx.eventResult = null;
+    const panel = box(`panel drv-event-result ${r.ok ? 'se-goal-ok' : 'se-goal-miss'}`, el('h2', 'panel-title', r.ok ? '📰 결과' : '📰 결과 (일이 꼬였어요)'), el('p', null, r.text), el('p', 'hint', effectText(r.effect)));
+    panel.setAttribute('role', 'status');
+    news.push(panel);
   }
 
   // 내 드라이버
@@ -44,6 +71,8 @@ export function renderDriverHome(ctx) {
     growthSummary(ctx.baseWorld, driver),
     trainBtn,
   );
+
+  if (driver.injury) me.insertBefore(el('p', 'warning-text drv-injury', `🤕 부상: 앞으로 ${driver.injury.left}레이스 동안 레이스에서 속도·일관성 −${driver.injury.pen}`), me.children[2]);
 
   // 순위
   const raced = ctx.save.results.length > 0;
@@ -73,7 +102,10 @@ export function renderDriverHome(ctx) {
   }
 
   // 시즌 중 은퇴 (원할 때 언제든). 시즌이 끝났으면 시즌 마무리 화면에서 은퇴할 수 있다
-  const parts = [season, goalPanel(goalProgress(ctx.world, ctx.save)), me, standings, recent];
+  const parts = [...news, season, goalPanel(goalProgress(ctx.world, ctx.save))];
+  const rv = rivalView(ctx.world, ctx.save);
+  if (rv) parts.push(rivalPanel(rv, rv.teamId ? teamById(ctx.world, rv.teamId) : null, ctx.world.driverMode.rival));
+  parts.push(me, standings, recent);
   if (sv.next) {
     const careerRaces = driver.history.length > 0 || ctx.save.results.length > 0;
     const quit = button('지금 은퇴하기', async () => {
