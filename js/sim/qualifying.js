@@ -190,20 +190,36 @@ export function driveGrade(world, kind, err) {
   return err < 0 ? 'early' : 'late';
 }
 
-/** 코너 등급들 [{ brake, throttle }]을 기록에 더할 초로 (corners곳 기준으로 맞춘 합, −maxGain ~ +maxLoss). 음수면 빨라진다 */
-export function driveDelta(world, corners) {
+/**
+ * 라인 등급 (5단계-32, 방향 조작): 코너(브레이크 표시 ~ 가운데 지나서)에서 레이싱 라인과 떨어진 평균 거리(도로 반폭 = 1),
+ * wentOff = 그 코너에서 코스를 벗어났는지. 돌려주는 값: 'perfect' | 'good' | 'poor' | 'miss'
+ */
+export function lineGrade(world, meanErr, wentOff) {
+  const g = world.balance.qualifying.drive.line;
+  if (wentOff || meanErr === null || meanErr === undefined) return 'miss';
+  if (meanErr <= g.perfect) return 'perfect';
+  if (meanErr <= g.good) return 'good';
+  return 'poor';
+}
+
+/**
+ * 코너 등급들 [{ brake, throttle, line }]과 코너 밖 코스 이탈 횟수(offs)를 기록에 더할 초로 (corners곳 기준으로 맞춘 합, −maxGain ~ +maxLoss). 음수면 빨라진다.
+ * line이 없는 코너(예전 결과)는 라인 점수를 더하지 않는다
+ */
+export function driveDelta(world, corners, offs = 0) {
   const d = world.balance.qualifying.drive;
   // 서킷마다 조작하는 코너 수가 달라도 효과 크기가 비슷하게 (corners곳 기준으로 맞춘다)
   const scale = corners.length ? d.corners / corners.length : 0;
-  const sum = scale * corners.reduce((acc, c) => acc + (d.grades.brake[c.brake] ?? d.grades.brake.miss) + (d.grades.throttle[c.throttle] ?? d.grades.throttle.miss), 0);
+  const sum = scale * corners.reduce((acc, c) => acc + (d.grades.brake[c.brake] ?? d.grades.brake.miss) + (d.grades.throttle[c.throttle] ?? d.grades.throttle.miss) +
+    (c.line ? d.grades.line[c.line] ?? d.grades.line.miss : 0), 0) + Math.max(0, offs) * d.offPenalty;
   return round3(Math.max(-d.maxGain, Math.min(d.maxLoss, sum)));
 }
 
 /** 직접 달린 결과를 지금 단계에 넣는다 (내 드라이버 기록에 더함, playerDriverIds에 내 드라이버가 있어야 한다). 돌려주는 값: 더하는 초 */
-export function setDriveLap(world, q, corners) {
-  const delta = driveDelta(world, corners);
+export function setDriveLap(world, q, corners, offs = 0) {
+  const delta = driveDelta(world, corners, offs);
   if (!q.lapGames) q.lapGames = {};
-  q.lapGames[q.sessionIndex] = { delta, grades: corners.map((c) => c.brake[0] + c.throttle[0]).join(' '), drive: true };
+  q.lapGames[q.sessionIndex] = { delta, grades: corners.map((c) => c.brake[0] + c.throttle[0] + (c.line ? c.line[0] : '')).join(' '), offs, drive: true };
   return delta;
 }
 
