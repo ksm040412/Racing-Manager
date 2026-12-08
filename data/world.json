@@ -116,19 +116,15 @@
     },
     "qualifying": {
       "drive": {
-        "_설명": "드라이버 모드 Q3 직접 달리기 (5단계-31, 중요한 레이스만, 5단계-32 방향 조작). 온보드 화면에서 한 바퀴를 달리고, 크게 꺾이는 코너 corners곳에서 브레이크 표시('1' 표지판)를 지날 때 브레이크, 코너 가운데에서 가속을 누른다. 화면 속 시간은 timeScale배로 느리다. 누른 때 − 맞는 때(실제 초): perfect초 안 perfect, good초 안 good, 더 이르면 early, 늦으면 late, 안 누르면 miss(브레이크를 놓치면 코스 이탈). 방향: 커브에서 차가 바깥으로 밀린다(초당 steer.drift × 커브 세기(0~1, 커브 10에서 1) × 속도비²). ◀ ▶를 누르는 동안 초당 steer.rate만큼 옆으로 간다. 늦은 브레이크는 steer.lateKick만큼 더 밀린다. 레이싱 라인에서 steer.offEdge(도로 반폭 = 1)보다 바깥이면 코스 이탈(느려짐). 조작 코너(브레이크 표시 ~ 가운데 지나 12구간)에서 라인과 떨어진 평균 거리로 line 등급: perfect 이하 perfect, good 이하 good, 넘으면 poor, 코스를 벗어나면 miss. 조작 코너 밖 코스 이탈은 한 번에 offPenalty초. 기록에 등급별 초(grades)를 더하고, 합은 −maxGain ~ +maxLoss초",
+        "_설명": "드라이버 모드 Q3 직접 달리기 (5단계-31, 중요한 레이스만). 온보드 화면에서 한 바퀴를 달리고, 크게 꺾이는 코너 corners곳에서 브레이크 표시('1' 표지판)를 지날 때 브레이크, 코너 가운데에서 가속을 누른다. 화면 속 시간은 timeScale배로 느리다. 누른 때 − 맞는 때(실제 초): perfect초 안 perfect, good초 안 good, 더 이르면 early, 늦으면 late, 안 누르면 miss(브레이크를 놓치면 코스 이탈). 기록에 등급별 초(grades)를 더하고, 합은 −maxGain ~ +maxLoss초",
         "corners": 6,
         "timeScale": 0.55,
         "brake": { "perfect": 0.06, "good": 0.14 },
         "throttle": { "perfect": 0.08, "good": 0.2 },
-        "line": { "perfect": 0.08, "good": 0.18 },
-        "steer": { "rate": 1.1, "drift": 1.6, "lateKick": 1.4, "offEdge": 0.95 },
         "grades": {
           "brake": { "perfect": -0.05, "good": -0.01, "early": 0.03, "late": 0.06, "miss": 0.3 },
-          "throttle": { "perfect": -0.03, "good": 0, "early": 0.03, "late": 0.02, "miss": 0.04 },
-          "line": { "perfect": -0.04, "good": -0.01, "poor": 0.05, "miss": 0.2 }
+          "throttle": { "perfect": -0.03, "good": 0, "early": 0.03, "late": 0.02, "miss": 0.04 }
         },
-        "offPenalty": 0.15,
         "maxGain": 0.45,
         "maxLoss": 0.9
       },

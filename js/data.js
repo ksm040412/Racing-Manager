@@ -100,10 +100,8 @@ export function validateWorld(world) {
   const dq = world.balance?.qualifying?.drive;
   const GR = ['perfect', 'good', 'early', 'late', 'miss'];
   if (!dq || !Number.isInteger(dq.corners) || dq.corners < 1 || !(dq.timeScale > 0 && dq.timeScale <= 1) || !(dq.maxGain >= 0) || !(dq.maxLoss >= 0) ||
-    !['brake', 'throttle'].every((k) => dq[k] && dq[k].perfect > 0 && dq[k].good >= dq[k].perfect && GR.every((x) => isNum(dq.grades?.[k]?.[x]))) ||
-    !(dq.line && dq.line.perfect > 0 && dq.line.good >= dq.line.perfect && ['perfect', 'good', 'poor', 'miss'].every((x) => isNum(dq.grades?.line?.[x]))) ||
-    !(dq.steer && dq.steer.rate > 0 && dq.steer.drift >= 0 && dq.steer.lateKick >= 0 && dq.steer.offEdge > 0) || !(dq.offPenalty >= 0)) {
-    err('balance.qualifying.drive: corners, timeScale(0~1), brake·throttle·line { perfect, good }, steer { rate, drift, lateKick, offEdge }, grades { brake, throttle, line }, offPenalty, maxGain, maxLoss가 필요해요');
+    !['brake', 'throttle'].every((k) => dq[k] && dq[k].perfect > 0 && dq[k].good >= dq[k].perfect && GR.every((x) => isNum(dq.grades?.[k]?.[x])))) {
+    err('balance.qualifying.drive: corners, timeScale(0~1), brake·throttle { perfect, good }, grades { brake, throttle }, maxGain, maxLoss가 필요해요');
   }
   for (const c of world.circuits || []) {
     if (!Array.isArray(c.map) || c.map.length < 6) err(`circuits.${c.id}.map: 점이 6개 이상 필요해요`);
