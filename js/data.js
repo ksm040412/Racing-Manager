@@ -263,6 +263,11 @@ export function validateWorld(world) {
     if (!Array.isArray(cr?.names?.[k]) || cr.names[k].length < 5 || !cr.names[k].every(isText)) err(`career.names.${k}: 이름 목록(5개 이상)이 필요해요`);
   }
   const dm = world.driverMode;
+  const dsp = dm?.strategyPitch;
+  if (!dsp || !Number.isInteger(dsp.maxStops) || dsp.maxStops < 1 || !Number.isInteger(dsp.minStint) || dsp.minStint < 1 ||
+    !['agreeChance', 'closeSeconds', 'perSecond', 'minChance'].every((k) => isNum(dsp[k]) && dsp[k] >= 0)) {
+    err('driverMode.strategyPitch: maxStops, minStint, agreeChance, closeSeconds, perSecond, minChance가 필요해요');
+  }
   const dc = dm?.create;
   if (!dc || !['age', 'total', 'min', 'max'].every((k) => isNum(dc[k])) || dc.min > dc.max || dc.total < dc.min * 5 || dc.total > dc.max * 5) {
     err('driverMode.create: age, total, min, max가 필요해요 (total은 min×5 ~ max×5)');

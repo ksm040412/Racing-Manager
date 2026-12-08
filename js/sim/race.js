@@ -34,6 +34,9 @@ import {
   tyreManagementFactor,
   rankStrategies,
   pickAiStrategy,
+  strategyCost,
+  checkStrategy,
+  bestStopLaps,
   usesTwoDryCompounds,
   planDryFinish,
   planFromTyre,
@@ -1180,21 +1183,71 @@ export function answerRadioCall(world, race, option, auto = false) {
 }
 
 /**
- * 드라이버 모드 레이스 전: 출발 타이어 희망을 팀에 한 번만 요청한다. 팀 신뢰도% 확률로 받아들인다 (요청 난수는 레이스 난수와 따로).
- * 받아들이면 setTyreWish처럼 출발 타이어가 바뀐다. 돌려주는 값: { accepted, reason } reason: 'ok' | 'declined' | 'already' | 'same' | 'wet' | 'noCar' | 'started'
+ * 드라이버 모드 레이스 전 전략 제안 (5단계-34): 내가 고른 전략(몇 스톱, 구간마다 타이어, 피트 랩)을 팀이 어떻게 볼지. 상태를 바꾸지 않는다.
+ * 팀은 혼자 달릴 때 예상 손해(strategyCost, 내 타이어 관리 능력 반영)를 팀 계획과 비교한다 (driverMode.strategyPitch):
+ *   팀 계획보다 빠르거나 같으면 agreeChance%, closeSeconds초 안으로 느리면 팀 신뢰도%,
+ *   더 느리면 초마다 perSecond%씩 줄어든다 (minChance% 아래로는 안 감). 규정에 어긋나면 낼 수 없다.
+ * proposal: { startTyre, stops: [{ lap, tyre }] }
+ * 돌려주는 값: { problems: [문구], team: 팀 계획, teamCost, myCost, diff(내 전략 − 팀, 초, 양수면 느림), chance(%) } 또는 낼 수 없으면 null(레이스 시작·비 출발·차 없음)
  */
-export function requestStartTyre(world, race, driverId, tyre) {
+export function strategyPitchView(world, race, driverId, proposal) {
   const car = controlledCar(race);
-  if (!car || car.driverId !== driverId) return { accepted: false, reason: 'noCar' };
-  if (race.lap !== 0) return { accepted: false, reason: 'started' };
-  if (race.startTyreRequest) return { accepted: false, reason: 'already' };
-  if (!isDryTyre(world, car.tyre)) return { accepted: false, reason: 'wet' };
-  if (!DRY_COMPOUNDS.includes(tyre) || tyre === car.tyre) return { accepted: false, reason: 'same' };
-  const rng = createRng(`startwish:${race.seed}:${race.circuitId}`);
-  const accepted = rng.chance(race.teamTrust / 100);
-  race.startTyreRequest = { tyre, accepted };
-  if (accepted) setTyreWish(world, race, driverId, tyre);
-  return { accepted, reason: accepted ? 'ok' : 'declined' };
+  if (!car || car.driverId !== driverId || race.lap !== 0 || !isDryTyre(world, car.tyre)) return null;
+  const rules = world.driverMode.strategyPitch;
+  const circuit = findCircuit(world, race.circuitId);
+  const team = { startTyre: car.tyre, stops: car.plan.map((s) => ({ lap: s.lap, tyre: s.tyre })) };
+  const problems = checkStrategy(world, circuit, proposal);
+  if (proposal.stops.length < 1 || proposal.stops.length > rules.maxStops) problems.push(`피트는 1~${rules.maxStops}번이에요`);
+  if (proposal.startTyre && !DRY_COMPOUNDS.includes(proposal.startTyre)) problems.push('마른 노면 타이어로 골라 주세요');
+  if (proposal.stops.some((s) => !DRY_COMPOUNDS.includes(s.tyre))) problems.push('마른 노면 타이어로 골라 주세요');
+  const ends = [...proposal.stops.map((s) => s.lap), circuit.laps];
+  let from = 0;
+  for (const e of ends) { if (e - from < rules.minStint) { problems.push(`한 타이어로 ${rules.minStint}랩 이상 달려야 해요`); break; } from = e; }
+  const tm = tyreManagementFactor(world, driverTm(world, car));
+  const teamCost = strategyCost(world, circuit, team, tm);
+  const myCost = problems.length ? null : strategyCost(world, circuit, proposal, tm);
+  const diff = myCost === null ? null : Math.round((myCost - teamCost) * 10) / 10;
+  let chance = null;
+  if (diff !== null) {
+    if (diff <= 0) chance = rules.agreeChance;
+    else if (diff <= rules.closeSeconds) chance = race.teamTrust;
+    else chance = Math.max(rules.minChance, Math.round(race.teamTrust - (diff - rules.closeSeconds) * rules.perSecond));
+  }
+  return { problems: [...new Set(problems)], team, teamCost, myCost, diff, chance };
+}
+
+/** 전략 제안 화면용: 타이어 순서(seq)에서 내 드라이버에게 가장 빠른 피트 랩들 (driverMode.strategyPitch.minStint). 없으면 null */
+export function pitchStopLaps(world, race, seq) {
+  const car = controlledCar(race);
+  if (!car) return null;
+  const circuit = findCircuit(world, race.circuitId);
+  return bestStopLaps(world, circuit, seq, tyreManagementFactor(world, driverTm(world, car)), world.driverMode.strategyPitch.minStint);
+}
+
+/**
+ * 레이스 전 전략 제안을 팀에 한 번만 낸다 (5단계-34, 출발 타이어 희망 대신). 요청 난수는 레이스 난수와 따로.
+ * 받아들이면 출발 타이어와 피트 계획이 내 전략으로 바뀐다. 돌려주는 값: { accepted, reason, chance, diff }
+ * reason: 'ok' | 'declined' | 'already' | 'same' | 'invalid' | 'closed'
+ */
+export function pitchStrategy(world, race, driverId, proposal) {
+  if (race.strategyPitch) return { accepted: false, reason: 'already' };
+  const view = strategyPitchView(world, race, driverId, proposal);
+  if (!view) return { accepted: false, reason: 'closed' };
+  if (view.problems.length) return { accepted: false, reason: 'invalid' };
+  const same = (a, b) => a.startTyre === b.startTyre && a.stops.length === b.stops.length && a.stops.every((s, i) => s.lap === b.stops[i].lap && s.tyre === b.stops[i].tyre);
+  if (same(proposal, view.team)) return { accepted: false, reason: 'same' };
+  const rng = createRng(`stratpitch:${race.seed}:${race.circuitId}`);
+  const accepted = rng.chance(view.chance / 100);
+  const plan = { startTyre: proposal.startTyre, stops: proposal.stops.map((s) => ({ lap: s.lap, tyre: s.tyre })) };
+  race.strategyPitch = { proposal: plan, accepted, chance: view.chance, diff: view.diff };
+  if (accepted) {
+    const car = controlledCar(race);
+    car.tyre = plan.startTyre;
+    car.compoundsUsed = [plan.startTyre];
+    car.plan = plan.stops.map((s) => ({ ...s }));
+    car.tyreWish = null;
+  }
+  return { accepted, reason: accepted ? 'ok' : 'declined', chance: view.chance, diff: view.diff };
 }
 
 /** 이번 랩의 비를 적용하고 노면 젖음을 돌려준다. 바뀌면 사건 기록에 남긴다 */
