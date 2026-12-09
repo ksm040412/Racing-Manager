@@ -199,12 +199,23 @@ export function validateWorld(world) {
     const ct = ic.contact;
     if (!ct) err('balance.incidents.contact: 차끼리 충돌 수치가 필요해요');
     else {
-      for (const k of ['base', 'wetFactor', 'firstLapFactor', 'defendFactor', 'attackerOutShare', 'damageLossMin', 'damageLossMax', 'survivorLossMin', 'survivorLossMax', 'penaltyChance', 'penalty']) {
+      for (const k of ['base', 'wetFactor', 'firstLapFactor', 'defendFactor', 'attackerOutShare', 'penaltyChance', 'penalty']) {
         if (!isNum(ct[k]) || ct[k] < 0) err(`balance.incidents.contact.${k}: 0 이상의 숫자가 필요해요`);
       }
       if (!['attack', 'normal', 'save'].every((m) => isNum(ct.modeFactor?.[m]))) err('balance.incidents.contact.modeFactor: 공격·보통·절약 배율이 필요해요');
       const oc = ct.outcome;
       if (!oc || !['damage', 'oneOut', 'bothOut'].every((k) => isNum(oc[k]) && oc[k] >= 0) || Math.abs(oc.damage + oc.oneOut + oc.bothOut - 1) > 0.001) err('balance.incidents.contact.outcome: damage·oneOut·bothOut 비율(합 1)이 필요해요');
+    }
+    // 사고 종류 (5단계-38)
+    const dm = ic.damage;
+    if (!dm) err('balance.incidents.damage: 사고 종류 수치가 필요해요');
+    else {
+      const share = (o, ks) => o && ks.every((k) => isNum(o[k]) && o[k] >= 0) && Math.abs(ks.reduce((a, k) => a + o[k], 0) - 1) < 0.001;
+      if (!share(dm.solo, ['heavy', 'spin', 'wing', 'puncture']) || !(dm.solo.heavy > 0)) err('balance.incidents.damage.solo: heavy(0보다 큼)·spin·wing·puncture 비율(합 1)이 필요해요');
+      if (!share(dm.contact, ['spin', 'wing', 'puncture', 'touch'])) err('balance.incidents.damage.contact: spin·wing·puncture·touch 비율(합 1)이 필요해요');
+      for (const k of ['spinLossMin', 'spinLossMax', 'spinWear', 'wingHitMin', 'wingHitMax', 'wingLapLossMin', 'wingLapLossMax', 'wingBoxMinLaps', 'wingPlanWindow', 'noseChangeMin', 'noseChangeMax', 'punctureLossMin', 'punctureLossMax', 'touchLossMin', 'touchLossMax']) {
+        if (!isNum(dm[k]) || dm[k] < 0) err(`balance.incidents.damage.${k}: 0 이상의 숫자가 필요해요`);
+      }
     }
   }
   const eco = world.economy;

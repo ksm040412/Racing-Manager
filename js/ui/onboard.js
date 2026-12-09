@@ -666,6 +666,15 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
   const lens = []; // 카메라에 맺힌 물방울
   let toastT = 0;
   let wrecks = []; // 사고·충돌로 멈춘 차: 도로 옆에 돌아간 채 서 있다 (5단계-24)
+  // 사고 장면 (5단계-37, 보여 주기만): 보이는 차는 랩 중간에 미끄러지며 부딪히고, 안 보이는 앞쪽 사고는 지나갈 자리에 부서진 차와 마셜
+  let fx = []; // 불꽃·파편·연기 조각 (도로 좌표: z, x=옆 자리, h=높이)
+  let skids = []; // 사고 스키드 자국 { z0, z1, x0, x1 }
+  let crashQ = []; // 곧 보여 줄 사고 { v, at, kind, otherId, fatal }
+  let meCrash = null; // 내 차 사고·고장 { t0, v0, side, kind } (리타이어)
+  let meSmoke = 0; // 내 차 연기 끝나는 때 (부딪히고 계속 달릴 때)
+  let outRun = 0; // 내 차가 멈춘 뒤 다른 차들이 앞으로 지나가는 거리
+  let testRepair = null; // 확인용: 다음 피트를 노즈 교체로 보여 준다
+  let meSpin = null; // 내 차 스핀 (5단계-38) { t0, v0, side, x0, x }
   let shakeT = 0; // 내 차가 부딪혔을 때 화면 흔들림 (초)
   let roll = 0; // 뱅크 코너에서 화면이 기우는 정도 (라디안)
   let tunK = 0; // 터널 안 어두움 0~1
@@ -683,6 +692,199 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     toast.textContent = text;
     toast.className = 'ob-toast on';
     toastT = 1.8;
+  }
+
+  // ---------- 사고 장면 (5단계-37) ----------
+  /** 화면에 보이는 자리인지 (카메라 바로 뒤 ~ 먼 안개 앞) */
+  function inSight(v) {
+    return v.z - me.z > -CAM_BACK * 0.5 && v.z - me.z < SEG * DRAW * 0.8;
+  }
+  /** 사고를 이번 랩 화면의 어느 순간에 보여 줄지 (ms): 랩 시간의 30% 쯤, 너무 늦지 않게 */
+  function crashDelay(durationMs) {
+    return clamp(durationMs * 0.3, 0, 1400);
+  }
+  /** 조각 뿌리기. kind: spark(불꽃) | debris(파편) | smoke(연기) */
+  function burst(z, x, n, kind, color, vz = 0) {
+    for (let i = 0; i < n && fx.length < 160; i++) {
+      const a = rnd() * Math.PI * 2;
+      if (kind === 'spark') fx.push({ kind, z, offset: x, h: 0.05 + rnd() * 0.12, vz: vz * (0.6 + rnd() * 0.5) + (rnd() - 0.4) * SEG * 8, vx: Math.cos(a) * (0.4 + rnd() * 0.9), vh: 0.3 + rnd() * 0.9, life: 0, max: 0.35 + rnd() * 0.35, size: 0.025 + rnd() * 0.02, color: rnd() < 0.6 ? '255,196,70' : '255,245,200' });
+      else if (kind === 'debris') fx.push({ kind, z, offset: x, h: 0.08 + rnd() * 0.15, vz: vz * (0.4 + rnd() * 0.6) + (rnd() - 0.3) * SEG * 10, vx: Math.cos(a) * (0.3 + rnd() * 0.8), vh: 0.4 + rnd() * 1.1, life: 0, max: 6 + rnd() * 3, size: 0.035 + rnd() * 0.05, rot: rnd() * 6, vr: (rnd() - 0.5) * 18, color: rnd() < 0.65 ? '#1d1f24' : color });
+      else fx.push({ kind, z: z + (rnd() - 0.5) * SEG * 0.6, offset: x + (rnd() - 0.5) * 0.12, h: 0.05 + rnd() * 0.1, vz: vz * 0.3, vx: (rnd() - 0.5) * 0.1, vh: 0.18 + rnd() * 0.12, life: 0, max: 1.4 + rnd() * 1.2, size: 0.18 + rnd() * 0.12, color });
+    }
+  }
+  /** 부딪히는 순간: 미끄러지며 도로 밖으로 (내 차가 아니면 부서진 차 그림으로 바뀐다) */
+  function startCrash(q, now) {
+    const v = q.v;
+    const other = q.otherId ? cars.get(q.otherId) : null;
+    if (q.minor) { startMinor(q, now, other); return; }
+    if (q.kind === 'bump') {
+      // 내 차가 부딪히고 계속 달린다: 크게 흔들리고 불꽃·파편, 잠깐 연기
+      shakeT = 1.1;
+      speed *= 0.72;
+      burst(me.z + CAR_LEN * 0.35, me.offset, 22, 'spark', null, speed);
+      burst(me.z + CAR_LEN * 0.35, me.offset, 12, 'debris', me.color, speed);
+      meSmoke = now + 3200;
+      if (other && other.visible) other.wobble = now;
+      showToast(q.text);
+      return;
+    }
+    const side = v.offset >= 0 ? 1 : -1;
+    if (v === me) {
+      meCrash = { t0: now, v0: speed, side, kind: q.kind, x0: me.offset };
+      if (q.kind !== 'mech') {
+        shakeT = 1.3;
+        burst(me.z + CAR_LEN * 0.3, me.offset, 26, 'spark', null, speed);
+        burst(me.z + CAR_LEN * 0.3, me.offset, 16, 'debris', me.color, speed);
+        skids.push({ z0: me.z, z1: me.z + speed * 0.55, x0: me.offset, x1: side * (LANE_MAX + 0.55) });
+        showToast(q.kind === 'collision' ? '충돌 · 리타이어' : '사고 · 리타이어');
+      } else showToast('고장 · 리타이어');
+      return;
+    }
+    const vel = speed + (v.rv || 0) * GAP_TO_Z;
+    const w = { ...v, wreck: true, z0: v.z, z: v.z, v0: Math.max(MAX * 0.3, vel), x0: v.offset, x1: side * (LANE_MAX + 0.45 + rnd() * 0.2), spin: side * (0.6 + rnd() * 0.5), rot: 0, t0: now, born: lastLap, visible: true, alpha: 1, drsOpen: false, brake: true, smokeUntil: now + 5000 };
+    wrecks.push(w);
+    v.visible = false;
+    skids.push({ z0: v.z, z1: v.z + w.v0 * 0.5, x0: v.offset, x1: w.x1 });
+    burst(v.z + CAR_LEN * 0.2, v.offset, 20, 'spark', null, w.v0);
+    burst(v.z + CAR_LEN * 0.2, v.offset, 14, 'debris', v.color, w.v0);
+    if (other && other.visible && other !== me) other.wobble = now;
+    if (other === me) { shakeT = 1.1; meSmoke = now + 2500; }
+  }
+  /** 안 보이는 앞쪽에서 난 사고: 내가 지나갈 자리에 부서진 차 + 노란 깃발 마셜 + 도로 위 파편 */
+  function sceneAhead(v) {
+    const side = v.offset >= 0 ? 1 : -1;
+    const z = me.z + SEG * DRAW * 0.55;
+    wrecks.push({ ...v, wreck: true, z0: z, z, v0: 0, x0: side * (LANE_MAX + 0.55), x1: side * (LANE_MAX + 0.55), offset: side * (LANE_MAX + 0.55), spin: side * 0.9, rot: side * 0.9, t0: 0, born: lastLap, visible: true, alpha: 1, drsOpen: false, brake: false, smokeUntil: Infinity, marshal: { z: z - SEG * 6, x: -side * (LANE_MAX + 0.75) } });
+    for (let i = 0; i < 10; i++) fx.push({ kind: 'debris', z: z - SEG * (rnd() * 4), offset: side * (0.2 + rnd() * 0.6), h: 0, vz: 0, vx: 0, vh: 0, life: 0, max: 60, size: 0.03 + rnd() * 0.04, rot: rnd() * 6, vr: 0, color: rnd() < 0.7 ? '#1d1f24' : v.color });
+  }
+  /**
+   * 작은 사고 (5단계-38, 보여 주기만): 계산에서 정한 종류대로
+   * - spin: 미끄러지며 크게 돌았다가 다시 출발 (타이어 연기·스키드 자국)
+   * - wing: 앞에서 불꽃, 부서진 앞날개 조각이 튀어 오른다. 바꿀 때까지 앞쪽 바닥에 가끔 불꽃
+   * - puncture: 뒷바퀴 한쪽이 주저앉아 차가 기울고, 고무 조각·불꽃 (내 차는 천천히 기어간다)
+   * - touch: 살짝 닿아 휘청 (내 차는 흔들림)
+   */
+  function startMinor(q, now, other) {
+    const v = q.v, isMe = v === me;
+    const side = q.side || (v.offset >= 0 ? 1 : -1);
+    const vel = isMe ? speed : speed + (v.rv || 0) * GAP_TO_Z;
+    if (other && other.visible && other !== me && !other.spin) other.wobble = now;
+    if (q.kind === 'spin') {
+      burst(v.z + CAR_LEN * 0.1, v.offset, 6, 'spark', null, vel);
+      if (isMe && !pit) {
+        meSpin = { t0: now, v0: Math.max(speed, MAX * 0.3), side, x0: me.offset, x: me.offset };
+        shakeT = 0.7;
+        skids.push({ z0: me.z, z1: me.z + speed * 0.45, x0: me.offset, x1: side * (LANE_MAX + 0.05) });
+        showToast(q.otherId ? '부딪혀서 스핀!' : '스핀! 다시 출발');
+      } else if (!isMe) {
+        v.spin = { t0: now, side, x0: v.offset };
+        skids.push({ z0: v.z, z1: v.z + vel * 0.4, x0: v.offset, x1: side * (LANE_MAX + 0.05) });
+      }
+      return;
+    }
+    if (q.kind === 'wing') {
+      const fz = v.z + CAR_LEN * 0.42;
+      burst(fz, v.offset, 18, 'spark', null, vel);
+      burst(fz, v.offset, 6, 'debris', v.color, vel);
+      // 부서진 앞날개 조각 (크고 납작한 검은 판, 팀 색 조각 하나)
+      // (차와 거의 같은 속도로 날아가며 옆으로 튀어서 차 옆에 보인다)
+      fx.push({ kind: 'debris', z: fz, offset: v.offset - side * 0.15, h: 0.12, vz: vel * 0.9, vx: -side * 1.7, vh: 1.5, life: 0, max: 8, size: 0.15, rot: 0, vr: side * 9, color: '#17191d' });
+      fx.push({ kind: 'debris', z: fz, offset: v.offset, h: 0.1, vz: vel * 0.85, vx: side * 1.3, vh: 1.2, life: 0, max: 8, size: 0.08, rot: 1, vr: -side * 12, color: v.color });
+      v.dmg = 'wing';
+      if (isMe) { shakeT = Math.max(shakeT, 0.6); showToast(q.otherId ? '접촉! 앞날개 파손' : '벽에 스침! 앞날개 파손'); }
+      return;
+    }
+    if (q.kind === 'puncture') {
+      const rz = v.z + CAR_LEN * 0.05, rx = v.offset + side * 0.26;
+      burst(rz, rx, 14, 'spark', null, vel);
+      burst(rz, rx, 10, 'debris', '#0c0c0d', vel);
+      v.flat = side;
+      if (isMe) { shakeT = Math.max(shakeT, 0.8); showToast('펑크! 천천히 피트로'); }
+      return;
+    }
+    // touch
+    burst(v.z + CAR_LEN * 0.3, v.offset, 10, 'spark', null, vel);
+    if (isMe) { shakeT = Math.max(shakeT, 0.7); meSmoke = now + 1200; showToast(q.text || '접촉! 계속 달려'); } else v.wobble = now;
+  }
+  /** 손상된 차가 달리는 동안 (앞날개: 앞쪽 바닥 불꽃, 펑크: 뒷바퀴 불꽃·고무 조각) */
+  function damageFx(dt) {
+    for (const v of cars.values()) {
+      if (!v.visible || (!v.dmg && !v.flat) || !inSight(v)) continue;
+      const vel = v === me ? speed : speed + (v.rv || 0) * GAP_TO_Z;
+      if (vel < MAX * 0.08) continue;
+      if (v.dmg === 'wing' && rnd() < dt * 4) burst(v.z + CAR_LEN * 0.4, v.offset + (rnd() - 0.5) * 0.2, 2, 'spark', null, vel);
+      if (v.flat) {
+        if (rnd() < dt * 10) burst(v.z + CAR_LEN * 0.05, v.offset + v.flat * 0.26, 2, 'spark', null, vel);
+        if (rnd() < dt * 3) burst(v.z + CAR_LEN * 0.05, v.offset + v.flat * 0.26, 1, 'debris', '#0c0c0d', vel);
+      }
+    }
+  }
+  /** 사고 조각·부서진 차·내 차 사고 움직임 (한 화면마다) */
+  function updateCrash(dt, now) {
+    for (let i = crashQ.length - 1; i >= 0; i--) {
+      if (now >= crashQ[i].at) { const q = crashQ[i]; crashQ.splice(i, 1); startCrash(q, now); }
+    }
+    for (const w of wrecks) {
+      if (w.v0 > 0) {
+        const t = (now - w.t0) / 1000;
+        w.z = w.z0 + w.v0 * 0.5 * (1 - Math.exp(-t / 0.5));
+        const e = 1 - (1 - clamp(t / 1.1, 0, 1)) ** 3;
+        w.offset = w.x0 + (w.x1 - w.x0) * e;
+        w.rot = w.spin * e;
+        w.hop = t < 0.5 ? Math.sin((t / 0.5) * Math.PI) * 0.06 : 0;
+      }
+      if (now < w.smokeUntil && w.z - me.z < SEG * DRAW * 0.9 && rnd() < dt * 9) burst(w.z, w.offset, 1, 'smoke', '150,150,150');
+    }
+    if (meSmoke > now && rnd() < dt * 14) burst(me.z + CAR_LEN * 0.1, me.offset, 1, 'smoke', '170,170,170', speed * 0.9);
+    // 스핀 (5단계-38): 한쪽으로 미끄러지며 크게 돌았다가 제자리로 돌아와 다시 출발
+    const spinPose = (sp, t) => {
+      const k = clamp(t / 1.9, 0, 1);
+      const out = Math.sin(Math.PI * Math.min(1, t / 2.4)) * (t < 2.4 ? 1 : 0);
+      return { rot: sp.side * 1.5 * Math.sin(Math.PI * k) * (1 - 0.25 * k), x: sp.x0 + (sp.side * (LANE_MAX + 0.05) - sp.x0) * out };
+    };
+    if (meSpin) {
+      const t = (now - meSpin.t0) / 1000;
+      if (t > 2.6 || pit || meCrash) { meSpin = null; me.rot = 0; }
+      else {
+        const ps = spinPose(meSpin, t);
+        me.rot = ps.rot; meSpin.x = ps.x;
+        if (t < 1.4 && rnd() < dt * 26) burst(me.z + CAR_LEN * 0.05, me.offset + (rnd() - 0.5) * 0.4, 1, 'smoke', '235,235,235', speed * 0.6);
+      }
+    }
+    for (const v of cars.values()) {
+      if (!v.spin) continue;
+      const t = (now - v.spin.t0) / 1000;
+      if (t > 2.6 || !v.visible) { v.spin = null; v.rot = 0; continue; }
+      const ps = spinPose(v.spin, t);
+      v.rot = ps.rot; v.spinX = ps.x;
+      if (t < 1.4 && rnd() < dt * 18 && inSight(v)) burst(v.z + CAR_LEN * 0.05, v.offset + (rnd() - 0.5) * 0.4, 1, 'smoke', '235,235,235', speed * 0.6);
+    }
+    damageFx(dt);
+    if (meCrash) {
+      const t = (now - meCrash.t0) / 1000;
+      if (meCrash.kind === 'mech') {
+        meCrash.x = meCrash.x0 + (meCrash.side * (LANE_MAX + 0.35) - meCrash.x0) * smooth(0, 2.2, t);
+        me.rot = 0;
+      } else {
+        const e = 1 - (1 - clamp(t / 1.2, 0, 1)) ** 3;
+        meCrash.x = meCrash.x0 + (meCrash.side * (LANE_MAX - 0.1) - meCrash.x0) * e;
+        me.rot = meCrash.side * 0.6 * e;
+      }
+      if (rnd() < dt * (meCrash.kind === 'mech' ? 10 : 7)) burst(me.z + CAR_LEN * 0.1, me.offset, 1, 'smoke', meCrash.kind === 'mech' ? '200,200,200' : '120,120,120', speed * 0.9);
+      if (t > 1.6) outRun += MAX * 0.75 * dt;
+    }
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const p = fx[i];
+      p.life += dt;
+      if (p.life > p.max || p.z < me.z - CAM_BACK * 2) { fx.splice(i, 1); continue; }
+      if (p.kind === 'smoke') { p.z += p.vz * dt; p.vz *= 1 - dt * 2; p.offset += p.vx * dt; p.h += p.vh * dt; p.size += dt * 0.22; continue; }
+      if (p.h > 0 || p.vh > 0) {
+        p.z += p.vz * dt; p.offset += p.vx * dt; p.h += p.vh * dt; p.vh -= 2.6 * dt;
+        p.vz *= 1 - dt * 1.5; p.vx *= 1 - dt * 1.5;
+        if (p.rot !== undefined) p.rot += p.vr * dt;
+        if (p.h <= 0) { if (p.kind === 'spark') p.life = p.max; p.h = 0; p.vh = 0; p.vz = 0; p.vx = 0; p.vr = 0; }
+      }
+    }
   }
 
   /** 계산 결과(누적 시간)를 내 차 기준 간격(초, +면 앞)으로 바꾼다 */
@@ -703,12 +905,23 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     for (const c of state.cars) {
       const v = cars.get(c.driverId);
       if (!v) continue;
-      // 이번 랩에 사고·충돌로 멈춘 차: 보이던 자리에서 도로 옆으로 밀려나 선다
-      if (run && v.visible && v !== me && c.status === 'dnf' && (c.retireReason === 'crash' || c.retireReason === 'collision')) {
-        const side = v.offset >= 0 ? 1 : -1;
-        wrecks.push({ ...v, wreck: true, x0: v.offset, x1: side * (LANE_MAX + 0.42), spin: side * (0.5 + ((c.position * 0.13) % 0.4)), t0: performance.now(), born: state.lap, visible: true, alpha: 1, drsOpen: false, brake: false });
+      // 이번 랩에 사고·충돌로 멈춘 차: 보이면 랩 중간에 미끄러지며 부딪히는 장면, 안 보이는 앞쪽이면 지나갈 자리에 사고 현장
+      let keep = false;
+      if (run && v.visible && !v.crashed && v !== me && c.status === 'dnf' && (c.retireReason === 'crash' || c.retireReason === 'collision')) {
+        v.crashed = true;
+        if (inSight(v)) {
+          const hit = state.events.find((e) => e.lap === state.lap && e.type === 'collision' && (e.driverId === v.id || e.otherId === v.id));
+          crashQ.push({ v, at: performance.now() + crashDelay(durationMs), kind: c.retireReason, otherId: hit ? (hit.driverId === v.id ? hit.otherId : hit.driverId) : null });
+          keep = true;
+        } else if (v.rel > 0 && v.rel < lapTime * 0.5) sceneAhead(v);
       }
-      v.visible = c.status !== 'dnf';
+      // 내 차 리타이어: 사고면 미끄러지며 돌고, 고장이면 연기 내며 도로 옆에 선다
+      if (run && v === me && c.status === 'dnf' && !me.crashed) {
+        me.crashed = true;
+        crashQ.push({ v: me, at: performance.now() + crashDelay(durationMs), kind: c.retireReason === 'crash' || c.retireReason === 'collision' ? c.retireReason : 'mech', fatal: true });
+      }
+      if (c.status !== 'dnf') v.crashed = false;
+      v.visible = c.status !== 'dnf' || keep || (v === me && me.crashed) || crashQ.some((q) => q.v === v);
       v.drsLap = !!(state.lap > 0 && state.drs && c.lapFx && c.lapFx.drs); // 이번 랩: 앞차 1초 안이라 DRS 구간에서 뒷날개를 연다
       let target;
       if (!started) {
@@ -721,6 +934,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
         const ref = run && v.visible && v !== me ? v.rel : 0;
         target -= Math.round((target - ref) / lapTime) * lapTime;
       }
+      if (crashQ.some((q) => q.v === v && v !== me)) target = v.rel; // 곧 부딪힐 차는 지금 자리 그대로 달리다가
       targets.set(v, target);
     }
     // 내 차가 이번 랩에 피트인: 다른 차들이 한꺼번에 멀어지는 만큼(피트 손실)을 피트 장면으로 보여 준다
@@ -787,15 +1001,35 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       if (flagNow !== flagOn && FLAG_TOAST[flagNow]) showToast(FLAG_TOAST[flagNow]);
       else if (!flagNow && flagOn && flagOn !== 'yellow') showToast(flagOn === 'red' ? '재출발!' : '그린 플래그 · 다시 레이스');
     }
-    if (run && meCar) {
-      const hit = state.events.find((e) => e.lap === state.lap && e.type === 'collision' && (e.driverId === me.id || e.otherId === me.id));
-      if (hit) {
-        shakeT = 0.7;
-        if (meCar.status !== 'dnf') showToast(hit.driverId === me.id && hit.penalty ? `💥 충돌! ${hit.penalty}초 페널티` : '💥 충돌! 차가 부서졌어요');
+    // 작은 사고 (5단계-38): 혼자 사고(incident)와 충돌에서 살아남은 차의 손상. 내 차는 늘, 다른 차는 보일 때만
+    if (run) {
+      const at = performance.now() + crashDelay(durationMs);
+      for (const e of state.events) {
+        if (e.lap !== state.lap) continue;
+        const hits = e.type === 'incident' ? [[e.driverId, e.kind, null]]
+          : e.type === 'collision' ? [e.driverId, e.otherId].filter((id) => !e.out.includes(id)).map((id) => [id, (e.damage && e.damage[id]) || 'touch', id === e.driverId ? e.otherId : e.driverId]) : [];
+        for (const [id, kind, otherId] of hits) {
+          const v = cars.get(id);
+          if (!v || !v.visible || (v !== me && !inSight(v))) continue;
+          const sc0 = sideOf.get(id);
+          const text = e.type === 'collision' && id === e.driverId && e.penalty ? `충돌! ${e.penalty}초 페널티` : null;
+          // 이번 랩에 피트인하는 차는 피트로 빠지기 전에 바로 보여 준다 (펑크·앞날개로 기어 들어오는 모습)
+          crashQ.push({ v, at: sc0 && sc0.pittedThisLap ? performance.now() + 150 : at, kind, minor: true, otherId, text });
+        }
       }
     }
-    wrecks = wrecks.filter((w) => state.lap - w.born <= 3);
-    if (meCar && meCar.status === 'dnf') showToast(meCar.retireReason === 'collision' ? '💥 충돌 · 리타이어' : '리타이어');
+    // 손상 상태: 계산 결과로 맞춘다 (피트에서 고치면 피트 장면이 끝날 때 지운다)
+    for (const c of state.cars) {
+      const v = cars.get(c.driverId);
+      if (!v) continue;
+      const wing = !!(c.damage && c.damage.wing), flat = !!(c.damage && c.damage.puncture);
+      if (c.pittedThisLap && run) continue; // 이번 랩 피트: 들어가는 모습까지는 그대로
+      if (crashQ.some((q) => q.v === v && q.minor)) continue;
+      v.dmg = wing ? 'wing' : null;
+      if (!flat) v.flat = 0;
+      else if (!v.flat) v.flat = v.offset >= 0 ? 1 : -1;
+    }
+    wrecks = wrecks.filter((w) => state.lap - w.born <= 6 && w.z > me.z - CAM_BACK * 3);
     // 선두 차와 세이프티카: 나오면 피트 출구 쪽에서 들어와 선두 앞에 서고, 들어갈 때는 오른쪽으로 빠지며 사라진다
     const lead = state.cars.filter((c) => c.status !== 'dnf').sort((a, b) => a.position - b.position)[0];
     leaderV = lead ? cars.get(lead.driverId) : null;
@@ -862,6 +1096,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       t0: performance.now(), dur, loss, prof, z0, o0: me.offset, p: 0, phase: '', c0: camZ - me.z,
       tyre: t ? t.name : '', newColor: t ? t.color : '#ddd', oldColor: old ? old.color : '#999',
       service: stop && stop.service ? stop.service : null,
+      repair: stop && stop.repair ? stop.repair : testRepair,
     };
     const zAt = (p) => z0 + prof.D(p);
     const L = { e0: z0 + SEG, w0: zAt(PP.lane), w1: zAt(PP.exit), x1: zAt(1) + SEG * 4, boxZ: zAt(PP.stop), garages: [] };
@@ -928,6 +1163,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       v.rel += shift; v.from += shift; v.to += shift;
     }
     me.tz = me.z;
+    me.dmg = null; me.flat = 0;
     pit = null;
   }
 
@@ -942,6 +1178,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     }
     v.offset = clampLane(v.offset);
     v.vx = 0; v.alpha = 1; v.pitGo = null;
+    v.dmg = null; v.flat = 0;
   }
   /** 다른 차 피트 움직임 (그림용): 오른쪽 밖으로 빠지며 느려지고 흐려진다 → 새 자리 피트 출구에서 흐리게 나타나 가속하며 합류 */
   function movePitGo(v, now, dt) {
@@ -1017,6 +1254,18 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     speed += (want > speed ? MAX * 0.32 : -MAX * 1.3) * dt;
     if (slowing && speed < want) speed = want;
     if (!slowing && speed > want) speed = want;
+    if (meSpin) {
+      // 스핀: 거의 멈췄다가 다시 가속
+      const t = (now - meSpin.t0) / 1000;
+      if (t < 1.3) speed = meSpin.v0 * Math.exp(-t / 0.35);
+    } else if (me.flat && !pit && speed > MAX * 0.4) speed = Math.max(MAX * 0.4, speed - MAX * 0.8 * dt); // 펑크: 천천히 기어간다
+    if (meCrash) {
+      // 내 차 리타이어: 사고는 빨리, 고장은 천천히 멈춘다
+      const t = (now - meCrash.t0) / 1000;
+      speed = meCrash.v0 * Math.exp(-t / (meCrash.kind === 'mech' ? 1.1 : 0.45));
+      if (speed < MAX * 0.01) speed = 0;
+    }
+    updateCrash(dt, now);
     camZ += speed * dt;
     const all = list();
     mySpeed = speed;
@@ -1029,7 +1278,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
         showToast({
           in: '피트인 · 피트 레인으로',
           lane: `피트 레인 · 제한 속도 ${PIT_KMH}km/h`,
-          stop: `정비 중 · 새 ${pit.tyre}${pit.service ? ` · ${pit.service.toFixed(1)}초` : ''}`,
+          stop: `정비 중 · ${pit.repair === 'wing' ? '앞날개 교체 + ' : ''}새 ${pit.tyre}${pit.service ? ` · ${pit.service.toFixed(1)}초` : ''}`,
           go: '정비 끝 · 출발!',
           out: '피트 아웃 · 코스로',
         }[phase]);
@@ -1046,7 +1295,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       pit.p = p;
       if (p >= 1) finishPit();
     }
-    for (const c of all) c.tz = camZ + c.rel * GAP_TO_Z;
+    for (const c of all) c.tz = camZ + c.rel * GAP_TO_Z + (c !== me ? outRun : 0);
     if (pit) me.tz = me.z;
     // 피트로 빠지거나 나오는 다른 차: 다른 차들과 부딪힘 계산은 하지 않는다 (도로 밖 피트 길)
     for (const c of cars.values()) {
@@ -1058,6 +1307,9 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     // 3) 옆으로 어디로 갈지 (추월 줄 지키기, 차 있는 쪽으로 꺾지 않기)
     for (const r of all) {
       if (r === me && pit) continue; // 피트 장면의 내 차는 위에서 정한 자리
+      if (r === me && meCrash) { me.vx = dt > 0 ? (meCrash.x - me.offset) / dt : 0; me.offset = meCrash.x; continue; } // 사고·고장: 도로 밖으로
+      if (r === me && meSpin) { me.vx = dt > 0 ? (meSpin.x - me.offset) / dt : 0; me.offset = meSpin.x; continue; } // 스핀
+      if (r !== me && r.spin) { r.vx = 0; r.offset = r.spinX ?? r.offset; continue; }
       const line = clampLane(clamp(lineAhead(r.z) * 0.07, -0.4, 0.4) + r.bias);
       let tx = !started ? r.offset : line;
       if (drive && r === me) tx = clamp(line + drive.wide(), -1.25, 1.25); // 직접 달리기: 늦게 브레이크하면 바깥으로 밀린다
@@ -1104,7 +1356,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     for (let it = 0; it < 3; it++) {
       for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
         const A = all[i], B = all[j];
-        if ((A === me || B === me) && (pit || me.offset > LANE_MAX)) continue; // 피트 레인의 내 차는 따로
+        if ((A === me || B === me) && (pit || meCrash || meSpin || me.offset > LANE_MAX)) continue;
+        if (A.spin || B.spin) continue; // 스핀하는 차는 따로 (5단계-38) // 피트 레인·사고 난 내 차는 따로
         const dxo = B.offset - A.offset;
         // 갈 자리(tz)뿐 아니라 지금 그려진 자리(z)가 겹쳐도 벌린다 (막혀 늦게 따라오는 차가 옆 차와 겹치지 않게)
         if ((Math.abs(B.tz - A.tz) >= CAR_LEN * 0.6 && Math.abs(B.z - A.z) >= CAR_LEN * 0.8) || Math.abs(dxo) >= CAR_SIDE) continue;
@@ -1118,6 +1371,13 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           else A.offset = clampLane(B.offset - sg * CAR_SIDE);
         }
       }
+    }
+    // 부딪힌 상대 차: 잠깐 휘청인다
+    for (const r of all) {
+      if (!r.wobble) continue;
+      const t = (now - r.wobble) / 1000;
+      if (t > 0.9) { r.wobble = 0; continue; }
+      r.offset = clampLane(r.offset + Math.sin(t * 22) * 0.6 * (1 - t / 0.9) * dt * 3);
     }
     // 5) 앞뒤: 같은 줄의 앞차를 뚫고 지나가지 않게 (지난 화면에서 앞에 있던 차가 먼저 자리를 잡는다)
     all.sort((a, b) => b.z - a.z);
@@ -1161,7 +1421,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     }
     // 5-1) 마지막 확인: 그래도 두 차가 겹쳐 그려지면 (한 번에 옮겨진 차 등) 내 차가 아닌 쪽을 빈 줄로, 없으면 바로 뒤로
     if (started) {
-      const ok = (v) => v.visible && !v.pitGo && !(v === me && (pit || me.offset > LANE_MAX));
+      const ok = (v) => v.visible && !v.pitGo && !v.spin && !(v === me && (pit || meCrash || meSpin || me.offset > LANE_MAX));
       const pool = all.filter(ok);
       for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
         const A = pool[i], B = pool[j];
@@ -1245,7 +1505,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     steer += (curve * 0.09 + me.vx * 0.7 - steer) * Math.min(1, dt * 4);
     steer = clamp(steer, -1, 1);
     // 피트 장면에서는 카메라가 내 차를 바짝 따라간다 (옆으로 크게 움직여도 화면 밖으로 나가지 않게)
-    camXs += (me.offset - camXs) * Math.min(1, dt * (pit || Math.abs(me.offset - camXs) > 0.6 ? 12 : 2.5));
+    const camWant = meCrash || meSpin ? me.offset * 0.85 : me.offset; // 사고 난 내 차는 화면 옆으로 밀려나 보이게
+    camXs += (camWant - camXs) * Math.min(1, dt * (pit || Math.abs(camWant - camXs) > 0.6 ? 12 : 2.5));
     bgX += curve * (speed / MAX) * dt * 60;
     me.brake = drive ? drive.braking() : me.brake || slowing;
     updatePuffs(dt);
@@ -1749,6 +2010,39 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     }
   }
 
+  /**
+   * 노즈(앞날개) 교체 (5단계-38): 정비사 둘이 부서진 앞날개를 왼쪽으로 빼고, 새 앞날개를 오른쪽에서 들고 와 끼운다.
+   * 앞날개는 차 앞에 있어 뒤에서는 차체에 가려지므로, 차 옆으로 나와 있을 때만 보인다. q: 정비 진행 0~1
+   */
+  function drawNoseSwap(cx, cy, cw, q) {
+    const ch = (cw * SPR_H) / SPR_W, h = cw * 0.55, y = cy - ch * 0.32;
+    // 앞날개 그림: 넓은 검은 판 두 장 + 팀 색 플랩 + 양 끝 판. 부서진 것은 한쪽이 떨어져 나가 기울어 있다
+    const part = (x, broken) => {
+      const w = cw * 0.95, t = ch * 0.1;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(broken ? -0.15 : 0);
+      ctx.fillStyle = '#121418';
+      ctx.fillRect(-w / 2, 0, broken ? w * 0.78 : w, t);
+      ctx.fillStyle = me.color;
+      ctx.fillRect(-w / 2, -t * 0.9, broken ? w * 0.6 : w, t * 0.75);
+      ctx.fillStyle = '#121418';
+      ctx.fillRect(-w / 2 - t * 0.5, -t * 1.6, t * 0.6, t * 2.8);
+      if (!broken) ctx.fillRect(w / 2 - t * 0.1, -t * 1.6, t * 0.6, t * 2.8);
+      ctx.fillRect(-t * 0.6, -t * 2.4, t * 1.2, t * 2.4); // 노즈 끝
+      ctx.restore();
+    };
+    // 0~0.4 부서진 것 빼기 (가운데 → 왼쪽 밖), 0.35~0.8 새것 넣기 (오른쪽 밖 → 가운데). 들고 있는 두 사람 앞에 그린다
+    const outK = smooth(0.05, 0.4, q), inK = 1 - smooth(0.35, 0.8, q);
+    const carry = (x, broken) => {
+      drawPerson(x - cw * 0.38, cy + ch * 0.04, h, me.color);
+      drawPerson(x + cw * 0.38, cy + ch * 0.04, h, me.color);
+      part(x, broken);
+    };
+    if (q < 0.55 && outK > 0.3) carry(cx - outK * cw * 1.3, true);
+    if (q > 0.3 && inK > 0.3) carry(cx + inK * cw * 1.3, false);
+  }
+
   // 그리드 칸·출발선 (도로 위에 그린다)
   function drawDecals(s, z0, f) {
     for (const d of grid.decals) {
@@ -1947,6 +2241,14 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       if (!c.visible) continue;
       const m = Math.floor(c.z / SEG) - baseAbs;
       if (m >= 0 && m < DRAW) buckets[m].push(c);
+      if (c.marshal) {
+        const mm = Math.floor(c.marshal.z / SEG) - baseAbs;
+        if (mm >= 0 && mm < DRAW) buckets[mm].push({ mz: true, z: c.marshal.z, offset: c.marshal.x });
+      }
+    }
+    for (const p of fx) {
+      const m = Math.floor(p.z / SEG) - baseAbs;
+      if (m >= 0 && m < DRAW) buckets[m].push(p);
     }
     const drawn = [];
     for (let m = 0; m < DRAW; m++) {
@@ -1987,6 +2289,17 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           const o1 = s.skid + d0, o2 = s.skid + d0 + 0.015;
           quad(s.p1.sx + o1 * s.p1.sw, s.p1.sy, s.p1.sw * 0.013, s.p2.sx + o2 * s.p2.sw, s.p2.sy, s.p2.sw * 0.013, sa);
         });
+      }
+      // 사고 스키드 자국 (검은 두 줄)
+      for (const k of skids) {
+        const a = Math.max(z0, k.z0), b = Math.min(z0 + SEG, k.z1);
+        if (a >= b) continue;
+        const ua = (a - z0) / SEG, ub = (b - z0) / SEG;
+        const xa = k.x0 + (k.x1 - k.x0) * ((a - k.z0) / (k.z1 - k.z0)), xb = k.x0 + (k.x1 - k.x0) * ((b - k.z0) / (k.z1 - k.z0));
+        const P = (u) => ({ x: s.p1.sx + (s.p2.sx - s.p1.sx) * u, y: s.p1.sy + (s.p2.sy - s.p1.sy) * u, w: s.p1.sw + (s.p2.sw - s.p1.sw) * u });
+        const pa = P(ua), pb = P(ub);
+        const col = `rgba(20,20,24,${(0.55 * (1 - f)).toFixed(3)})`;
+        [-0.13, 0.13].forEach((d) => quad(pa.x + (xa + d) * pa.w, pa.y, pa.w * 0.03, pb.x + (xb + d) * pb.w, pb.y, pb.w * 0.03, col));
       }
       // DRS 구간 시작 선 (도로를 가로지르는 흰 선)
       if (s.drsLine) {
@@ -2029,8 +2342,9 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           const bounce = Math.sin(performance.now() / 70) * (speed / MAX) * cw * 0.003;
           ctx.save();
           ctx.translate(cx, cy + bounce - lift);
-          ctx.rotate(steer * 0.035);
+          ctx.rotate(steer * 0.035 + (me.rot || 0) + (me.flat ? me.flat * 0.07 : 0)); // 펑크: 주저앉은 쪽으로 기운다
           drawCar(0, 0, cw, c);
+          if (stopQ >= 0 && pit.repair === 'wing') drawNoseSwap(0, 0, cw, stopQ);
           ctx.restore();
           drawPuffs(cx, cy, cw);
           if (camBlend < 1) drawMeMarker(cx, cy - (cw * SPR_H) / SPR_W, 1 - camBlend);
@@ -2038,22 +2352,48 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           ctx.restore();
           continue;
         }
+        if (c.kind) {
+          // 사고 조각: 불꽃(밝은 점), 파편(돌아가는 검은 조각), 연기(회색 덩어리)
+          const r = Math.max(1, cw * c.size);
+          const py = cy - c.h * cw;
+          if (c.kind === 'smoke') {
+            ctx.globalAlpha = 0.5 * (1 - c.life / c.max) * (1 - s.fogF);
+            ctx.drawImage(blob(c.color), cx - r, py - r, r * 2, r * 2);
+          } else if (c.kind === 'spark') {
+            ctx.globalAlpha = 1 - c.life / c.max;
+            ctx.fillStyle = `rgb(${c.color})`;
+            ctx.fillRect(cx - r * 0.5, py - r * 0.5, r, r);
+          } else {
+            ctx.translate(cx, py); ctx.rotate(c.rot);
+            ctx.fillStyle = c.color;
+            ctx.fillRect(-r, -r * 0.35, r * 2, r * 0.7);
+          }
+          ctx.globalAlpha = 1;
+          ctx.restore();
+          continue;
+        }
+        if (c.mz) {
+          // 마셜: 도로 밖에서 노란 깃발을 흔든다
+          const h = cw * 0.85;
+          drawPerson(cx, cy, h, '#ff7a1a');
+          const t = performance.now() / 160;
+          const fx0 = cx + (c.offset > 0 ? -1 : 1) * h * 0.1, fy = cy - h * 1.05;
+          ctx.strokeStyle = '#ddd'; ctx.lineWidth = Math.max(1, h * 0.03);
+          ctx.beginPath(); ctx.moveTo(fx0, cy - h * 0.7); ctx.lineTo(fx0 + Math.sin(t) * h * 0.25, fy - h * 0.25); ctx.stroke();
+          ctx.fillStyle = '#ffd400';
+          const tx = fx0 + Math.sin(t) * h * 0.25, ty = fy - h * 0.25;
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + h * 0.42, ty + Math.cos(t) * h * 0.06); ctx.lineTo(tx + h * 0.4, ty + h * 0.26); ctx.lineTo(tx, ty + h * 0.24); ctx.closePath(); ctx.fill();
+          ctx.restore();
+          continue;
+        }
         if (c.wreck) {
-          // 멈춘 차: 도로 옆으로 미끄러져 돌아간 채 (연기 조금)
-          const q = clamp((performance.now() - c.t0) / 900, 0, 1);
-          const e = 1 - (1 - q) ** 3;
-          const wx = cx + (sc * ((c.x1 - c.x0) * e) * ROAD * W) / 2;
+          // 부서진 차: 미끄러지며 돌아간 채 도로 옆에 선다
           ctx.save();
-          ctx.translate(wx, cy);
-          ctx.rotate(c.spin * e);
+          ctx.translate(cx, cy - (c.hop || 0) * cw);
+          ctx.rotate(c.rot || 0);
           A = 1;
           drawCar(0, 0, cw, c);
           ctx.restore();
-          if (cw > 20) {
-            ctx.globalAlpha = 0.45;
-            ctx.drawImage(blob('190,190,190'), wx - cw * 0.5, cy - cw * 0.9, cw, cw);
-            ctx.globalAlpha = 1;
-          }
           ctx.restore();
           continue;
         }
@@ -2065,7 +2405,14 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
         if (c.alpha <= 0.01) { ctx.restore(); continue; }
         A = c.alpha === undefined ? 1 : c.alpha;
         ctx.globalAlpha = A;
-        drawCar(cx, cy, cw, c);
+        if (c.rot || c.flat) {
+          // 스핀·펑크 (5단계-38): 돌거나 한쪽으로 기운 채
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate((c.rot || 0) + (c.flat ? c.flat * 0.07 : 0));
+          drawCar(0, 0, cw, c);
+          ctx.restore();
+        } else drawCar(cx, cy, cw, c);
         if (wet > 0.15 && started) drawSpray(cx, cy, cw);
         else if (cw > 50 && started && (c.brake || Math.abs(segAt(c.z).curve) > 1)) {
           ctx.globalAlpha = 0.35 * A;
@@ -2090,6 +2437,25 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     }
     if (rainK > 0 && tunK < 0.6) drawRain();
     if (flag) drawFlag();
+    if (meCrash && performance.now() - meCrash.t0 > 1850) drawRetired();
+  }
+
+  /** 내 차 리타이어 띠 (가운데 사선 띠) */
+  function drawRetired() {
+    const q = clamp((performance.now() - meCrash.t0 - 1850) / 400, 0, 1);
+    const bh = Math.max(44, H * 0.13), y = H * 0.4 - bh / 2, w = Math.min(W * 0.8, 520) * q, x = (W - Math.min(W * 0.8, 520)) / 2;
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = '#e5383b';
+    ctx.beginPath(); ctx.moveTo(x + 14, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w - 14, y + bh); ctx.lineTo(x, y + bh); ctx.closePath(); ctx.fill();
+    if (q > 0.6) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fff';
+      ctx.font = `italic 700 ${Math.round(bh * 0.5)}px "Titillium Web", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('RETIRED', W / 2, y + bh / 2 + 1);
+    }
+    ctx.restore();
   }
 
   // ---------- 미니맵 (오른쪽 위): 서킷 윤곽 + 차 점. 내 차는 화면 속 자리, 다른 차는 간격(초)을 랩 비율로 ----------
@@ -2172,6 +2538,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     // 일시정지여도 지난 랩의 움직임은 끝까지 보여 준다
     const moving = running() || !!anim || (started && camBlend < 1);
     if (moving) update(dt, now);
+    else if (fx.length || crashQ.length || meCrash) updateCrash(dt, now); // 멈춰 있어도 연기·파편은 끝까지
     if (started && camBlend < 1) camBlend = Math.min(1, camBlend + dt / CAM_MOVE);
     if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
     if (toastT > 0) {
@@ -2181,7 +2548,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     render();
     if (now - miniT > 120 || !moving) { miniT = now; drawMini(); }
     const waving = flag && now - flag.t0 < 10000; // 체커기는 10초 동안 펄럭인다
-    if (moving || toastT > 0 || waving) raf = requestAnimationFrame(frame);
+    if (moving || toastT > 0 || waving || fx.length || crashQ.length) raf = requestAnimationFrame(frame);
     else last = 0;
   }
   function wake() {
@@ -2216,6 +2583,34 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     node.obDrive = () => ({ z: camZ, speed, MAX, SEG, N });
     node.obToast = showToast;
   } else refresh(race, 0);
+  // 확인용: 사고 장면을 바로 보여 준다 (화면 시험에서만 부른다. 레이스 결과는 바꾸지 않는다)
+  node.obCrashInfo = () => ({ me: { z: Math.round(me.z), x: me.offset, vis: me.visible }, wrecks: wrecks.map((w) => ({ z: Math.round(w.z - me.z), x: w.offset, vis: w.visible })), fx: fx.length });
+  node.obCrashTest = (kind, maxAhead = Infinity) => {
+    const now = performance.now();
+    if (pit || meCrash) return false;
+    const ahead = [...cars.values()].filter((v) => v.visible && v !== me && v.z > me.z + CAR_LEN && inSight(v)).sort((a, b) => a.z - b.z)[0];
+    if (kind !== 'scene' && kind !== 'me' && kind !== 'mech' && (!ahead || ahead.z - me.z > maxAhead * CAR_LEN)) return false;
+    if (kind === 'scene') { const v = [...cars.values()].find((x) => x !== me && x.visible && !inSight(x)) || ahead; if (v) { v.visible = false; sceneAhead(v); } return !!v; }
+    if (kind === 'bump') { startCrash({ v: me, kind: 'bump', otherId: ahead ? ahead.id : null, text: '충돌! 차가 부서졌어요' }, now); return true; }
+    if (kind === 'me' || kind === 'mech') { me.crashed = true; startCrash({ v: me, kind: kind === 'me' ? 'crash' : 'mech', fatal: true }, now); return true; }
+    // 작은 사고 (5단계-38): 'me-spin' | 'me-wing' | 'me-puncture' | 'spin' | 'wing' | 'puncture' | 'touch'(앞차), 'pit-wing' 노즈 교체 피트 장면
+    if (kind.startsWith('me-')) { startCrash({ v: me, kind: kind.slice(3), minor: true }, now); return true; }
+    if (kind === 'pit-wing') { testRepair = 'wing'; return true; } // 다음 내 피트가 노즈 교체로 보인다
+    if (!ahead) return false;
+    if (['spin', 'wing', 'puncture', 'touch'].includes(kind)) { startCrash({ v: ahead, kind, minor: true }, now); return true; }
+    const near = [...cars.values()].find((v) => v !== ahead && v !== me && v.visible && Math.abs(v.z - ahead.z) < CAR_LEN * 3);
+    startCrash({ v: ahead, kind: kind === 'collision' ? 'collision' : 'crash', otherId: kind === 'collision' && near ? near.id : null }, now);
+    return true;
+  };
+  // 확인용: 가장 가까운 앞차를 내 앞 n대 길이 자리로 당긴다 (사고 장면 촬영용)
+  node.obPull = (n = 3.5) => {
+    const v = [...cars.values()].filter((x) => x.visible && x !== me && !x.pitGo).sort((a, b) => Math.abs(a.z - me.z - n * CAR_LEN) - Math.abs(b.z - me.z - n * CAR_LEN))[0];
+    if (!v) return false;
+    v.rel = v.from = v.to = (me.z + n * CAR_LEN - camZ) / GAP_TO_Z;
+    v.z = v.tz = camZ + v.rel * GAP_TO_Z;
+    v.offset = me.offset > 0 ? -0.3 : 0.3;
+    return true;
+  };
   // 확인용: 화면 속 차 자리 (겹침 검사에 쓴다)
   node.obStats = () => ({ ...stats });
   // 확인용: 맵 점 at 조금 앞으로 화면을 옮긴다
