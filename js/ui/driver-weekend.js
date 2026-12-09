@@ -165,7 +165,20 @@ function strategyPitchPanel(ctx, world, race, me) {
   const laps = world.circuits.find((c) => c.id === race.circuitId).laps;
   if (!wk.pitchDraft) wk.pitchDraft = { seq: [car.tyre, ...car.plan.map((s) => s.tyre)], laps: car.plan.map((s) => s.lap) };
   const d = wk.pitchDraft;
-  const redraw = () => ctx.go('driverWeekend');
+  // 고르는 중에는 전략 칸만 그 자리에서 다시 그린다: 화면 전체를 새로 그리면 맨 위로 올라가서 (아이패드) 버튼을 누를 때마다 다시 내려와야 했다.
+  // 누른 버튼에 다시 초점을 둬서 키보드로도 이어서 누를 수 있다
+  const redraw = () => {
+    const a = document.activeElement;
+    const key = a && wrap.contains(a) ? a.getAttribute('aria-label') || a.textContent : null;
+    const fresh = strategyPitchPanel(ctx, world, race, me);
+    wrap.replaceWith(fresh);
+    if (key) {
+      const same = [...fresh.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent) === key && !b.disabled);
+      if (same) same.focus({ preventScroll: true });
+    }
+  };
+  // 제안을 내면 위쪽 피트 계획 글도 바뀌므로 화면 전체를 다시 그리되, 보던 자리는 그대로
+  const redrawAll = () => { const y = window.scrollY; ctx.go('driverWeekend'); window.scrollTo(0, y); };
   const refit = () => { const l = pitchStopLaps(world, race, d.seq); if (l) d.laps = l; };
   const dry = Object.keys(world.tyres.compounds).filter((id) => world.tyres.compounds[id].dry);
 
@@ -234,7 +247,7 @@ function strategyPitchPanel(ctx, world, race, me) {
   }
   wrap.appendChild(verdict);
   const reset = button('팀 계획으로', () => { wk.pitchDraft = null; redraw(); }, 'ghost');
-  const send = button('팀에 제안하기', () => { pitchStrategy(world, race, me, proposal); wk.pitchDraft = null; redraw(); }, 'primary');
+  const send = button('팀에 제안하기', () => { pitchStrategy(world, race, me, proposal); wk.pitchDraft = null; redrawAll(); }, 'primary');
   send.disabled = !!view.problems.length || same;
   wrap.appendChild(box('drv-detail-actions', reset, send));
   wrap.appendChild(el('p', 'hint', `한 번만 낼 수 있어요. 타이어를 바꾸면 피트 랩은 가장 빠른 랩으로 다시 맞춰져요. 팀 계산은 혼자 달린다고 본 예상이에요 (팀 계획보다 빠르면 거의 받아 주고, 비슷하면 팀 신뢰도 ${race.teamTrust}%, 느릴수록 낮아요).`));
