@@ -96,7 +96,7 @@ export function resultRows(rows, opts) {
  * 중요한 레이스는 ⭐ 표시 + 직접 하기, 중요하지 않은 레이스는 "다음 중요한 레이스까지 자동 진행"(주 버튼) + "이 레이스 직접 하기".
  * going: 이미 이 라운드 주말을 시작했으면 직접 하기만. 돌려주는 값: 노드 목록
  */
-export function keyRaceButtons(ctx, going, startLabel, onStart, cls) {
+export function keyRaceButtons(ctx, going, startLabel, onStart, cls, opts = {}) {
   const k = ctx.settings && ctx.settings.keyRacesOnly ? nextKeyRace(ctx.world, ctx.save) : null;
   const start = (label, kind) => {
     const b = button(label, onStart, kind);
@@ -109,9 +109,11 @@ export function keyRaceButtons(ctx, going, startLabel, onStart, cls) {
   const past = st.rounds.slice(0, -1).filter((x) => x.key).length;
   const kr = ctx.world.balance.keyRaces;
   const count = el('p', 'hint key-count', `중요한 레이스는 시즌당 ${kr.min}~${kr.max}개예요 (지난 라운드 중 ${past}개). 설정에서 끄면 모든 레이스를 직접 해요.`);
-  if (k.key) return [el('p', 'key-badge', `⭐ 중요한 레이스 · ${why}`), start(startLabel, 'primary'), count];
+  // opts.compact (드라이버 홈, 5단계-35): 중요한 레이스 표시는 화면이 칩으로 따로 보여 주고, 설명 문장은 뺀다
+  if (k.key) return opts.compact ? [start(startLabel, 'primary')] : [el('p', 'key-badge', `⭐ 중요한 레이스 · ${why}`), start(startLabel, 'primary'), count];
   const auto = button('다음 중요한 레이스까지 자동 진행 →', () => ctx.autoUntilKey(), 'primary');
   auto.classList.add(cls);
+  if (opts.compact) return [auto, start('이 레이스 직접 하기', 'ghost')];
   return [
     el('p', 'key-badge key-skip', '중요하지 않은 레이스예요. 팀 지시대로 자동 진행할 수 있어요.'),
     auto,

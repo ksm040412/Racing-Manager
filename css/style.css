@@ -2044,3 +2044,99 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .qdrive-btn.qdrive-next { box-shadow: 0 0 0 3px var(--accent); }
 .qdrive-btn:disabled { opacity: 0.45; }
 .qdrive-corners { margin-top: 10px; }
+
+/* ===== 5단계-35 드라이버 홈 디자인 정리 =====
+   숫자·영문: Titillium Web (fonts/, OFL 라이선스: licenses/titillium-web-OFL.txt). 한글은 기본 글꼴 그대로.
+   아이콘: js/ui/icons.js (Lucide 선 아이콘). 버튼은 누를 때 살짝 눌리고, 다음 레이스 칸은 처음 그릴 때 한 번 올라온다 */
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/titillium-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F, U+2212; }
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/titillium-700.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F, U+2212; }
+@font-face { font-family: "Titillium Web"; font-style: italic; font-weight: 700; font-display: swap; src: url("../fonts/titillium-700-italic.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F, U+2212; }
+.num { font-family: "Titillium Web", -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; font-variant-numeric: tabular-nums; }
+.ico { flex-shrink: 0; }
+
+.driver-home { display: flex; flex-direction: column; gap: 12px; }
+.driver-home > .panel { margin: 0; }
+.dh-title { display: flex; align-items: center; gap: 8px; }
+.dh-title .ico { color: var(--text-dim); }
+
+/* 다음 레이스 */
+.dh-hub { position: relative; overflow: hidden; background: var(--bg-panel); border-top: 3px solid var(--team); padding: 18px 16px 16px; animation: dh-enter 0.45s cubic-bezier(.22, 1, .36, 1) both; }
+.hub-track { position: absolute; right: 8px; top: 16px; width: min(48%, 260px); height: calc(100% - 32px); opacity: 0.18; pointer-events: none; }
+.hub-track polygon { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.hub-track circle { fill: var(--accent); }
+.hub-body { position: relative; display: flex; flex-direction: column; gap: 10px; }
+.hub-eyebrow { margin: 0; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.2em; color: var(--accent); }
+.hub-name { margin: 0; font-size: clamp(1.9rem, 7.5vw, 2.6rem); line-height: 1.1; font-weight: 900; font-style: italic; letter-spacing: -0.02em; }
+.hub-sub { margin: 0; color: var(--text-dim); }
+.hub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hub-chip { font-size: 0.85rem; padding: 4px 10px; background: var(--bg-raise); color: #c9ccd2; white-space: nowrap; }
+.hub-chip.num { font-weight: 700; letter-spacing: 0.06em; }
+.hub-chip-key { background: var(--accent); color: var(--on-accent); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding-right: 16px; }
+.hub-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.hub-cta { min-height: 56px; font-size: 1.1rem; font-weight: 900; width: 100%; max-width: 440px; }
+.hub-cta.btn-primary { clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); }
+
+/* 시즌 숫자 줄 */
+.dh-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: stretch; width: 100%; padding: 0; border: 1px solid var(--line); background: var(--bg-panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius); }
+.dh-cell { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 10px 12px; min-height: 64px; border-right: 1px solid var(--line); min-width: 0; }
+.dh-cell-label { font-size: 0.78rem; color: var(--text-dim); }
+.dh-cell-value { font-size: 1.7rem; font-weight: 700; font-style: italic; line-height: 1; }
+.dh-cell-sub { font-size: 0.78rem; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-strip-go { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 12px; color: var(--accent); font-size: 0.78rem; font-weight: 700; }
+
+/* 목표 · 라이벌 */
+.dh-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.dh-card { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.dh-card .panel-title { margin-bottom: 0; }
+.dh-card-main { margin: 0; font-weight: 700; }
+.dh-card-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.85rem; color: var(--text-dim); }
+.dh-card-foot .num { font-size: 1.15rem; font-weight: 700; color: var(--text); }
+.dh-card .hint { margin: 0; }
+
+/* 내 드라이버 */
+.dh-driver-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.dh-driver-id { min-width: 0; }
+.dh-ovr { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
+.dh-ovr-value { font-size: 2.2rem; font-weight: 700; font-style: italic; line-height: 1; color: var(--accent); }
+.dh-stars { font-size: 0.8rem; color: var(--text-dim); letter-spacing: 1px; }
+.dh-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+@media (max-width: 359px) { .dh-tiles { grid-template-columns: 1fr; } }
+.dh-tile { background: var(--bg-raise); padding: 10px; min-width: 0; display: flex; flex-direction: column; gap: 6px; border-radius: var(--radius); }
+.dh-tile-label { font-size: 0.8rem; color: var(--text-dim); }
+.dh-tile-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dh-tile-value { font-size: 1.5rem; font-weight: 700; line-height: 1; }
+.dh-tile-sub { font-size: 0.78rem; color: var(--text-dim); }
+.dh-tile-bar { height: 4px; }
+.dh-train { width: 100%; min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; }
+.dh-more { margin-top: 10px; }
+.dh-more-sum { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-dim); font-size: 0.92rem; list-style: none; }
+.dh-more-sum::-webkit-details-marker { display: none; }
+.dh-more[open] .dh-more-sum { color: var(--text); }
+
+/* 최근 결과 */
+.dh-results { list-style: none; margin: 0; padding: 0; }
+.dh-result { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.dh-result:first-child { border-top: 0; }
+.dh-result-pos { font-size: 1.4rem; font-weight: 700; font-style: italic; }
+.dh-podium { color: var(--accent); }
+.dh-result-body { display: flex; flex-direction: column; min-width: 0; }
+.dh-result-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-result-sub { font-size: 0.8rem; color: var(--text-dim); }
+.dh-result-pts { font-weight: 700; color: var(--text-dim); }
+
+/* 은퇴: 눈에 덜 띄게 맨 아래 */
+.dh-retire { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 0 8px; }
+.dh-retire .btn { min-height: 44px; }
+.dh-retire .hint { margin: 0; }
+
+/* 누를 때 반응 (모든 버튼) · 다음 레이스 칸 등장 */
+.btn, .dh-strip { transition: transform 90ms cubic-bezier(.2, .8, .2, 1), filter 150ms; }
+.btn:not(:disabled):active, .dh-strip:active { transform: scale(0.98); }
+@media (hover: hover) {
+  .btn:not(:disabled):hover, .dh-strip:hover { filter: brightness(1.08); }
+}
+@keyframes dh-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .dh-hub { animation: none; }
+  .btn, .dh-strip { transition: none; }
+}
