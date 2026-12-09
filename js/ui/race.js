@@ -201,7 +201,16 @@ export function renderRace(ctx) {
   const mapPanel = onboard
     ? box('panel race-map race-map-onboard', onboard.node, ticker)
     : box('panel race-map', track.node);
-  const standingsPanel = box('panel race-standings', secTitle('STANDINGS', '순위'), box('table-wrap', table));
+  // 드라이버 모드 (5단계-36): 좁은 화면은 선두 + 내 앞뒤 2명만, "전체 보기"로 펼친다. 넓은 가로 화면(3칸)은 늘 전체 + 내 줄이 보이게 스크롤
+  const standingsToggle = driverMode ? el('button', 'btn btn-ghost standings-toggle') : null;
+  if (standingsToggle) {
+    standingsToggle.type = 'button';
+    standingsToggle.addEventListener('click', () => {
+      live.standingsAll = !live.standingsAll;
+      refreshTable();
+    });
+  }
+  const standingsPanel = box('panel race-standings', secTitle('STANDINGS', '순위'), box('table-wrap', table), standingsToggle);
 
   // 내 드라이버 조작: 한 번에 한 명씩 (탭으로 바꿈). 탭에도 순위·타이어를 짧게 보여 준다
   const cards = driverMode
@@ -366,12 +375,27 @@ export function renderRace(ctx) {
   function refreshTable() {
     const rows = getLiveStandings(race);
     const frag = document.createDocumentFragment();
+    const meIdx = driverMode ? rows.findIndex((r) => r.car.driverId === race.controlledDriverId) : -1;
+    const near = (i) => meIdx < 0 || i === 0 || Math.abs(i - meIdx) <= NEAR_ROWS;
+    const nearOnly = meIdx >= 0 && !live.standingsAll;
+    standingsPanel.classList.toggle('near-only', nearOnly);
+    if (standingsToggle) standingsToggle.textContent = live.standingsAll ? '내 근처만 보기' : `전체 보기 (${rows.length}명)`;
+    let mineRow = null;
     rows.forEach(({ car, interval }, i) => {
+      // 선두와 내 근처 사이가 떨어져 있으면 "···" 줄 (근처만 볼 때만 보인다)
+      if (meIdx >= 0 && i > 0 && near(i) && !near(i - 1)) {
+        const gapTr = el('tr', 'row-skip');
+        const td = el('td', null, '···');
+        td.colSpan = 5;
+        gapTr.appendChild(td);
+        frag.appendChild(gapTr);
+      }
       const t = teamById(world, car.teamId);
       const out = car.status === 'dnf';
       const mine = driverMode ? car.driverId === race.controlledDriverId : car.isPlayer;
       const mate = driverMode && !mine && teamIds.includes(car.driverId);
-      const tr = el('tr', `${mine ? 'row-mine' : ''}${mate ? 'row-mate' : ''}${out ? ' row-out' : ''}`.trim() || null);
+      const tr = el('tr', `${mine ? 'row-mine' : ''}${mate ? 'row-mate' : ''}${out ? ' row-out' : ''}${near(i) ? '' : ' row-far'}`.trim() || null);
+      if (mine) mineRow = tr;
       const pos = el('td', 'num pos-cell', car.status === 'dsq' ? '실격' : out ? '-' : String(car.position));
       pos.style.boxShadow = `inset 5px 0 0 ${t.color}`;
       tr.appendChild(pos);
@@ -382,8 +406,10 @@ export function renderRace(ctx) {
       tr.appendChild(name);
       let gap = i === 0 ? '선두' : `+${(interval || 0).toFixed(1)}`;
       if (race.lap === 0) gap = '-';
-      if (out) gap = `리타이어 (${car.retiredLap}랩)`;
-      tr.appendChild(el('td', out ? 'status-bad' : 'num', gap));
+      if (out) gap = 'DNF';
+      const gapTd = el('td', out ? 'status-bad num' : 'num', gap);
+      if (out) gapTd.title = `리타이어 (${car.retiredLap}랩)`;
+      tr.appendChild(gapTd);
       const tyre = el('td');
       const wrap = el('span', 'tyre-cell');
       wrap.appendChild(tyreTag(world, car.tyre));
@@ -394,6 +420,12 @@ export function renderRace(ctx) {
       frag.appendChild(tr);
     });
     setChildren(tableBody, frag);
+    // 순위표 칸이 스스로 스크롤될 때(넓은 가로 화면): 내 줄이 안 보이면 가운데로
+    const sc = standingsPanel;
+    if (mineRow && sc.scrollHeight > sc.clientHeight + 1) {
+      const rowTop = mineRow.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+      if (rowTop < 40 || rowTop + mineRow.offsetHeight > sc.clientHeight) sc.scrollTop = Math.max(0, sc.scrollTop + rowTop - sc.clientHeight / 2);
+    }
   }
 
   function refreshTabs() {
@@ -1644,6 +1676,7 @@ function helpToggle(label, ...hints) {
   });
   return b;
 }
+const NEAR_ROWS = 2; // 좁은 화면 순위표: 내 앞뒤로 보여 줄 차 수
 const PACE_SHORT = { attack: 'ATTACK', normal: 'NORMAL', save: 'SAVE' };
 const KIND_SHORT = { dry: '마름', intermediate: '인터', wet: '웨트' };
 const KIND_COLOR = { dry: '#f2f2f2', intermediate: '#3ddc84', wet: '#3d8bff' };

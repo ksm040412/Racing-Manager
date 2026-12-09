@@ -2327,3 +2327,16 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 .radio-call-say { display: flex; gap: 8px; align-items: flex-start; }
 .radio-call-say .ico { color: var(--accent); margin-top: 2px; }
 .live-table .team-tag .dot { display: none; }
+
+/* 순위표: 내 근처만 (드라이버 모드 좁은 화면, 5단계-36) */
+.race-standings.near-only tr.row-far { display: none; }
+.live-table tr.row-skip { display: none; }
+.race-standings.near-only tr.row-skip { display: table-row; }
+.live-table tr.row-skip td { padding: 0 0 0 12px; height: 22px; color: var(--text-dim); letter-spacing: 0.3em; background: transparent; }
+.standings-toggle { width: 100%; min-height: var(--tap-min); margin-top: 8px; }
+@media (orientation: landscape) and (min-width: 1100px) {
+  .race-layout-ob .race-standings.near-only tr.row-far { display: table-row; }
+  .race-layout-ob .race-standings.near-only tr.row-skip { display: none; }
+  .race-layout-ob .standings-toggle { display: none; }
+  .race-layout-ob .race-standings { position: -webkit-sticky; position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+}
