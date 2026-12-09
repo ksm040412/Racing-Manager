@@ -2295,16 +2295,18 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
 
 /* 넓은 가로 화면 (아이패드 가로 등): 순위 | 온보드 | 내 차 */
 @media (orientation: landscape) and (min-width: 1100px) {
-  .race-layout.race-layout-ob { grid-template-columns: 270px minmax(0, 1fr) 350px; gap: 0 12px; }
+  .race-layout.race-layout-ob { grid-template-columns: 290px minmax(0, 1fr) 340px; gap: 0 12px; }
   .race-layout-ob .race-standings { padding-left: 0; padding-right: 0; }
   .race-layout-ob .race-standings > .sec-title { padding: 0 14px; }
   .race-layout-ob .race-standings thead { display: none; }
   .race-layout-ob .race-standings .tyre-cell .dim { font-size: 0.75rem; }
-  .race-layout-ob .race-standings .table-wrap { overflow: hidden; }
+  .race-layout-ob .race-standings .table-wrap { overflow: hidden; margin: 0; border: 0; }
+  .race-layout-ob .live-table td:last-child { padding-right: 12px; }
+  .race-layout-ob .live-table td:nth-child(3) { padding-right: 8px; }
   .race-layout-ob .live-table { width: 100%; table-layout: fixed; }
   .race-layout-ob .live-table td:nth-child(1) { width: 34px; }
   .race-layout-ob .live-table td:nth-child(3) { width: 52px; text-align: right; }
-  .race-layout-ob .live-table td:nth-child(4) { width: 64px; }
+  .race-layout-ob .live-table td:nth-child(4) { width: 76px; }
   .race-layout-ob .race-col { display: contents; }
   .race-layout-ob .race-standings { grid-column: 1; grid-row: 1 / span 3; }
   .race-layout-ob .race-map { grid-column: 2; grid-row: 1; }
