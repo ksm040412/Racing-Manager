@@ -113,6 +113,7 @@ export function createRace(world, options) {
       lapsDone: 0,
       retiredLap: null,
       retireReason: null,
+      damage: null, // 손상 (5단계-38): { wing: 랩마다 손해 초, box: 바꾸러 들어갈지, ask: 무전으로 물어볼지 } | { puncture: 기어 들어오는 손해 초 }
       status: 'running',
     };
   });
@@ -688,6 +689,7 @@ function redFlagRestart(world, race, lapNo) {
     } else car.plan = [];
     car.tyreLaps = 0;
     car.wear = 0;
+    car.damage = null; // 적색기 동안 손상도 고친다 (5단계-38)
     car.pendingPit = null;
     car.stayOut = false;
     car.totalTime = leadTime + i * inc.redRestartGap;
@@ -798,6 +800,14 @@ export function stepLap(world, race) {
     car.lapFx = lapFx;
     car.stuck = near ? (car.stuck || 0) + 1 : 0; // 앞차에 막혀 따라간 랩 수 (언더컷 판단용)
 
+    // 손상 (5단계-38): 부서진 앞날개는 바꿀 때까지 랩마다 느리다. 펑크는 이번 랩에 천천히 기어 들어와 피트인
+    if (car.damage && car.damage.wing) time += car.damage.wing;
+    if (car.damage && car.damage.puncture && !car.damage.limped) {
+      time += car.damage.puncture;
+      car.damage.limped = true;
+      car.pendingPit = { request: true, agree: true, repair: true };
+    }
+
     // 고장·사고·브레이킹 실수 판정 (차마다 언제나 세 번 뽑는다)
     const failRoll = rng.next();
     const crashRoll = rng.next();
@@ -814,10 +824,25 @@ export function stepLap(world, race) {
       incidents.push({ kind: 'mechanical', driverId: car.driverId });
       continue;
     }
-    if (crashRoll < crashChance(world, car, driver, wetness, lapNo, neutral)) {
-      retire(race, car, lapNo, 'crash');
-      incidents.push({ kind: 'crash', driverId: car.driverId });
-      continue;
+    // 혼자 사고 (5단계-38): 큰 사고(리타이어)는 예전 확률 그대로, 그 위에 스핀·앞날개·펑크 같은 작은 사고가 더 있다
+    // (같은 난수 crashRoll 하나로 종류까지 정한다: 큰 사고 몫 solo.heavy 아래면 리타이어)
+    const dmg = inc.damage;
+    const soloP = crashChance(world, car, driver, wetness, lapNo, neutral) / dmg.solo.heavy;
+    if (crashRoll < soloP) {
+      const kind = pickShare(dmg.solo, crashRoll / soloP);
+      if (kind === 'heavy') {
+        retire(race, car, lapNo, 'crash');
+        incidents.push({ kind: 'crash', driverId: car.driverId });
+        continue;
+      }
+      const loss = applyDamage(world, race, car, kind, rng, lapNo);
+      time += loss;
+      race.events.push({ lap: lapNo, type: 'incident', driverId: car.driverId, kind, loss: round3(loss), ...(car.damage && car.damage.wing ? { perLap: round3(car.damage.wing), box: car.damage.box } : {}) });
+      if (car.damage && car.damage.puncture) {
+        time += car.damage.puncture;
+        car.damage.limped = true;
+        car.pendingPit = { request: true, agree: true, repair: true };
+      }
     }
     if (!neutral && mistakeRoll < mistakeChance(world, car, driver, wetness, gapBehindOf.get(car.driverId) <= rc.window)) {
       const loss = rng.range(rc.mistakeLossMin, rc.mistakeLossMax);
@@ -832,13 +857,18 @@ export function stepLap(world, race) {
     if (pitTyre) {
       // 피트스톱 미니게임 결과(있으면)를 더한다. 난수는 늘 같은 순서로 쓴다
       const game = car.pitGame ? car.pitGame.delta : 0;
-      const service = Math.max(1.5, rng.range(b.pitServiceMin, b.pitServiceMax) - ((race.pitCrew && race.pitCrew[car.teamId]) || 0) + game);
+      let service = Math.max(1.5, rng.range(b.pitServiceMin, b.pitServiceMax) - ((race.pitCrew && race.pitCrew[car.teamId]) || 0) + game);
+      // 손상 고치기 (5단계-38): 앞날개(노즈) 교체는 정비 시간이 길다. 펑크는 타이어만 바꾸면 된다
+      const repair = car.damage ? (car.damage.wing ? 'wing' : car.damage.puncture ? 'puncture' : null) : null;
+      if (repair === 'wing') service += rng.range(inc.damage.noseChangeMin, inc.damage.noseChangeMax);
+      car.damage = null;
       const duration = pitLoss + service;
       car.pitTime = duration;
-      car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC: neutral });
+      car.pitStops.push({ lap: lapNo, from: car.tyre, to: pitTyre, duration: round3(duration), service: round3(service), underSC: neutral, ...(repair ? { repair } : {}) });
       race.events.push({ lap: lapNo, type: 'pit', driverId: car.driverId, from: car.tyre, to: pitTyre, service: round3(service), underSC: neutral,
         ...(underVSC ? { vsc: true } : {}),
         ...(car.undercut === lapNo ? { undercut: true } : {}),
+        ...(repair ? { repair } : {}),
         ...(car.pitGame ? { game: round3(game), grades: car.pitGame.grades } : {}) });
       car.pitGame = null;
       car.tyre = pitTyre;
@@ -1035,8 +1065,10 @@ function moreRadio(world, race, car, say) {
   for (const e of race.events) {
     if (e.lap === lap && e.type === 'collision' && (e.driverId === car.driverId || e.otherId === car.driverId)) {
       const mine = e.driverId === car.driverId;
-      say({ type: 'collision', otherId: mine ? e.otherId : e.driverId, out: e.out.includes(car.driverId), loss: e.losses[car.driverId] || 0, penalty: mine ? e.penalty : 0 });
+      say({ type: 'collision', otherId: mine ? e.otherId : e.driverId, out: e.out.includes(car.driverId), loss: e.losses[car.driverId] || 0, penalty: mine ? e.penalty : 0, damage: (e.damage && e.damage[car.driverId]) || null });
     }
+    if (e.lap === lap && e.type === 'incident' && e.driverId === car.driverId) say({ type: 'incident', kind: e.kind, loss: e.loss, perLap: e.perLap || 0 });
+    if (e.lap === lap && e.type === 'pit' && e.driverId === car.driverId && e.repair) say({ type: 'repaired', repair: e.repair, service: e.service });
     if (e.lap === lap && e.type === 'rainHold' && e.driverId === car.driverId) say({ type: 'rainHold', inLaps: e.inLaps });
     if (e.lap !== lap || !FLAG_RADIO.includes(e.type)) continue;
     say({ type: 'flag', flag: e.type, pitLoss: e.pitLoss ?? null, normalPitLoss: e.normalPitLoss ?? null, reason: e.reason || null });
@@ -1097,7 +1129,18 @@ function maybeRadioCall(world, race, car, say) {
   const lap = race.lap;
   const lapsLeft = race.totalLaps - lap;
   const calls = race.radioCallLog || [];
-  if (calls.length >= rc.max || lapsLeft < 2 || lap < 3) return;
+  // 앞날개가 부서졌으면 (5단계-38) 다른 무전보다 먼저, 횟수 제한 없이 묻는다
+  if (car.damage && car.damage.wing && car.damage.ask) {
+    car.damage.ask = false;
+    if (lapsLeft >= 2 && !race.redFlag) {
+      const call = { kind: 'damage', part: 'wing', perLap: car.damage.wing, options: ['boxNow', 'stayOut'], def: car.damage.box ? 'boxNow' : 'stayOut' };
+      race.radioCall = { lap, ...call };
+      race.radioCallLog = [...calls, { lap, kind: 'damage', answer: null }];
+      say({ type: 'call', kind: 'damage', otherId: null });
+      return;
+    }
+  }
+  if (calls.filter((c) => c.kind !== 'damage').length >= rc.max || lapsLeft < 2 || lap < 3) return;
   if (calls.length && lap - calls[calls.length - 1].lap < rc.gap) return;
   if (race.redFlag || neutralState(race)) return;
   const order = getStandings(race).filter((c) => c.status === 'running');
@@ -1176,6 +1219,8 @@ export function answerRadioCall(world, race, option, auto = false) {
     car.stayOut = false;
   } else if (call.kind === 'extend' && option === 'extend') {
     if (car.plan[0] && car.plan[0].lap === call.pitLap) car.plan[0] = { ...car.plan[0], lap: call.pitLap + call.laps };
+  } else if (call.kind === 'damage') {
+    if (car.damage && car.damage.wing) car.damage.box = option === 'boxNow';
   } else if (call.kind === 'pushEnd' && option === 'push') {
     car.paceMode = 'attack';
   }
@@ -1324,6 +1369,8 @@ export function runToEnd(world, race) {
 /** 이번 랩 끝에 피트인할지, 한다면 어떤 타이어로 바꿀지 */
 function decidePit(world, race, circuit, car, lapNo, cond, rng) {
   if (lapNo >= race.totalLaps) return null;
+  // 부서진 앞날개를 바꾸러 들어오기로 했으면 이번 랩 끝에 들어온다 (5단계-38)
+  if (car.damage && car.damage.wing && car.damage.box && !car.damage.ask && !car.pendingPit) car.pendingPit = { request: true, agree: true, repair: true };
 
   if (car.pendingPit && car.pendingPit.request) {
     // 드라이버 모드 피트 요청: 다음 계획 피트 하나를 대신하고, 타이어는 팀이 노면에 맞춰 고른다
@@ -1574,15 +1621,21 @@ function collide(world, race, car, target, rng, lapNo, incidents) {
   const outcome = roll < ct.outcome.damage ? 'damage' : roll < ct.outcome.damage + ct.outcome.oneOut ? 'oneOut' : 'bothOut';
   const out = [];
   const losses = {};
-  const hurt = (c, min, max) => { const l = round3(rng.range(min, max)); c.totalTime += l; c.lastLap += l; losses[c.driverId] = l; };
+  const damage = {};
+  // 남은 차는 무엇이 부서졌는지 뽑는다 (5단계-38): 스핀 / 앞날개 / 펑크 / 살짝 닿음
+  const hurt = (c) => {
+    const kind = pickShare(world.balance.incidents.damage.contact, rng.next());
+    const l = round3(applyDamage(world, race, c, kind, rng, lapNo));
+    c.totalTime += l; c.lastLap += l; losses[c.driverId] = l; damage[c.driverId] = kind;
+  };
   if (outcome === 'damage') {
-    hurt(car, ct.damageLossMin, ct.damageLossMax);
-    hurt(target, ct.damageLossMin, ct.damageLossMax);
+    hurt(car);
+    hurt(target);
   } else if (outcome === 'oneOut') {
     const victim = rng.chance(ct.attackerOutShare) ? car : target;
     const other = victim === car ? target : car;
     out.push(victim.driverId);
-    hurt(other, ct.survivorLossMin, ct.survivorLossMax);
+    hurt(other);
   } else {
     out.push(car.driverId, target.driverId);
   }
@@ -1592,12 +1645,58 @@ function collide(world, race, car, target, rng, lapNo, incidents) {
     car.totalTime += penalty;
     car.penalty = (car.penalty || 0) + penalty;
   }
-  race.events.push({ lap: lapNo, type: 'collision', driverId: car.driverId, otherId: target.driverId, outcome, out, losses, penalty, fault });
+  race.events.push({ lap: lapNo, type: 'collision', driverId: car.driverId, otherId: target.driverId, outcome, out, losses, penalty, fault, damage });
   for (const id of out) {
     const c = id === car.driverId ? car : target;
     retire(race, c, lapNo, 'collision');
     incidents.push({ kind: 'crash', driverId: id });
   }
+}
+
+/** 몫 표 { 이름: 비율 }에서 u(0~1)가 떨어지는 이름 (적힌 순서대로 쌓는다) */
+function pickShare(shares, u) {
+  let acc = 0;
+  let last = null;
+  for (const [k, v] of Object.entries(shares)) {
+    if (k.startsWith('_')) continue;
+    acc += v;
+    last = k;
+    if (u < acc) return k;
+  }
+  return last;
+}
+
+/**
+ * 작은 사고의 손상을 차에 남긴다 (5단계-38, balance.incidents.damage). 돌려주는 값: 지금 잃는 시간(초)
+ * - spin: 돌고 다시 출발 (spinLossMin~Max초, 타이어 한쪽이 깎여 마모 + spinWear)
+ * - wing: 앞날개가 부서짐 (wingHitMin~Max초). 바꿀 때까지 랩마다 wingLapLossMin~Max초 느리다.
+ *   팀 판단: 남은 랩 × 랩당 손해가 노즈 교체 시간 + (wingPlanWindow랩 안에 계획 피트가 없으면) 피트 손실보다 크면 바꾸러 들어온다.
+ *   드라이버 모드 내 차는 무전으로 묻는다 (ask)
+ * - puncture: 타이어 펑크. 지금은 touchLoss만, 기어 들어오는 손해(punctureLossMin~Max초)는 그 랩 기록에 더하고 피트인
+ * - touch: 살짝 닿기만 (touchLossMin~Max초)
+ */
+function applyDamage(world, race, car, kind, rng, lapNo) {
+  const d = world.balance.incidents.damage;
+  if (kind === 'spin') {
+    car.wear = Math.min(100, car.wear + d.spinWear);
+    return rng.range(d.spinLossMin, d.spinLossMax);
+  }
+  if (kind === 'wing') {
+    const perLap = round3(rng.range(d.wingLapLossMin, d.wingLapLossMax));
+    const lapsLeft = race.totalLaps - lapNo;
+    const circuit = findCircuit(world, race.circuitId);
+    const next = car.plan[0];
+    const planned = next && next.lap - lapNo <= d.wingPlanWindow;
+    const cost = (d.noseChangeMin + d.noseChangeMax) / 2 + (planned ? 0 : circuit.pitLossTime);
+    const box = lapsLeft >= d.wingBoxMinLaps && perLap * lapsLeft > cost;
+    car.damage = { wing: perLap, box, ask: !!car.isControlled };
+    return rng.range(d.wingHitMin, d.wingHitMax);
+  }
+  if (kind === 'puncture') {
+    car.damage = { puncture: round3(rng.range(d.punctureLossMin, d.punctureLossMax)) };
+    return rng.range(d.touchLossMin, d.touchLossMax);
+  }
+  return rng.range(d.touchLossMin, d.touchLossMax);
 }
 
 function logOvertake(race, car, target) {

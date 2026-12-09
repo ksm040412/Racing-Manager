@@ -804,7 +804,7 @@ function adviceText(world, d) {
 // 모두에게 중요한 사건 (사건 기록에서 눈에 띄게)
 // 사건 기록 거르기: 중요한 것(날씨·세이프티카·DRS·리타이어·실격 + 내 팀 사건) / 내 팀 / 전체
 const LOG_FILTERS = [['key', '중요'], ['mine', '내 팀'], ['all', '전체']];
-const KEY_EVENTS = ['collision', 'safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
+const KEY_EVENTS = ['collision', 'incident', 'safetyCar', 'safetyCarIn', 'vsc', 'vscIn', 'redFlag', 'restart', 'yellow', 'rainStart', 'rainStop', 'rainHeavy', 'rainLight', 'trackChange', 'drs', 'dnf', 'dsq'];
 function logShows(e, filter, myIds) {
   if (filter === 'all') return true;
   const mine = e.type === 'reaction' || myIds.includes(e.driverId) || (e.otherId && myIds.includes(e.otherId));
@@ -925,6 +925,9 @@ function eventItem(world, names, myIds, e) {
   } else if (e.type === 'collision') {
     kind = '충돌';
     text = collisionText(names, e);
+  } else if (e.type === 'incident') {
+    kind = '사고';
+    text = incidentText(names, e);
   } else if (e.type === 'badStart') {
     kind = '스타트';
     text = `${names.get(e.driverId)} 출발 때 바퀴가 헛돌았어요 (${e.loss.toFixed(1)}초 손해)`;
@@ -936,7 +939,7 @@ function eventItem(world, names, myIds, e) {
   } else if (e.type === 'pit') {
     kind = '피트';
     const game = e.game === undefined ? '' : `, 미니게임 ${e.game <= 0 ? '−' : '+'}${Math.abs(e.game).toFixed(2)}초`;
-    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.vsc ? ', VSC 중' : e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${game})`;
+    text = `${names.get(e.driverId)} · ${tyreName(e.from)} → ${tyreName(e.to)} (정비 ${e.service.toFixed(1)}초${e.vsc ? ', VSC 중' : e.underSC ? ', 세이프티카 중' : ''}${e.undercut ? ', 막혀서 먼저 들어옴(언더컷)' : ''}${e.repair === 'wing' ? ', 앞날개 교체' : e.repair === 'puncture' ? ', 펑크 난 타이어 교체' : ''}${game})`;
   } else if (e.type === 'noPit') {
     kind = '피트';
     text = `${names.get(e.driverId)} 요청으로 피트를 ${e.from}랩 → ${e.to}랩으로 미뤄요`;
@@ -1503,6 +1506,7 @@ const CALL_SHORT = {
   planB: '"플랜 B 있어. 일찍 들어갈래?"',
   extend: '"타이어 괜찮네. 좀 더 버틸래?"',
   pushEnd: '"막판이야. 끝까지 밀어볼까?"',
+  damage: '"앞날개 부서졌어. 바꾸러 들어올래?"',
 };
 
 /** 팀 무전 선택 (race.radioCall) 상자: 팀이 하는 말 + 고르는 버튼 */
@@ -1531,6 +1535,10 @@ function radioCallBox(world, race, names, call, after) {
   } else if (call.kind === 'pushEnd') {
     say = `${race.totalLaps - race.lap}랩 남았어. ${who}까지 ${call.gap.toFixed(1)}초! 끝까지 밀어볼까?`;
     labels = { push: '공격 모드로 끝까지 (실수·마모 위험)', keep: '지금 페이스 유지' };
+  } else if (call.kind === 'damage') {
+    const left = race.totalLaps - race.lap;
+    say = `앞날개 부서졌어. 랩마다 ${call.perLap.toFixed(1)}초씩 느려. 남은 ${left}랩이면 ${(call.perLap * left).toFixed(0)}초야. 들어와서 노즈 바꾸면 정비가 10초쯤 더 걸려. ${call.def === 'boxNow' ? '팀은 바꾸자는 쪽이야.' : '팀은 그냥 버티자는 쪽이야.'}`;
+    labels = { boxNow: '이번 랩 끝에 들어가서 앞날개 교체 (타이어도 바꿈)', stayOut: `그냥 달리기 (랩마다 ${call.perLap.toFixed(1)}초 손해, 다음 피트 때 교체)` };
   }
   const btns = call.options.map((o) => {
     const b = button(labels[o] || o, () => {
@@ -1556,7 +1564,20 @@ function collisionText(names, e) {
     res = `${names.get(outId)} 리타이어, ${names.get(other)} ${loss(other)}`;
   } else res = `둘 다 차가 부서져 ${a} ${loss(e.driverId)}, ${b} ${loss(e.otherId)}`;
   const pen = e.penalty ? ` · ${a} ${e.penalty}초 페널티 (부딪힌 책임)` : '';
-  return `💥 ${josa(a, '이', '가')} ${josa(b, '을', '를')} 추월하다 부딪힘 → ${res}${pen}`;
+  // 남은 차가 무엇을 다쳤는지 (5단계-38)
+  const hurt = e.damage ? Object.entries(e.damage).map(([id, k]) => `${names.get(id)} ${DAMAGE_NAME[k] || k}`).join(', ') : '';
+  return `💥 ${josa(a, '이', '가')} ${josa(b, '을', '를')} 추월하다 부딪힘 → ${res}${hurt ? ` (${hurt})` : ''}${pen}`;
+}
+
+const DAMAGE_NAME = { spin: '스핀', wing: '앞날개 파손', puncture: '타이어 펑크', touch: '살짝 닿음' };
+
+/** 혼자 사고 한 줄 (사건 기록, 5단계-38) */
+function incidentText(names, e) {
+  const who = names.get(e.driverId);
+  if (e.kind === 'spin') return `🌀 ${who} 코너에서 스핀! 다시 출발 (${e.loss.toFixed(1)}초 손해)`;
+  if (e.kind === 'wing') return `🔧 ${who} 벽에 스쳐 앞날개가 부서졌어요 (랩마다 약 ${(e.perLap || 0).toFixed(1)}초 느림${e.box ? ', 바꾸러 들어와요' : ', 그대로 달려요'})`;
+  if (e.kind === 'puncture') return `⚠ ${who} 타이어 펑크! 천천히 피트로 돌아와요`;
+  return `${who} 사고`;
 }
 
 /** 같은 종류 무전이 매번 똑같이 들리지 않게 몇 가지 말 중 하나를 고른다 (랩·종류로 정해져서 다시 그려도 같다) */
@@ -1646,8 +1667,17 @@ function radioText(world, names, m) {
     const other = names.get(m.otherId);
     if (m.out) return `"괜찮아? ${josa(other, '과', '와')} 부딪혔어… 차 세워."`;
     if (m.penalty) return `"${josa(other, '과', '와')} 접촉. 우리 책임이래, ${m.penalty}초 페널티. 차는 달릴 수 있어${m.loss ? ` (${m.loss.toFixed(1)}초 손해)` : ''}."`;
+    if (m.damage === 'spin') return `"${josa(other, '과', '와')} 부딪혀서 돌았어. 괜찮아, 다시 가. ${m.loss ? `${m.loss.toFixed(1)}초 잃었어.` : ''}"`;
+    if (m.damage === 'wing') return `"${josa(other, '과', '와')} 접촉. 앞날개 부서진 것 같아, 데이터 볼게."`;
+    if (m.damage === 'puncture') return `"${josa(other, '과', '와')} 부딪혔어. 타이어 펑크야! 천천히 들어와, 박스 박스."`;
     return `"${josa(other, '과', '와')} 부딪혔어! ${m.loss ? `데미지 있어, ${m.loss.toFixed(1)}초 손해. ` : ''}계속 가, 차 체크 중."`;
   }
+  if (m.type === 'incident') {
+    if (m.kind === 'spin') return pick(m, [`"돌았어! 괜찮아? 차 멀쩡해, 다시 가. ${m.loss.toFixed(1)}초 잃었어."`, `"스핀. 침착하게. 타이어 한쪽 깎였을 거야, ${m.loss.toFixed(1)}초 손해."`]);
+    if (m.kind === 'wing') return `"벽에 스쳤어. 앞날개 부서졌다, 랩마다 ${(m.perLap || 0).toFixed(1)}초 느려."`;
+    if (m.kind === 'puncture') return '"펑크야! 천천히, 천천히 들어와. 박스 박스."';
+  }
+  if (m.type === 'repaired') return m.repair === 'wing' ? `"노즈 교체 끝, ${m.service.toFixed(1)}초. 차 다시 멀쩡해, 밀어."` : `"타이어 바꿨어. 차는 괜찮아, 다시 가."`;
   if (m.type === 'call') return CALL_SHORT[m.kind] || '"정해야 할 게 있어."';
   return m.type;
 }
