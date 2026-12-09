@@ -8,8 +8,9 @@ import { el, box } from './dom.js';
 import { teamById } from './format.js';
 import { getLiveStandings, neutralState } from '../sim/race.js';
 import { weatherNow } from '../sim/weather.js';
-const FLAG_CHIP = { red: '🟥 적색기 · 레이스 중단', sc: 'SC 세이프티카', vsc: 'VSC 가상 세이프티카', yellow: '🟨 황색기 · 추월 금지' };
-const FLAG_TOAST = { red: '🟥 적색기! 피트 레인으로', sc: '세이프티카 출동', vsc: 'VSC · 모두 속도를 줄여요', yellow: '🟨 황색기 · 사고 지점 조심' };
+const FLAG_CHIP = { red: 'RED', sc: 'SC', vsc: 'VSC', yellow: 'YELLOW' };
+const FLAG_NAME = { red: '적색기 · 레이스 중단', sc: '세이프티카', vsc: '가상 세이프티카', yellow: '황색기 · 추월 금지' };
+const FLAG_TOAST = { red: '적색기! 피트 레인으로', sc: '세이프티카 출동', vsc: 'VSC · 모두 속도를 줄여요', yellow: '황색기 · 사고 지점 조심' };
 const FLAG_SLOW = { red: 0.4, sc: 0.55, vsc: 0.68, yellow: 0.93 };
 import { sceneFor, placeScenery, drawBackdrop, drawSceneSprite, tone } from './onboard-scene.js';
 
@@ -597,13 +598,15 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `${circuit.name} 온보드 화면 (내 차 뒤에서 보기)`);
   const ctx = canvas.getContext('2d');
-  const posText = el('div', 'ob-pos', 'P-');
-  const aheadText = el('span', 'ob-ahead', '앞차 -');
-  const behindText = el('span', 'ob-behind', '뒤차 -');
-  const tyreRing = el('span', 'ob-tyre-ring', '?');
-  const tyreText = el('span', null, '');
-  const speedText = el('div', 'ob-speed', '0 km/h');
-  const scText = el('div', 'ob-chip ob-sc', 'SC 세이프티카');
+  // 5단계-36: 중계 화면 띠 (순위 · 깃발 · 앞/뒤 간격), 아래 타이어·속도 띠
+  const posText = el('span', 'ob-pos num', 'P-');
+  const aheadText = el('span', 'ob-ahead num', '');
+  const behindText = el('span', 'ob-behind num', '');
+  const tyreRing = el('span', 'ob-tyre-ring num', '?');
+  const tyreText = el('span', 'ob-tyre-text num', '');
+  const wearFill = el('span', 'ob-wear-fill');
+  const speedText = el('span', 'ob-speed num', '0');
+  const scText = el('span', 'ob-sc num', 'SC');
   const toast = el('div', 'ob-toast');
   const drsChip = el('div', 'ob-chip ob-drs ob-drs-none', 'DRS');
   const mini = el('canvas', 'ob-mini');
@@ -612,10 +615,10 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
   const node = box('onboard',
     canvas,
     box('ob-hud',
-      box('ob-tl', box('ob-chip', posText), box('ob-tl-col', scText, drsChip)),
-      box('ob-tr', mini, box('ob-chip ob-gaps', aheadText, el('span', 'ob-dot', ' · '), behindText)),
-      box('ob-bl', box('ob-chip', tyreRing, tyreText)),
-      box('ob-br', box('ob-chip', speedText)),
+      box('ob-tl', box('ob-strip', posText, scText, box('ob-gaps', aheadText, behindText)), drsChip),
+      box('ob-tr', mini),
+      box('ob-bl', box('ob-tyrebar', tyreRing, box('ob-tyre-col', tyreText, box('ob-wear', wearFill)))),
+      box('ob-br', box('ob-speedbar', speedText, el('span', 'ob-kmh num', 'KM/H'))),
       toast));
   node.setAttribute('aria-hidden', 'false');
 
@@ -827,17 +830,23 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       const row = rows[i];
       posText.textContent = `P${row.car.position}`;
       const next = rows[i + 1];
-      aheadText.textContent = i === 0 ? '선두' : started && row.interval !== null ? `앞차 ${row.interval.toFixed(1)}초` : '앞차 -';
-      behindText.textContent = next && next.interval !== null && started ? `뒤차 ${next.interval.toFixed(1)}초` : '뒤차 -';
+      aheadText.textContent = i === 0 ? 'LEADER' : started && row.interval !== null ? `▲ ${row.interval.toFixed(1)}` : '';
+      behindText.textContent = next && next.interval !== null && started ? `▼ ${next.interval.toFixed(1)}` : '';
+      aheadText.title = '앞차와 간격 (초)';
+      behindText.title = '뒤차와 간격 (초)';
       const t = world.tyres.compounds[row.car.tyre];
       tyreRing.textContent = t ? t.short : '?';
       tyreRing.style.borderColor = t ? t.color : '#888';
-      tyreText.textContent = `${t ? t.name : ''} · ${row.car.tyreLaps}랩째 · 마모 ${Math.round(row.car.wear)}%`;
+      tyreText.textContent = `L${row.car.tyreLaps} · ${Math.round(row.car.wear)}%`;
+      tyreText.title = `${t ? t.name : ''} ${row.car.tyreLaps}랩째 · 마모 ${Math.round(row.car.wear)}%`;
+      wearFill.style.width = `${Math.min(100, Math.round(row.car.wear))}%`;
+      wearFill.style.background = row.car.wear >= 70 ? '#ff6b5e' : row.car.wear >= 50 ? '#ffd43b' : '#3ddc97';
     }
     scText.style.display = flagNow ? '' : 'none';
     if (flagNow) {
       scText.textContent = FLAG_CHIP[flagNow];
-      scText.className = `ob-chip ob-sc ob-flag-${flagNow}`;
+      scText.title = FLAG_NAME[flagNow];
+      scText.className = `ob-sc num ob-flag-${flagNow}`;
     }
     wake();
   }
@@ -1240,7 +1249,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     bgX += curve * (speed / MAX) * dt * 60;
     me.brake = drive ? drive.braking() : me.brake || slowing;
     updatePuffs(dt);
-    speedText.textContent = `${Math.round((mySpeed / MAX) * KMH)} km/h`;
+    speedText.textContent = String(Math.round((mySpeed / MAX) * KMH));
   }
 
   // 빗줄기: 위에서 떨어지며, 차가 앞으로 가니 화면 가운데(소실점)에서 바깥으로 퍼진다

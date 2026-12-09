@@ -2140,3 +2140,203 @@ select.drv-input { -webkit-appearance: none; appearance: none; background-image:
   .dh-hub { animation: none; }
   .btn, .dh-strip { transition: none; }
 }
+
+/* ===== 5단계-36 레이스 화면 디자인 (홈과 같은 중계 화면 느낌) =====
+   위 막대: LAP 큰 숫자 + 날씨·깃발 칩 + 아이콘 버튼. 온보드: 중계 띠. 칸 제목: 기울인 영문 대문자.
+   드라이버 모드 넓은 가로 화면(1100px 이상)은 순위 | 온보드 | 내 차 3칸 */
+.race-head { border-bottom-color: var(--accent); }
+.race-name { display: flex; gap: 0; font-size: 0.78rem; letter-spacing: 0.02em; }
+.race-name .num { letter-spacing: 0.18em; }
+.lap-line { align-items: center; gap: 8px; }
+.lap-count { display: inline-flex; align-items: baseline; gap: 6px; font-family: inherit; }
+.lap-label { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.12em; color: var(--text-dim); }
+.lap-now { font-size: 1.9rem; font-weight: 700; font-style: italic; line-height: 1.05; }
+.lap-total { font-size: 1rem; color: var(--text-dim); }
+.wx-chip { gap: 4px; border: 0; padding: 2px 0; color: var(--text-dim); font-weight: 600; }
+.wx-chip.wx-wet, .wx-chip.wx-rain { padding: 2px 8px; border: 1px solid; border-radius: 999px; }
+.sc-chip { gap: 5px; border: 0; border-radius: 0; padding: 4px 14px 4px 8px; clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); letter-spacing: 0.08em; }
+.race-controls .btn, .race-controls .seg-btn { min-height: var(--tap-min); }
+.pause-btn { display: inline-flex; align-items: center; gap: 6px; }
+.speed-seg { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.speed-seg .seg-btn { border: 0; border-radius: 0; min-width: 48px; justify-content: center; font-weight: 700; background: transparent; }
+.speed-seg .seg-btn.seg-on { background: var(--text); color: var(--on-accent); box-shadow: none; }
+.auto-pause-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); }
+.auto-pause-btn.auto-on { color: var(--text); border-color: var(--accent); }
+.auto-pause-btn .switch-state { font-weight: 700; }
+.auto-ico { display: inline-flex; }
+.skip-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 599px) {
+  .auto-label, .pause-label { display: none; }
+  .race-controls { width: 100%; flex-wrap: nowrap; }
+  .race-controls .skip-btn { margin-left: auto; }
+}
+
+/* 칸 제목 */
+.sec-title { font-family: "Titillium Web", -apple-system, sans-serif; font-size: 0.82rem; font-weight: 700; font-style: italic; letter-spacing: 0.16em; color: var(--text-dim); text-transform: uppercase; margin: 0; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.sec-head .help-btn { margin: -8px -8px -8px 0; }
+.help-text { margin: 6px 0 8px; padding: 8px 10px; background: var(--bg); border-left: 2px solid var(--line); font-size: 0.85rem; }
+.log-head .sec-title { align-self: center; }
+.race-standings > .sec-title, .race-drivers .sec-title { margin-bottom: 8px; }
+
+/* 온보드 + 무전 한 줄 */
+.race-map-onboard { padding: 0; overflow: hidden; }
+.race-map-onboard .onboard { border-radius: 0; border: 3px solid var(--accent); box-sizing: border-box; }
+.onboard-canvas { height: 300px; }
+.race-ticker { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-left: 3px solid var(--accent); background: var(--bg-panel); color: var(--text); font: inherit; font-size: 0.88rem; line-height: 1.4; text-align: left; cursor: pointer; }
+.race-ticker .ico { color: var(--accent); }
+.ticker-text { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ticker-lap { font-size: 0.78rem; color: var(--text-dim); }
+.race-ticker.ticker-call { background: rgba(255, 212, 0, 0.14); font-weight: 700; }
+.race-ticker.ticker-quiet { color: var(--text-dim); border-left-color: var(--line); }
+.race-ticker.ticker-quiet .ico { color: var(--text-dim); }
+
+/* 온보드 중계 띠 */
+.ob-tl { left: 0; top: 10px; flex-direction: column; gap: 8px; }
+.ob-tr { right: 10px; top: 10px; }
+.ob-mini { border-radius: 0; background: rgba(11, 12, 15, 0.55); }
+.ob-bl { left: 0; bottom: 10px; }
+.ob-br { right: 0; bottom: 10px; }
+.ob-strip { display: flex; align-items: stretch; height: 34px; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.ob-pos { display: flex; align-items: center; background: var(--accent); color: var(--on-accent); font-size: 22px; font-weight: 700; font-style: italic; padding: 0 12px 0 14px; }
+.ob-sc { display: flex; align-items: center; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; letter-spacing: 0.08em; padding: 0 10px; border-left: 1px solid rgba(0, 0, 0, 0.25); border-radius: 0; }
+.ob-sc.ob-flag-red { background: #e5383b; color: #fff; }
+.ob-gaps { display: flex; align-items: center; gap: 10px; background: rgba(11, 12, 15, 0.88); font-size: 15px; font-weight: 700; padding: 0 22px 0 10px; }
+.ob-gaps:has(.ob-ahead:empty):has(.ob-behind:empty) { padding: 0 12px 0 0; }
+.ob-ahead { color: #3ddc97; }
+.ob-behind { color: #ff6b5e; }
+.ob-ahead:empty, .ob-behind:empty { display: none; }
+.ob-drs { margin-left: 10px; border-radius: 0; padding: 2px 8px; font-size: 12px; letter-spacing: 0.1em; }
+.ob-tyrebar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px 0 12px; background: rgba(11, 12, 15, 0.88); clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.ob-tyre-ring { margin: 0; width: 24px; height: 24px; line-height: 18px; font-size: 12px; background: transparent; }
+.ob-tyre-col { display: flex; flex-direction: column; gap: 3px; }
+.ob-tyre-text { font-size: 13px; font-weight: 700; line-height: 1; }
+.ob-wear { display: block; width: 74px; height: 4px; background: #2a2d34; }
+.ob-wear-fill { display: block; height: 100%; width: 0; }
+.ob-speedbar { display: flex; align-items: baseline; gap: 4px; height: 40px; box-sizing: border-box; padding: 2px 14px 0 22px; background: #f2f3f5; color: var(--on-accent); clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%); }
+.ob-speed { font-size: 26px; font-weight: 700; line-height: 36px; }
+.ob-kmh { font-size: 11px; font-weight: 700; }
+.ob-toast { border-radius: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding: 6px 20px; font-size: 16px; }
+@media (min-width: 600px) {
+  .ob-pos { font-size: 26px; }
+  .ob-speed { font-size: 28px; }
+  .ob-toast { font-size: 20px; }
+}
+
+/* 순위표: 팀 색 줄 + 기울인 순위 숫자 */
+.live-table thead th { font-size: 0.72rem; font-weight: 600; color: var(--text-dim); }
+.live-table td { padding-top: 6px; padding-bottom: 6px; }
+.live-table .pos-cell { font-family: "Titillium Web", -apple-system, sans-serif; font-weight: 700; font-style: italic; font-size: 1rem; }
+.live-table tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+.live-table tr.row-mine td { background: rgba(255, 212, 0, 0.12); }
+.live-table tr.row-mine .pos-cell { color: var(--accent); }
+.live-table td.num { font-family: "Titillium Web", -apple-system, sans-serif; }
+
+/* 내 차 조작 칸 */
+.drv-race-control { display: flex; flex-direction: column; gap: 12px; border-top: 3px solid var(--team); }
+.rc-head { display: flex; align-items: center; gap: 12px; }
+.rc-pos { font-size: 2rem; font-weight: 700; font-style: italic; line-height: 1; color: var(--accent); }
+.rc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rc-name { font-size: 1.05rem; }
+.rc-sub { font-size: 0.8rem; color: var(--text-dim); }
+.rc-tyre .tyre { width: 28px; height: 28px; border-width: 3px; font-size: 0.8rem; }
+.rc-wear { display: flex; align-items: center; gap: 10px; }
+.rc-wear-label { font-size: 0.8rem; color: var(--text-dim); }
+.rc-wear .wear-bar { flex: 1; margin: 0; }
+.rc-wear-num { font-size: 1rem; font-weight: 700; min-width: 2.8em; text-align: right; }
+.rc-wear-laps { font-size: 0.8rem; color: var(--text-dim); }
+.rc-wear-note { margin: -6px 0 0; font-size: 0.82rem; color: var(--warn); }
+.rc-pace { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; width: 100%; border: 1px solid var(--line); }
+.rc-pace .seg-btn { flex-direction: column; justify-content: center; gap: 1px; min-height: 52px; border: 0; border-radius: 0; background: transparent; }
+.rc-pace-name { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.1em; }
+.rc-pace-sub { font-size: 0.72rem; opacity: 0.8; }
+.rc-pace .pace-attack, .race-dock .pace-attack { color: #ff6b5e; }
+.rc-pace .pace-save, .race-dock .pace-save { color: #3ddc97; }
+.rc-pace .seg-btn.seg-on, .race-dock .dock-pace .seg-btn.seg-on { background: var(--text); color: var(--on-accent); box-shadow: none; }
+.rc-section { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rc-section[hidden], .rc-stats[hidden], .drv-pit-answer[hidden], .rc-wear-note[hidden] { display: none; }
+.tyre-wish { margin: 0; }
+.tyre-wish-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 6px; }
+.tyre-wish-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 60px; padding: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; cursor: pointer; touch-action: manipulation; }
+.tyre-wish-btn.tw-on { border: 2px solid var(--accent); background: var(--bg-raise); }
+.tyre-wish-btn .tyre { width: 24px; height: 24px; border-width: 3px; font-size: 0.72rem; }
+.tyre-wish-btn .tw-gain { font-size: 0.85rem; font-weight: 700; }
+.tw-team { position: absolute; top: 3px; right: 4px; font-size: 0.6rem; letter-spacing: 0.08em; color: var(--text-dim); }
+.rc-stats { display: grid; grid-template-columns: 1fr 1fr; }
+.rc-stat { display: flex; flex-direction: column; gap: 2px; }
+.rc-stat-label { font-size: 0.78rem; color: var(--text-dim); }
+.rc-stat-num { font-size: 1.4rem; font-weight: 700; line-height: 1.1; }
+.rc-cta.btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; font-weight: 900; font-size: 1.05rem; border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); }
+.rc-cta-tyre { font-weight: 700; }
+.rc-nopit { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 0; font-size: 0.95rem; }
+.rc-nopit[hidden] { display: none; }
+.rc-nopit .ico { color: var(--text-dim); }
+.rc-nopit-laps { color: var(--text-dim); }
+.rc-nopit-chance { color: var(--accent); }
+.drv-pit-answer { margin: -4px 0 0; min-height: 0; font-size: 0.85rem; }
+.rc-once { margin: -4px 0 0; font-size: 0.72rem; color: var(--text-dim); text-align: right; }
+.drv-race-control .radio-log { margin: 0; gap: 0; }
+.drv-race-control .radio-item { background: transparent; border-radius: 0; border-left: 2px solid var(--line); padding: 8px 0 8px 10px; opacity: 0.75; }
+.drv-race-control .radio-item:first-child { border-left-color: var(--accent); opacity: 1; }
+.drv-race-control .radio-item .event-lap { min-width: 30px; }
+.drv-race-control > .sec-title { margin: 4px 0 0; }
+
+/* 기상 레이더 아이콘 */
+.radar-icon { display: flex; justify-content: center; color: var(--accent); }
+.radar-rain .radar-icon { color: #4da3ff; }
+
+/* 폰 아래 고정 막대: 페이스 3칸 + PIT + 멈춤 */
+.race-dock { grid-template-columns: 1fr auto auto; gap: 6px; }
+.race-dock .dock-pace { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); }
+.race-dock .dock-pace .seg-btn { justify-content: center; border: 0; border-radius: 0; background: transparent; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; padding: 0 2px; }
+.race-dock .dock-pit { display: inline-flex; align-items: center; gap: 4px; border-radius: 0; padding: 0 16px 0 12px; font-weight: 900; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.race-dock .dock-play { display: inline-flex; align-items: center; justify-content: center; }
+.race-screen.has-dock { padding-bottom: 84px; }
+
+/* 넓은 가로 화면 (아이패드 가로 등): 순위 | 온보드 | 내 차 */
+@media (orientation: landscape) and (min-width: 1100px) {
+  .race-layout.race-layout-ob { grid-template-columns: 290px minmax(0, 1fr) 340px; gap: 0 12px; }
+  .race-layout-ob .race-standings { padding-left: 0; padding-right: 0; }
+  .race-layout-ob .race-standings > .sec-title { padding: 0 14px; }
+  .race-layout-ob .race-standings thead { display: none; }
+  .race-layout-ob .race-standings .tyre-cell .dim { font-size: 0.75rem; }
+  .race-layout-ob .race-standings .table-wrap { overflow: hidden; margin: 0; border: 0; }
+  .race-layout-ob .live-table td:last-child { padding-right: 12px; }
+  .race-layout-ob .live-table td:nth-child(3) { padding-right: 8px; }
+  .race-layout-ob .live-table { width: 100%; table-layout: fixed; }
+  .race-layout-ob .live-table td:nth-child(1) { width: 34px; }
+  .race-layout-ob .live-table td:nth-child(3) { width: 52px; text-align: right; }
+  .race-layout-ob .live-table td:nth-child(4) { width: 76px; }
+  .race-layout-ob .race-col { display: contents; }
+  .race-layout-ob .race-standings { grid-column: 1; grid-row: 1 / span 3; }
+  .race-layout-ob .race-map { grid-column: 2; grid-row: 1; }
+  .race-layout-ob .radar-panel { grid-column: 2; grid-row: 2; }
+  .race-layout-ob .race-log { grid-column: 2; grid-row: 3; }
+  .race-layout-ob .race-drivers { grid-column: 3; grid-row: 1 / span 3; }
+  .race-layout-ob .race-standings th:nth-child(5), .race-layout-ob .race-standings td:nth-child(5) { display: none; }
+  .race-layout-ob .race-standings td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .race-layout-ob .race-standings th, .race-layout-ob .race-standings td { padding-left: 5px; padding-right: 5px; font-size: 0.82rem; }
+  .race-layout-ob .race-standings .mate-flag { display: none; }
+  .race-layout-ob .onboard-canvas { height: 420px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-chip { animation: none; }
+}
+.sec-head .help-btn { display: grid; place-items: center; border: 0; background: transparent; color: var(--text-dim); }
+.sec-head .help-btn[aria-expanded="true"] { color: var(--accent); }
+.radio-call-say { display: flex; gap: 8px; align-items: flex-start; }
+.radio-call-say .ico { color: var(--accent); margin-top: 2px; }
+.live-table .team-tag .dot { display: none; }
+
+/* 순위표: 내 근처만 (드라이버 모드 좁은 화면, 5단계-36) */
+.race-standings.near-only tr.row-far { display: none; }
+.live-table tr.row-skip { display: none; }
+.race-standings.near-only tr.row-skip { display: table-row; }
+.live-table tr.row-skip td { padding: 0 0 0 12px; height: 22px; color: var(--text-dim); letter-spacing: 0.3em; background: transparent; }
+.standings-toggle { width: 100%; min-height: var(--tap-min); margin-top: 8px; }
+@media (orientation: landscape) and (min-width: 1100px) {
+  .race-layout-ob .race-standings.near-only tr.row-far { display: table-row; }
+  .race-layout-ob .race-standings.near-only tr.row-skip { display: none; }
+  .race-layout-ob .standings-toggle { display: none; }
+  .race-layout-ob .race-standings { position: -webkit-sticky; position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+}
