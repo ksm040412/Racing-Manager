@@ -13,7 +13,7 @@ export function renderTitle(ctx) {
     const team = teamById(ctx.world, ctx.save.playerTeamId);
     const cont = button('이어하기', () => ctx.continueGame());
     menu.appendChild(cont);
-    const mode = ctx.save.mode === 'driver' ? `드라이버 모드 · ${ctx.save.playerDriver.name}${ctx.save.playerDriver.retired ? ' (은퇴)' : ''}` : '감독 모드';
+    const mode = ctx.save.mode === 'driver' ? `드라이버 모드 · ${ctx.save.playerDriver.name}${ctx.save.playerDriver.retired ? ' (은퇴)' : ''}` : `감독 모드${ctx.managerClosed ? ' (점검 중)' : ''}`;
     const info = el('p', 'hint center', `${mode} · ${team.name} · ${ctx.save.seasonYear} 시즌 · ${ctx.save.round}/${ctx.world.circuits.length} 라운드 완료`);
     menu.appendChild(info);
   }
