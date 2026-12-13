@@ -13,12 +13,13 @@
 
 import { validItems } from './collect.js';
 import { createRng } from './random.js';
+import { PERK_IDS, validPerks, perkDefs } from './perks.js';
 import { seasonStandings, seasonSeed, expandResult, pointsFor } from './season.js';
 import { DEV_AREAS, round1, staffSeasonSalary, emptySponsorFinance } from './economy.js';
 import { boardVerdict, seasonGoal, expectedRanks } from './board.js';
 import { carScore } from './pace.js';
 
-export const DRIVER_FIELDS = ['id', 'name', 'nationality', 'age', 'speed', 'consistency', 'overtaking', 'defending', 'tyreManagement', 'salary', 'contractEnd', 'trait'];
+export const DRIVER_FIELDS = ['id', 'name', 'nationality', 'age', 'speed', 'consistency', 'overtaking', 'defending', 'tyreManagement', 'salary', 'contractEnd', 'trait', 'perks']; // perks: 특기 (세이브 버전 15)
 export const DRIVER_STATS = ['speed', 'consistency', 'overtaking', 'defending', 'tyreManagement'];
 export const TRAITS = ['money', 'winner', 'loyal', 'balanced'];
 /** 결과 저장 방식(번호 한 글자) 때문에 드라이버는 36명까지 */
@@ -82,7 +83,7 @@ export function unpackDriver(tuple) {
 
 /** 기본 데이터(world.json) 드라이버로 세이브용 목록을 만든다 (새 게임, 예전 세이브 변환) */
 export function initialDrivers(world) {
-  return world.drivers.map((d) => packDriver({ ...d, trait: TRAITS.includes(d.trait) ? d.trait : 'balanced' }));
+  return world.drivers.map((d) => packDriver({ ...d, trait: TRAITS.includes(d.trait) ? d.trait : 'balanced', perks: validPerks(d.perks) ? [...d.perks] : [] }));
 }
 
 /**
@@ -560,6 +561,9 @@ export function startNextSeason(world, save, options = {}) {
       trait: rookieRng.pick(TRAITS),
     };
     for (const stat of DRIVER_STATS) d[stat] = clampStat(world, base + rookieRng.int(-3, 3));
+    // 특기 (5단계-40): 가끔 하나. 따로 뽑아서 다른 신인 난수 순서에 영향을 주지 않게
+    const pr = createRng(`rookieperk:${seed}:${d.id}`);
+    d.perks = world.perks && pr.chance(world.perks.rookieChance) ? [pr.pick(PERK_IDS)] : [];
     pool.set(d.id, d);
     order.push(d.id);
     return d;
@@ -733,6 +737,7 @@ export function creationProblems(world, input) {
   if (!DRIVER_STATS.every((k) => Number.isInteger(input.stats[k]) && input.stats[k] >= r.min && input.stats[k] <= r.max)) out.push('능력치가 범위를 벗어났어요');
   else if (left > 0) out.push(`포인트가 ${left}점 남았어요. 모두 나눠 주세요`);
   else if (left < 0) out.push('포인트를 너무 많이 썼어요');
+  if (!validPerks(input.perks) || input.perks.length !== 1) out.push('특기를 하나 골라 주세요');
   return out;
 }
 
@@ -791,6 +796,8 @@ export function createDriver(world, input, seed) {
     items: [],
     care: 0,
     breaks: {},
+    // 특기 (세이브 버전 15, 5단계-40): 만들 때 하나 고른다
+    perks: validPerks(input.perks) ? [...input.perks] : [],
   };
 }
 
@@ -848,6 +855,17 @@ export function generateOffers(world, driver, seed, cars = null) {
     .sort((a, b) => a.rank - b.rank);
 }
 
+/** 특기가 없는 내 드라이버(특기가 생기기 전에 만든 드라이버)가 하나 고른다 (5단계-40). 잘못되면 오류 */
+export function choosePerk(world, save, id) {
+  const pd = save.playerDriver;
+  if (!pd || pd.retired) throw new Error('지금은 특기를 고를 수 없어요');
+  if ((pd.perks || []).length) throw new Error('이미 특기가 있어요');
+  if (!validPerks([id]) || !perkDefs(world)[id]) throw new Error('없는 특기예요');
+  pd.perks = [id];
+  syncPlayerDriver(save);
+  return pd.perks;
+}
+
 /** 내 드라이버를 save.drivers 목록 모양으로 */
 function playerTuple(pd) {
   // 부상 중이면 (5단계-30) 레이스에 쓰는 속도·일관성이 pen만큼 낮다 (능력치 자체는 그대로)
@@ -862,6 +880,7 @@ function playerTuple(pd) {
     salary: pd.contract ? pd.contract.salary : 0,
     contractEnd: pd.contract ? pd.contract.untilYear : 0,
     trait: 'balanced',
+    perks: Array.isArray(pd.perks) ? [...pd.perks] : [],
   });
 }
 
@@ -1010,6 +1029,7 @@ export function checkPlayerDriver(world, save) {
   if (pd.bonus !== null && !(pd.bonus && okLevels(pd.bonus.p) && okLevels(pd.bonus.b))) throw new Error(BAD);
   // 버전 12: 지갑·수집품·컨디션·한계 돌파
   if (!num(pd.money, 0, 1e6) || !validItems(world, pd.items) || !Number.isInteger(pd.care) || pd.care < 0 || pd.care > 1000 ||
+    !validPerks(pd.perks) ||
     !pd.breaks || typeof pd.breaks !== 'object' || !Object.entries(pd.breaks).every(([k, v]) => DRIVER_STATS.includes(k) && Number.isInteger(v) && v >= 0 && v <= 100)) throw new Error(BAD);
   if (ss.rk !== undefined && !num(ss.rk, 1, 100)) throw new Error(CAREER);
   // 버전 13: 라이벌·이벤트·부상·연봉 협상

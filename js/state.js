@@ -6,6 +6,7 @@ import { compactResult, isValidCompactResult, expandResult } from './sim/season.
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
 import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName, pickRival, calendarCircuits } from './sim/career.js';
 import { collectStats } from './sim/collect.js';
+import { validPerks } from './sim/perks.js';
 import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from './sim/legacy.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
@@ -20,7 +21,8 @@ import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from
 // 12: 5단계-10에서 드라이버 지갑·수집품·컨디션·한계 돌파(playerDriver.money, items, care, breaks)를 넣으며 올림
 // 13: 5단계-30에서 라이벌·랜덤 이벤트·부상·연봉 협상(playerDriver.rival, event, injury, nego)을 넣으며 올림
 // 14: 시즌마다 그랑프리 순서를 섞으며 올림 (calendar)
-export const SAVE_VERSION = 14;
+// 15: 5단계-40에서 드라이버 특기(save.drivers 마지막 칸 perks, playerDriver.perks)를 넣으며 올림
+export const SAVE_VERSION = 15;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -237,6 +239,19 @@ export function migrateSave(world, save) {
     if (s.calendar === undefined) s.calendar = null;
     s.version = 14;
   }
+  if (s.version === 14) {
+    // 14 → 15: 드라이버 특기. 실제 드라이버는 world.json 특기, 신인·내 드라이버는 없음
+    const base = new Map(world.drivers.map((d) => [d.id, d]));
+    if (Array.isArray(s.drivers)) {
+      for (const d of s.drivers) {
+        if (!Array.isArray(d) || d.length !== DRIVER_FIELDS.length - 1) continue;
+        const w = base.get(d[0]);
+        d.push(w && validPerks(w.perks) ? [...w.perks] : []);
+      }
+    }
+    if (s.playerDriver && s.playerDriver.perks === undefined) s.playerDriver.perks = [];
+    s.version = 15;
+  }
   return s;
 }
 
@@ -297,6 +312,7 @@ function checkCareer(world, save) {
     const nums = d.slice(3, 11);
     if (!nums.every((v) => typeof v === 'number' && isFinite(v))) throw new Error(BAD);
     if (!TRAITS.includes(d[11])) throw new Error(BAD);
+    if (!validPerks(d[12])) throw new Error(BAD);
   }
   const seated = new Set();
   for (const t of world.teams) {

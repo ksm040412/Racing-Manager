@@ -4,6 +4,7 @@
 import { carScore } from './sim/race.js';
 import { MAX_RESULT_ENTRIES } from './sim/season.js';
 import { TRAITS } from './sim/career.js';
+import { PERK_IDS, validPerks } from './sim/perks.js';
 
 export { carScore };
 
@@ -440,6 +441,11 @@ export function validateWorld(world) {
     if (!carOwner.has(c.id)) warn(`차량 "${c.id}"를 쓰는 팀이 없어요`);
   }
 
+  // 드라이버 특기 (5단계-40)
+  const pk = world.perks;
+  if (!pk || !isNum(pk.wetFrom) || !isNum(pk.rookieChance) || !pk.list) err('perks: wetFrom, rookieChance, list가 필요해요');
+  else for (const id of PERK_IDS) if (!pk.list[id] || !isText(pk.list[id].name) || !isText(pk.list[id].desc)) err(`perks.list.${id}: name, desc가 필요해요`);
+
   // 드라이버
   for (const d of world.drivers) {
     const label = `드라이버 "${d.name ?? d.id}"`;
@@ -449,6 +455,7 @@ export function validateWorld(world) {
     for (const s of DRIVER_STATS) checkRange(`${label} ${s}`, d[s], 0, 100);
     checkRange(`${label} 연봉`, d.salary, 0, 100);
     if (!TRAITS.includes(d.trait)) err(`${label}: 성향(trait)은 ${TRAITS.join('/')} 중 하나여야 해요 (${d.trait})`);
+    if (d.perks !== undefined && !validPerks(d.perks)) err(`${label}: 특기(perks)는 ${PERK_IDS.join('/')} 중 겹치지 않게 2개까지예요`);
     if (!Number.isInteger(d.contractEnd) || d.contractEnd < (world.season?.startYear ?? 0)) {
       err(`${label}: 계약 만료 시즌이 잘못됐어요 (${d.contractEnd})`);
     }

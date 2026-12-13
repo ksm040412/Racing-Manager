@@ -11,6 +11,7 @@
 // 3단계-1: 날씨(비·노면 젖음), 고장·사고 리타이어, 세이프티카, AI의 날씨·세이프티카 대응.
 // 4단계 추가: 스타트, 더티에어·슬립스트림, DRS, 거리 두기, 브레이킹 실수·늦은 브레이킹 (balance.racecraft).
 
+import { perked, perkedMap } from './perks.js';
 import { createRng } from './random.js';
 import { carScore, lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, copyCarStats, carStatsOf } from './pace.js';
 import { runQualifying } from './qualifying.js';
@@ -703,7 +704,7 @@ function redFlagRestart(world, race, lapNo) {
 export function stepLap(world, race) {
   if (race.finished) return race;
   const circuit = findCircuit(world, race.circuitId);
-  const { drivers } = lookup(world);
+  let { drivers } = lookup(world);
   const carOf = (id) => carStatsOf(world, race.carStats, id);
   const rng = createRng(race.seed, race.rngState);
   const b = world.balance;
@@ -721,6 +722,7 @@ export function stepLap(world, race) {
 
   // 0) 날씨: 이번 랩의 비와 노면
   const wetness = advanceWeather(world, race, lapNo);
+  drivers = perkedMap(world, drivers, { wetness }); // 특기 (5단계-40): 이번 랩 상황에 맞는 능력치
   const underSC = race.safetyCar.lapsLeft > 0;
   const underVSC = !underSC && race.vsc.lapsLeft > 0;
   const neutral = underSC || underVSC;
@@ -767,7 +769,7 @@ export function stepLap(world, race) {
 
     // 스타트: 드라이버 스타트 실력(일관성·추월)과 페이스 모드. 가끔 바퀴가 헛돈다
     if (startLap) {
-      const skill = (driver.consistency + driver.overtaking) / 2;
+      const skill = (driver.consistency + driver.overtaking) / 2 + (driver.startSkill || 0); // 스타트 귀신 특기
       time += Math.max(0, rc.startBase + rng.normal(rc.startSd) - (skill - 80) * rc.startPerPoint + (rc.startModePace[car.paceMode] ?? 0));
       if (reactionFx && (car.isPlayer || car.isControlled)) time += reactionFx.delta;
       const badChance = rc.badStartChance * (1 + (wetness / 100) * rc.badStartWetFactor) * (rc.badStartModeFactor[car.paceMode] ?? 1);
@@ -1534,7 +1536,7 @@ function bestDryTyre(world, race, car, lapNo) {
 
 function driverTm(world, car) {
   const d = world.drivers.find((x) => x.id === car.driverId);
-  return d ? d.tyreManagement : 80;
+  return d ? perked(world, d).tyreManagement : 80; // 타이어 달인 특기는 전략 계산에도 들어간다
 }
 
 function resolveOvertakes(world, race, circuit, order, prevTimes, drivers, rng, lapNo, wetness = 0, incidents = []) {
@@ -1603,6 +1605,7 @@ function contactChance(world, race, car, attacker, target, wetness, lapNo) {
   const ct = world.balance.incidents.contact;
   if (!ct) return 0;
   let p = ct.base * (0.5 + (100 - attacker.consistency) / 30);
+  p *= attacker.contactFactor || 1; // 늦은 브레이킹 특기
   p *= ct.modeFactor[car.paceMode] ?? 1;
   p *= 1 + (wetness / 100) * ct.wetFactor;
   if (lapNo === 1 || race.restartLap === lapNo) p *= ct.firstLapFactor;

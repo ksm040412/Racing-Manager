@@ -11,6 +11,7 @@
 // 실수하면 기록이 지워지거나(트랙 이탈) 그 랩이 느려진다.
 // 예선 상태(q)는 평범한 데이터라서 그대로 저장할 수 있다.
 
+import { perkedMap } from './perks.js';
 import { createRng } from './random.js';
 import { lookup, findCircuit, basePenalty, lapNoiseSd, weekendForm, entries, copyCarStats, carStatsOf } from './pace.js';
 
@@ -65,7 +66,7 @@ export function runQualifyingSession(world, q, orders = {}) {
   const cfg = world.balance.qualifying;
   const session = cfg.sessions[q.sessionIndex];
   const circuit = findCircuit(world, q.circuitId);
-  const { drivers } = lookup(world);
+  const drivers = perkedMap(world, lookup(world).drivers, { quali: true }); // 특기 (5단계-40): 예선 한 방
   const form = weekendForm(world, q.circuitId, q.seed);
   const soft = world.tyres.compounds.soft;
   const rng = createRng(`quali:${q.seed}:${q.circuitId}:${q.sessionIndex}`);
