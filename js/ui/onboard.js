@@ -502,6 +502,112 @@ function carSprite(color, color2, me, brake, drs) {
   return cv;
 }
 
+// ---------- 스핀용 옆모습·앞모습 (개발자 요청 2026-12) ----------
+// 차가 제자리에서 돌 때 뒷모습만 기울이면 옆으로 넘어지는 것처럼 보인다.
+// 그래서 도는 각도에 따라 옆모습(길이 방향)과 끝면(뒷모습·앞모습)을 줄였다 늘였다 하며 겹쳐 그린다.
+const SIDE_W = 640, SIDE_H = 220;
+/** 옆모습: 코가 오른쪽. 높이·길이 비율은 뒷모습(SPR)과 바퀴 크기가 맞게 */
+function sideSprite(color, color2, me) {
+  const key = 'side' + color + color2 + (me ? '!' : '');
+  if (sprites.has(key)) return sprites.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = SIDE_W; cv.height = SIDE_H;
+  const g = cv.getContext('2d');
+  const X = (u) => u * SIDE_W, Y = (v) => v * SIDE_H;
+  const acc = color2 || '#111111';
+  const OUT = 'rgba(0,0,0,0.7)';
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const fill = (path, style, outline = true) => {
+    g.beginPath(); path(); g.fillStyle = style; g.fill();
+    if (outline) { g.lineWidth = 2; g.strokeStyle = OUT; g.stroke(); }
+  };
+  const vgrad = (y1, y2, stops) => { const gr = g.createLinearGradient(0, Y(y1), 0, Y(y2)); stops.forEach(([o, c]) => gr.addColorStop(o, c)); return gr; };
+  const poly = (pts) => () => { g.moveTo(X(pts[0][0]), Y(pts[0][1])); for (const [x, y] of pts.slice(1)) g.lineTo(X(x), Y(y)); g.closePath(); };
+  // 바닥판 (검은 판, 앞뒤 바퀴 사이)
+  fill(poly([[0.1, 0.84], [0.86, 0.84], [0.86, 0.9], [0.1, 0.9]]), '#111214', false);
+  // 뒷날개 (왼쪽 끝): 끝판 + 위 날개
+  fill(poly([[0.015, 0.1], [0.12, 0.1], [0.13, 0.5], [0.03, 0.56]]), vgrad(0.1, 0.56, [[0, '#2a2c31'], [1, '#0b0b0d']]));
+  fill(poly([[0.005, 0.08], [0.135, 0.08], [0.135, 0.16], [0.005, 0.16]]), shade(color, -0.25));
+  // 차체: 엔진 커버 → 사이드포드 → 콕핏 → 가늘어지는 코
+  const body = () => {
+    g.moveTo(X(0.11), Y(0.72));
+    g.lineTo(X(0.12), Y(0.5));
+    g.bezierCurveTo(X(0.22), Y(0.42), X(0.34), Y(0.2), X(0.43), Y(0.2)); // 에어박스 뒤 경사
+    g.lineTo(X(0.47), Y(0.2));
+    g.lineTo(X(0.49), Y(0.42)); // 콕핏 뒤
+    g.lineTo(X(0.62), Y(0.42));
+    g.bezierCurveTo(X(0.72), Y(0.44), X(0.86), Y(0.55), X(0.97), Y(0.66)); // 코
+    g.lineTo(X(0.97), Y(0.72));
+    g.lineTo(X(0.62), Y(0.78));
+    g.lineTo(X(0.2), Y(0.8));
+    g.closePath();
+  };
+  fill(body, vgrad(0.2, 0.8, [[0, shade(color, 0.05)], [0.45, shade(color, -0.25)], [1, shade(color, -0.7)]])); // 뒷모습처럼 어둡게
+  g.save(); g.beginPath(); body(); g.clip();
+  // 팀 두 번째 색 띠 (글자·로고 없이)
+  g.strokeStyle = acc; g.lineWidth = Y(0.05);
+  g.beginPath(); g.moveTo(X(0.16), Y(0.66)); g.quadraticCurveTo(X(0.5), Y(0.56), X(0.96), Y(0.7)); g.stroke();
+  // 사이드포드 입구 그늘
+  fill(poly([[0.5, 0.5], [0.56, 0.5], [0.56, 0.68], [0.52, 0.7]]), 'rgba(0,0,0,0.55)', false);
+  g.restore();
+  // 헤일로·헬멧
+  g.beginPath(); g.ellipse(X(0.535), Y(0.36), X(0.03), Y(0.09), 0, 0, Math.PI * 2);
+  g.fillStyle = me ? '#ffd84a' : shade(acc, 0.15); g.fill(); g.lineWidth = 2; g.strokeStyle = OUT; g.stroke();
+  g.fillStyle = 'rgba(20,24,30,0.85)'; g.fillRect(X(0.548), Y(0.33), X(0.018), Y(0.05)); // 바이저
+  g.strokeStyle = '#1a1b1e'; g.lineWidth = Y(0.035);
+  g.beginPath(); g.moveTo(X(0.49), Y(0.43)); g.quadraticCurveTo(X(0.53), Y(0.22), X(0.62), Y(0.38)); g.stroke();
+  // 앞날개 (오른쪽 아래)
+  fill(poly([[0.86, 0.78], [0.995, 0.78], [0.995, 0.88], [0.86, 0.88]]), vgrad(0.78, 0.88, [[0, shade(color, -0.1)], [1, '#0c0c0e']]));
+  // 바퀴 (뒤 크고 앞 조금 작게) + 휠 커버
+  const wheel = (cx, r) => {
+    g.beginPath(); g.arc(X(cx), Y(0.72), Y(r), 0, Math.PI * 2);
+    const gr = g.createRadialGradient(X(cx), Y(0.72), Y(r * 0.3), X(cx), Y(0.72), Y(r));
+    gr.addColorStop(0, '#2e3034'); gr.addColorStop(0.7, '#1a1b1e'); gr.addColorStop(1, '#060607');
+    g.fillStyle = gr; g.fill(); g.lineWidth = 2; g.strokeStyle = OUT; g.stroke();
+    g.beginPath(); g.arc(X(cx), Y(0.72), Y(r * 0.55), 0, Math.PI * 2); g.fillStyle = '#3a3d44'; g.fill();
+    g.beginPath(); g.arc(X(cx), Y(0.72), Y(r * 0.66), -0.5, 0.9); g.strokeStyle = '#ffd400'; g.lineWidth = Y(0.02); g.stroke(); // 타이어 옆 노란 줄
+  };
+  wheel(0.2, 0.27);
+  wheel(0.77, 0.25);
+  sprites.set(key, cv);
+  return cv;
+}
+
+/** 앞모습: 차가 반 바퀴 돌았을 때 보이는 얼굴 (뒷모습과 같은 크기) */
+function frontSprite(color, color2, me) {
+  const key = 'front' + color + color2 + (me ? '!' : '');
+  if (sprites.has(key)) return sprites.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = SPR_W; cv.height = SPR_H;
+  const g = cv.getContext('2d');
+  const X = (u) => u * SPR_W, Y = (v) => v * SPR_H;
+  const acc = color2 || '#111111';
+  const OUT = 'rgba(0,0,0,0.7)';
+  const box = (x1, y1, x2, y2, style) => { g.fillStyle = style; g.fillRect(X(x1), Y(y1), X(x2 - x1), Y(y2 - y1)); g.lineWidth = 2; g.strokeStyle = OUT; g.strokeRect(X(x1), Y(y1), X(x2 - x1), Y(y2 - y1)); };
+  // 뒷바퀴 (안쪽 위로 조금 보인다) → 앞바퀴
+  [[0.04, 0.22], [0.78, 0.96]].forEach(([a, b]) => box(a, 0.3, b, 0.86, '#141518'));
+  [[0.1, 0.25], [0.75, 0.9]].forEach(([a, b]) => box(a, 0.42, b, 0.9, '#1d1e21'));
+  // 사이드포드·차체
+  g.beginPath();
+  g.moveTo(X(0.27), Y(0.7)); g.bezierCurveTo(X(0.27), Y(0.48), X(0.36), Y(0.4), X(0.5), Y(0.4));
+  g.bezierCurveTo(X(0.64), Y(0.4), X(0.73), Y(0.48), X(0.73), Y(0.7)); g.closePath();
+  g.fillStyle = shade(color, -0.15); g.fill(); g.lineWidth = 2; g.strokeStyle = OUT; g.stroke();
+  // 헬멧·헤일로·에어박스
+  g.beginPath(); g.ellipse(X(0.5), Y(0.3), X(0.045), Y(0.07), 0, 0, Math.PI * 2); g.fillStyle = me ? '#ffd84a' : shade(acc, 0.15); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(20,24,30,0.85)'; g.fillRect(X(0.465), Y(0.28), X(0.07), Y(0.035));
+  g.strokeStyle = '#1a1b1e'; g.lineWidth = Y(0.03);
+  g.beginPath(); g.moveTo(X(0.42), Y(0.42)); g.quadraticCurveTo(X(0.5), Y(0.17), X(0.58), Y(0.42)); g.stroke();
+  // 코 (가운데로 내려온다)
+  g.beginPath(); g.moveTo(X(0.44), Y(0.42)); g.lineTo(X(0.56), Y(0.42)); g.lineTo(X(0.53), Y(0.78)); g.lineTo(X(0.47), Y(0.78)); g.closePath();
+  g.fillStyle = shade(color, 0.15); g.fill(); g.lineWidth = 2; g.strokeStyle = OUT; g.stroke();
+  // 앞날개 (넓고 낮다) + 두 번째 색 줄
+  box(0.03, 0.78, 0.97, 0.88, shade(color, -0.05));
+  g.fillStyle = acc; g.fillRect(X(0.05), Y(0.83), X(0.9), Y(0.02));
+  box(0.02, 0.7, 0.05, 0.9, '#141518'); box(0.95, 0.7, 0.98, 0.9, '#141518'); // 날개 끝판
+  sprites.set(key, cv);
+  return cv;
+}
+
 /**
  * 온보드 보기. 돌려주는 값: { node, refresh(race, durationMs), setActive(on), wake() }
  * - refresh: 랩이 끝날 때마다 부른다. durationMs 동안 차들이 새 간격으로 달려간다.
@@ -840,7 +946,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     const spinPose = (sp, t) => {
       const k = clamp(t / 1.9, 0, 1);
       const out = Math.sin(Math.PI * Math.min(1, t / 2.4)) * (t < 2.4 ? 1 : 0);
-      return { rot: sp.side * 1.5 * Math.sin(Math.PI * k) * (1 - 0.25 * k), x: sp.x0 + (sp.side * (LANE_MAX + 0.05) - sp.x0) * out };
+      // 한 바퀴(360도) 돈다: 처음엔 빠르게, 끝엔 천천히 멈추며 다시 앞을 본다
+      return { rot: sp.side * Math.PI * 2 * (1 - Math.pow(1 - k, 2.2)), x: sp.x0 + (sp.side * (LANE_MAX + 0.05) - sp.x0) * out };
     };
     if (meSpin) {
       const t = (now - meSpin.t0) / 1000;
@@ -1606,6 +1713,30 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       ctx.drawImage(blob('255,60,50', 0.3), cx - r, ly - r, r * 2, r * 2);
     }
   }
+  // 돌아간 차 (스핀·사고): yaw = 위에서 본 회전 각도 (0이면 똑바로, π면 우리를 마주 본다).
+  // 옆모습을 sin만큼, 끝면(뒷모습/앞모습)을 cos만큼 좁혀 겹치고, 먼 쪽 끝을 조금 올려 깊이를 낸다
+  function drawCarYaw(cx, by, cw, c, yaw) {
+    const cs = Math.cos(yaw), sn = Math.sin(yaw);
+    if (Math.abs(sn) < 0.03 && cs > 0) { drawCar(cx, by, cw, c); return; }
+    const h = (cw * SPR_H) / SPR_W;
+    const L = cw * 1.75, sideH = (L * SIDE_H) / SIDE_W;
+    const foot = cw * Math.abs(cs) + L * Math.abs(sn);
+    if (cw < 14) { ctx.fillStyle = c.color; ctx.fillRect(cx - foot / 2, by - h * 0.6, foot, h * 0.6); return; }
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath(); ctx.ellipse(cx, by - h * 0.01, foot * 0.55, h * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    const xFar = (cs >= 0 ? 1 : -1) * sn * L / 2; // 먼 쪽 끝 (cos>0이면 코, 아니면 꼬리)
+    const lift = h * 0.2 * Math.abs(cs);
+    const skew = Math.abs(xFar) > 1 ? clamp(-lift / xFar, -0.3, 0.3) : 0; // 거의 앞뒤로 설 때 그림이 크게 찌그러지지 않게
+    ctx.save();
+    ctx.translate(cx, by);
+    ctx.transform(1, skew, 0, 1, 0, 0);
+    ctx.save(); ctx.scale(sn, 1);
+    ctx.drawImage(sideSprite(c.color, c.color2, c.me), -L / 2, -sideH, L, sideH);
+    ctx.restore();
+    const ew = cw * Math.abs(cs);
+    if (ew > 1) ctx.drawImage(cs > 0 ? carSprite(c.color, c.color2, c.me, c.brake, false) : frontSprite(c.color, c.color2, c.me), -xFar - ew / 2, -h, ew, h);
+    ctx.restore();
+  }
   // 물보라: 젖은 노면에서 뒷바퀴 뒤로 하얀 물안개 (빠를수록 크다)
   function drawSpray(cx, by, cw) {
     const h = (cw * SPR_H) / SPR_W, k = wet * Math.min(1, speed / (MAX * 0.5));
@@ -2342,8 +2473,9 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           const bounce = Math.sin(performance.now() / 70) * (speed / MAX) * cw * 0.003;
           ctx.save();
           ctx.translate(cx, cy + bounce - lift);
-          ctx.rotate(steer * 0.035 + (me.rot || 0) + (me.flat ? me.flat * 0.07 : 0)); // 펑크: 주저앉은 쪽으로 기운다
-          drawCar(0, 0, cw, c);
+          ctx.rotate(steer * 0.035 + (me.flat ? me.flat * 0.07 : 0)); // 펑크: 주저앉은 쪽으로 기운다
+          if (me.rot) drawCarYaw(0, 0, cw, c, me.rot); // 스핀·사고: 제자리에서 돈다
+          else drawCar(0, 0, cw, c);
           if (stopQ >= 0 && pit.repair === 'wing') drawNoseSwap(0, 0, cw, stopQ);
           ctx.restore();
           drawPuffs(cx, cy, cw);
@@ -2390,9 +2522,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           // 부서진 차: 미끄러지며 돌아간 채 도로 옆에 선다
           ctx.save();
           ctx.translate(cx, cy - (c.hop || 0) * cw);
-          ctx.rotate(c.rot || 0);
           A = 1;
-          drawCar(0, 0, cw, c);
+          drawCarYaw(0, 0, cw, c, c.rot || 0);
           ctx.restore();
           ctx.restore();
           continue;
@@ -2409,8 +2540,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
           // 스핀·펑크 (5단계-38): 돌거나 한쪽으로 기운 채
           ctx.save();
           ctx.translate(cx, cy);
-          ctx.rotate((c.rot || 0) + (c.flat ? c.flat * 0.07 : 0));
-          drawCar(0, 0, cw, c);
+          ctx.rotate(c.flat ? c.flat * 0.07 : 0);
+          drawCarYaw(0, 0, cw, c, c.rot || 0);
           ctx.restore();
         } else drawCar(cx, cy, cw, c);
         if (wet > 0.15 && started) drawSpray(cx, cy, cw);

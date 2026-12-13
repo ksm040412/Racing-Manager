@@ -92,14 +92,40 @@ export function initialDrivers(world) {
 export function worldForSave(world, save) {
   if (!save || !Array.isArray(save.drivers)) return world;
   const names = save.teamNames || {};
+  // 시즌 일정 (세이브 버전 14): save.calendar(서킷 id 순서)가 있으면 그 순서로. 없으면 world.json 순서(실제 2026 일정)
+  const cal = calendarCircuits(world, save.calendar);
   return {
     ...world,
+    ...(cal ? { circuits: cal } : {}),
     drivers: save.drivers.map(unpackDriver),
     teams: world.teams.map((t) => {
       const nm = names[t.id];
       return { ...t, ...(nm ? { name: nm[0], color: nm[1] } : {}), driverIds: [...save.teams[t.id].driverIds] };
     }),
   };
+}
+
+/** save.calendar가 world.json 서킷을 한 번씩 다 담은 순서면 그 순서의 서킷 목록, 아니면 null */
+export function calendarCircuits(world, calendar) {
+  if (!Array.isArray(calendar) || calendar.length !== world.circuits.length) return null;
+  const byId = new Map(world.circuits.map((c) => [c.id, c]));
+  const list = calendar.map((id) => byId.get(id));
+  if (list.some((c) => !c) || new Set(calendar).size !== calendar.length) return null;
+  return list;
+}
+
+/**
+ * 새 시즌 일정 (개발자 요청 2026-12): 실제 레이스처럼 시즌마다 그랑프리 순서가 바뀐다. 시즌 시드로 섞어서 같은 세이브면 늘 같다.
+ * 첫 시즌은 실제 2026 일정 그대로라 여기서 만들지 않는다. 돌려주는 값: 서킷 id 순서
+ */
+export function seasonCalendar(world, save) {
+  const rng = createRng(`${seasonSeed(save)}:calendar`);
+  const ids = world.circuits.map((c) => c.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
 }
 
 // ---------- 이름 편집기 (4단계-2) ----------
@@ -627,6 +653,7 @@ export function startNextSeason(world, save, options = {}) {
   }
   save.seasonYear = next;
   save.seasonNo = (save.seasonNo || 1) + 1;
+  save.calendar = seasonCalendar(world, save); // 새 시즌 그랑프리 순서
   save.round = 0;
   save.results = [];
   save.devLog = [];
@@ -974,7 +1001,8 @@ export function checkPlayerDriver(world, save) {
   const OPT = ['n', 'pf', 'dnf', 'tr', 'fw', 'fpd', 'rk', 'part']; // part: 시즌 중 은퇴한 마지막 시즌 (5단계-17)
   const okEntry = (h) => h && world.teams.some((t) => t.id === h.t) && HKEYS.every((k) => num(h[k], 0, 100000)) &&
     OPT.every((k) => h[k] === undefined || num(h[k], 0, 100000)) &&
-    (h.bg === undefined || (Array.isArray(h.bg) && h.bg.length === 3 && h.bg.every((v) => num(v, 0, 100))));
+    (h.bg === undefined || (Array.isArray(h.bg) && h.bg.length === 3 && h.bg.every((v) => num(v, 0, 100)))) &&
+    (h.cal === undefined || calendarCircuits(world, h.cal) !== null);
   if (!Array.isArray(pd.history) || !pd.history.every(okEntry)) throw new Error(CAREER);
   const o = pd.origin;
   if (!o || !num(o.ps, 0, 1000) || !(o.rk === null || num(o.rk, 1, 100)) || !num(o.ss, 0, 1000)) throw new Error(CAREER);
@@ -1539,6 +1567,8 @@ function closeSeason(world, save, review) {
     ...seasonFacts(world, pd),
   };
   if (pd.seasonStart && Number.isInteger(pd.seasonStart.rk)) entry.rk = pd.seasonStart.rk;
+  // 섞인 일정이면 그 순서를 같이 남긴다 (세이브 버전 14): fw·fpd·bg의 라운드 번호를 서킷으로 바꿀 때 쓴다
+  if (calendarCircuits(world, save.calendar)) entry.cal = [...save.calendar];
   pd.history.push(entry);
 }
 
@@ -1735,6 +1765,8 @@ function closeSeasonPart(world, save) {
     ...seasonFacts(world, pd),
   };
   if (pd.seasonStart && Number.isInteger(pd.seasonStart.rk)) entry.rk = pd.seasonStart.rk;
+  // 섞인 일정이면 그 순서를 같이 남긴다 (세이브 버전 14): fw·fpd·bg의 라운드 번호를 서킷으로 바꿀 때 쓴다
+  if (calendarCircuits(world, save.calendar)) entry.cal = [...save.calendar];
   pd.history.push(entry);
 }
 
@@ -1890,12 +1922,15 @@ function careerLine(grade, f) {
 /** 하이라이트 최대 3개: 첫 챔피언, 첫 우승, 최고의 시즌, 가장 큰 역전, 첫 포디움, 팀 올라가기. 기록에 있는 것만 */
 function careerHighlights(world, h, ranks) {
   const out = [];
-  const circuit = (round) => (Number.isInteger(round) && world.circuits[round - 1] ? world.circuits[round - 1].name : null);
+  const circuit = (round, x) => {
+    const list = calendarCircuits(world, x.cal) || world.circuits; // 그 시즌의 일정 (cal 없으면 world.json 순서)
+    return Number.isInteger(round) && list[round - 1] ? list[round - 1].name : null;
+  };
   const title = h.find((x) => x.ch);
   if (title) out.push(`${title.y} 시즌 드라이버 챔피언 (${title.a}세, ${title.pts}점)`);
   const firstWin = h.find((x) => x.w > 0);
   if (firstWin) {
-    const where = circuit(firstWin.fw);
+    const where = circuit(firstWin.fw, firstWin);
     out.push(where ? `${firstWin.y} ${where}에서 첫 우승 (${firstWin.a}세)` : `${firstWin.y} 시즌 첫 우승 (${firstWin.a}세)`);
   }
   const bestSeason = [...h].sort((x, y) => x.p - y.p || y.pts - x.pts)[0];
@@ -1904,12 +1939,12 @@ function careerHighlights(world, h, ranks) {
   }
   let gain = null;
   for (const x of h) if (Array.isArray(x.bg) && (!gain || x.bg[1] - x.bg[2] > gain.bg[1] - gain.bg[2])) gain = x;
-  if (gain && gain.bg[1] - gain.bg[2] >= 3 && circuit(gain.bg[0])) {
-    out.push(`가장 큰 역전: ${gain.y} ${circuit(gain.bg[0])} ${gain.bg[1]}위 출발 → ${gain.bg[2]}위 (${gain.bg[1] - gain.bg[2]}계단)`);
+  if (gain && gain.bg[1] - gain.bg[2] >= 3 && circuit(gain.bg[0], gain)) {
+    out.push(`가장 큰 역전: ${gain.y} ${circuit(gain.bg[0], gain)} ${gain.bg[1]}위 출발 → ${gain.bg[2]}위 (${gain.bg[1] - gain.bg[2]}계단)`);
   }
   const firstPodium = h.find((x) => x.pd > 0);
   if (firstPodium && !firstWin) {
-    const where = circuit(firstPodium.fpd);
+    const where = circuit(firstPodium.fpd, firstPodium);
     out.push(where ? `${firstPodium.y} ${where}에서 첫 포디움 (${firstPodium.a}세)` : `${firstPodium.y} 시즌 첫 포디움 (${firstPodium.a}세)`);
   }
   if (ranks.length > 1) {
