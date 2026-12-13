@@ -4,7 +4,7 @@
 // 이 파일 안의 규칙(앞차를 뚫고 지나가지 않기, 나란히 달릴 때 옆 간격, 추월 줄 지키기, 부드러운 줄 바꾸기)은
 // 그림을 자연스럽게 보이게 하는 것일 뿐 레이스 결과를 바꾸지 않는다. 화면 속 속도(km/h)도 보여 주기용이다.
 // 차 그림은 팀 색(color)과 두 번째 색(color2)으로만 칠한다. 로고·스폰서 없음 (CLAUDE.md 저작권 규칙).
-import { aerialView } from './aerial.js';
+import { onboardArt } from './onboard-art.js';
 import { el, box } from './dom.js';
 import { teamById } from './format.js';
 import { getLiveStandings, neutralState } from '../sim/race.js';
@@ -740,8 +740,8 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     });
   });
   const me = cars.get(myIds[0]);
-  const aerial = !drive && circuit.id === 'monaco' && me
-    ? aerialView(node, canvas, circuit, cars, me, N * SEG, wake) : null;
+  const monaco = circuit.id === 'monaco';
+  const art = onboardArt(monaco, wake);
   const myCar = race.cars.find((c) => c.driverId === myIds[0]);
   const myTeamIdx = Math.max(0, world.teams.findIndex((t) => myCar && t.id === myCar.teamId));
   let camZ = 0; // 내 차가 있어야 할 자리 (계속 앞으로 간다)
@@ -1709,10 +1709,19 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       ctx.fillRect(cx - cw * 0.3, by + rh * 0.45, cw * 0.6, rh * 0.55);
       ctx.globalAlpha = A;
     }
-    ctx.drawImage(carSprite(c.color, c.color2, c.me, c.brake, c.drsOpen), cx - cw / 2, by - h, cw, h);
+    const rear = art.rear(c);
+    ctx.drawImage(rear || carSprite(c.color, c.color2, c.me, c.brake, c.drsOpen), cx - cw / 2, by - h, cw, h);
+    if (rear && c.drsOpen) {
+      ctx.fillStyle = '#12151be6';
+      ctx.fillRect(cx - cw*.316, by - h*.69, cw*.632, h*.047);
+    }
+    if (rear && c.brake) {
+      const r = cw*.12;
+      ctx.drawImage(blob('255,36,12', .6), cx-r, by-h*.19-r, r*2, r*2);
+    }
     // 젖은 노면: 뒤 빨간 레인 라이트가 깜빡인다
     if (wet > 0.3 && Math.floor(performance.now() / 160 + (c.bias || 0) * 20) % 2 === 0) {
-      const ly = by - h * 0.43, r = Math.max(2, cw * 0.05) * 3;
+      const ly = by - h * (rear ? .19 : .43), r = Math.max(2, cw * 0.05) * 3;
       ctx.drawImage(blob('255,60,50', 0.3), cx - r, ly - r, r * 2, r * 2);
     }
   }
@@ -1737,7 +1746,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     ctx.drawImage(sideSprite(c.color, c.color2, c.me), -L / 2, -sideH, L, sideH);
     ctx.restore();
     const ew = cw * Math.abs(cs);
-    if (ew > 1) ctx.drawImage(cs > 0 ? carSprite(c.color, c.color2, c.me, c.brake, false) : frontSprite(c.color, c.color2, c.me), -xFar - ew / 2, -h, ew, h);
+    if (ew > 1) ctx.drawImage(cs > 0 ? art.rear(c) || carSprite(c.color, c.color2, c.me, c.brake, false) : frontSprite(c.color, c.color2, c.me), -xFar - ew / 2, -h, ew, h);
     ctx.restore();
   }
   // 물보라: 젖은 노면에서 뒷바퀴 뒤로 하얀 물안개 (빠를수록 크다)
@@ -1758,7 +1767,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     let px = scale * W / 2;
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, clip); ctx.clip();
-    if (drawSceneSprite(ctx, sp, x, y, px, scene)) {
+    if (art.building(ctx, sp, x, y, px) || drawSceneSprite(ctx, sp, x, y, px, scene)) {
       // 배경 테마 물건 (나무·건물·가로등·관중석)
     } else if (sp.type === 'ad') {
       let w = 1300 * px, h = 260 * px;
@@ -1920,7 +1929,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     ctx.fillStyle = `rgba(${scene.night ? '60,66,76' : '150,156,164'},${(0.3 * (1 - f * 0.6)).toFixed(3)})`;
     ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - WH * k1); ctx.lineTo(x2, s.p2.sy - WH * k2); ctx.lineTo(x2, s.p2.sy - FH * k2); ctx.lineTo(x1, s.p1.sy - FH * k1); ctx.closePath(); ctx.fill();
     const light = Math.floor(s.index / 2) % 2 === 0;
-    ctx.fillStyle = fogged(dim(light ? '#d9dadc' : '#c7c9cc'), f);
+    ctx.fillStyle = fogged(dim(monaco ? (light ? '#d43732' : '#f5efe4') : (light ? '#d9dadc' : '#c7c9cc')), f);
     ctx.beginPath(); ctx.moveTo(x1, s.p1.sy); ctx.lineTo(x2, s.p2.sy); ctx.lineTo(x2, s.p2.sy - WH * k2); ctx.lineTo(x1, s.p1.sy - WH * k1); ctx.closePath(); ctx.fill();
     if (s.index % 3 === 0) {
       ctx.strokeStyle = fogged(dim('#6d727a'), f); ctx.lineWidth = Math.max(1, FH * k1 * 0.02);
@@ -2348,7 +2357,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     if (Math.abs(roll) > 0.002) {
       ctx.translate(W / 2, H * 0.85); ctx.rotate(roll); ctx.scale(1 + Math.abs(roll) * 1.6, 1 + Math.abs(roll) * 1.6); ctx.translate(-W / 2, -H * 0.85);
     }
-    drawBackdrop(ctx, W, H, CY, bgX, scene);
+    if (!art.backdrop(ctx, W, H, CY, bgX)) drawBackdrop(ctx, W, H, CY, bgX, scene);
     // 비: 하늘과 먼 배경을 어둡고 흐리게 (도로·차는 그 위에 그린다)
     if (rainK > 0) {
       ctx.fillStyle = `rgba(${scene.night ? '20,24,30' : '96,104,116'},${(0.55 * rainK).toFixed(3)})`;
@@ -2409,8 +2418,16 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       // 연석
       const kerb = s.kerb ? (light ? '#d8322f' : '#f2f2f2') : light ? '#eeeeee' : '#7a7d83';
       quad(s.p1.sx, s.p1.sy, s.p1.sw * 1.14, s.p2.sx, s.p2.sy, s.p2.sw * 1.14, fogged(dim(kerb), f));
-      quad(s.p1.sx, s.p1.sy, s.p1.sw, s.p2.sx, s.p2.sy, s.p2.sw, fogged(scene.road[light ? 0 : 1], f));
-      if (light) {
+      quad(s.p1.sx, s.p1.sy, s.p1.sw, s.p2.sx, s.p2.sy, s.p2.sw, fogged(monaco ? (light ? '#55565a' : '#535458') : scene.road[light ? 0 : 1], f));
+      if (monaco) {
+        if (s.p1.sy - s.p2.sy > 1) art.grain(ctx);
+        // 노면 가장자리의 흰 선과 주행선의 고무 자국
+        for (const side of [-1, 1]) {
+          const a = s.p1, b = s.p2;
+          quad(a.sx + side*a.sw*.975, a.sy, a.sw*.012, b.sx + side*b.sw*.975, b.sy, b.sw*.012, fogged('#eeeae0', f));
+          quad(a.sx + side*a.sw*.22, a.sy, a.sw*.081, b.sx + side*b.sw*.22, b.sy, b.sw*.081, 'rgba(12,13,20,.075)');
+        }
+      } else if (light) {
         quad(s.p1.sx, s.p1.sy, s.p1.sw * 0.015, s.p2.sx, s.p2.sy, s.p2.sw * 0.015, fogged(dim('#e6e6e6'), f));
         quad(s.p1.sx - s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx - s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
         quad(s.p1.sx + s.p1.sw * 0.5, s.p1.sy, s.p1.sw * 0.01, s.p2.sx + s.p2.sw * 0.5, s.p2.sy, s.p2.sw * 0.01, fogged(dim('#c9c9c9'), f));
@@ -2679,14 +2696,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       toastT -= dt;
       if (toastT <= 0) toast.className = 'ob-toast';
     }
-    if (aerial && !pit && !meCrash && !meSpin && aerial(ctx, W, H, safety)) {
-      if (wet > 0) {
-        ctx.fillStyle = 'rgba(45,60,87,0.16)';
-        ctx.fillRect(0, 0, W, H);
-      }
-      if (rainK > 0) drawRain();
-      if (flag) drawFlag();
-    } else render();
+    render();
     if (now - miniT > 120 || !moving) { miniT = now; drawMini(); }
     const waving = flag && now - flag.t0 < 10000; // 체커기는 10초 동안 펄럭인다
     if (moving || toastT > 0 || waving || fx.length || crashQ.length) raf = requestAnimationFrame(frame);
