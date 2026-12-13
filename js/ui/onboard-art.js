@@ -13,8 +13,8 @@ function teamSprite(source, id, color) {
   cv.width = source.width;
   cv.height = source.height;
   const g = cv.getContext('2d');
-  g.drawImage(source, 0, 0);
-  const frame = g.getImageData(0, 0, cv.width, cv.height);
+  const frame = g.createImageData(cv.width, cv.height);
+  frame.data.set(source.data);
   const d = frame.data;
   const [wing, body] = (paint[id] || [color, '#bbc1c4']).map(hex =>
     [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
@@ -35,8 +35,27 @@ function teamSprite(source, id, color) {
   return cv;
 }
 
+// 멀리 있는 차와 건물은 표시 크기에 가까운 축소본을 재사용한다.
+function scaledImage(source, size, cache) {
+  let img = source;
+  let level = 0;
+  while (img.width >= 64 && img.width >= size * 2) {
+    if (!cache[level]) {
+      const small = document.createElement('canvas');
+      small.width = Math.round(img.width / 2);
+      small.height = Math.round(img.height / 2);
+      small.getContext('2d').drawImage(img, 0, 0, small.width, small.height);
+      cache[level] = small;
+    }
+    img = cache[level++];
+  }
+  return img;
+}
+
 export function onboardArt(monaco, wake) {
   const cars = new Map();
+  const facades = [];
+  let rearPixels;
   function load(path) {
     const image = new Image();
     image.onload = wake;
@@ -66,10 +85,21 @@ export function onboardArt(monaco, wake) {
       ctx.fillStyle = texture;
       ctx.fill();
     },
-    rear(c) {
+    rear(c, width) {
       if (!rear.naturalWidth || !c.teamId) return null;
-      if (!cars.has(c.teamId)) cars.set(c.teamId,teamSprite(rear,c.teamId,c.color));
-      return cars.get(c.teamId);
+      if (!rearPixels) {
+        const cv = document.createElement('canvas');
+        cv.width = rear.width;
+        cv.height = rear.height;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(rear,0,0);
+        rearPixels = g.getImageData(0,0,cv.width,cv.height);
+      }
+      if (!cars.has(c.teamId)) cars.set(c.teamId, {
+        source: teamSprite(rearPixels,c.teamId,c.color), levels: []
+      });
+      const car = cars.get(c.teamId);
+      return scaledImage(car.source, width, car.levels);
     },
     backdrop(ctx,w,h,horizon,shift) {
       if (!coast.naturalWidth) return false;
@@ -81,11 +111,21 @@ export function onboardArt(monaco, wake) {
       ctx.drawImage(coast,x,horizon-height*.94,width,height);
       return true;
     },
-    building(ctx,sp,x,y,px) {
+    building(ctx,sp,x,y,px,dpr) {
       if (sp.type!=='building' || !blocks.naturalWidth) return false;
       const tile = blocks.width/3;
       const w = sp.w*px*.84, h = Math.max(w*1.62,sp.h*px*1.12);
-      ctx.drawImage(blocks, (sp.v%3)*tile+4,0,tile-8,blocks.height,x-w/2,y-h,w,h);
+      const index = sp.v % 3;
+      if (!facades[index]) {
+        const source = document.createElement('canvas');
+        source.width = tile - 8;
+        source.height = blocks.height;
+        source.getContext('2d').drawImage(blocks,index*tile+4,0,source.width,source.height,0,0,source.width,source.height);
+        facades[index] = { source, levels: [] };
+      }
+      const facade = facades[index];
+      const img = scaledImage(facade.source, Math.max(w,h/2)*dpr, facade.levels);
+      ctx.drawImage(img,x-w/2,y-h,w,h);
       return true;
     },
   };
