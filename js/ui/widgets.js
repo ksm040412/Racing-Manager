@@ -121,3 +121,12 @@ export function keyRaceButtons(ctx, going, startLabel, onStart, cls, opts = {}) 
     count,
   ];
 }
+
+export function teamCarImage(team) {
+  const image = el('img', 'team-car-image');
+  image.alt = team.name + ' 레이스카';
+  image.decoding = 'async';
+  image.addEventListener('error', () => image.remove());
+  image.src = 'assets/cars/' + encodeURIComponent(team.id) + '.webp';
+  return image;
+}

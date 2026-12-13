@@ -2,7 +2,7 @@
 // 계산은 js/sim/economy.js 함수를 불러서 한다.
 import { el, box, button, confirmDialog, setChildren } from './dom.js';
 import { teamView, teamById, formatMoney } from './format.js';
-import { teamTag } from './widgets.js';
+import { teamTag, teamCarImage } from './widgets.js';
 import {
   DEV_AREAS,
   DEV_PACKAGES,
@@ -125,6 +125,7 @@ function carPanel(ctx, team) {
   const areas = world.economy.development.areas;
   const total = world.teams.length;
   const panel = box('panel', el('h2', 'panel-title', '차량'));
+  panel.appendChild(teamCarImage(team));
   for (const area of DEV_AREAS) {
     const list = ranks[area];
     const mine = list.find((r) => r.teamId === team.id);

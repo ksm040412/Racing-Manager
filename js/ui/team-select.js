@@ -1,5 +1,6 @@
 // 팀 선택 화면: 팀 카드를 누르면 확인 후 새 게임 시작
 import { el, box, button, confirmDialog } from './dom.js';
+import { teamCarImage } from './widgets.js';
 import { TIER_LABEL, CAR_STATS, formatMoney, teamView } from './format.js';
 
 function statBar(label, value, color) {
@@ -26,7 +27,7 @@ function teamCard(ctx, team) {
     box('meta-item', el('span', 'meta-label', '예산'), el('span', 'meta-value', formatMoney(team.budget))),
     box('meta-item', el('span', 'meta-label', '이사회 목표'), el('span', 'meta-value', team.boardGoal.text)),
   );
-  card.append(head, drivers, stats, meta);
+  card.append(head, teamCarImage(team), drivers, stats, meta);
 
   card.addEventListener('click', async () => {
     const overwrite = ctx.save ? '\n\n지금 저장된 게임은 지워져요.' : '';
