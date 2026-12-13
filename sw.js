@@ -4,7 +4,7 @@
 //   VERSION이 바뀌어야 기기들이 새 파일을 받고 "새 버전이 있어요" 버튼이 뜬다.
 //   새 파일을 만들면 FILES 목록에도 넣는다 (빠뜨려도 인터넷이 될 때 한 번 받아 저장하지만, 첫 실행부터 오프라인이면 없다).
 
-const VERSION = 'v65';
+const VERSION = 'v66';
 const CACHE = `racing-manager-${VERSION}`;
 
 const FILES = [
@@ -90,6 +90,8 @@ const FILES = [
   'js/ui/quali-drive.js',
   'js/ui/track-map.js',
   'js/ui/onboard.js',
+  'js/ui/aerial.js',
+  'assets/circuits/monaco.webp',
   'js/ui/onboard-scene.js',
   'js/ui/race-result.js',
   'js/ui/season-end.js',
