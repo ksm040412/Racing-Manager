@@ -1,9 +1,10 @@
 // 드라이버 모드 팀 탭 (5단계-4): 내 팀 차량, 나 vs 팀메이트 능력치, 경험치·훈련 포인트·신뢰도, 계약, 세이브 코드
-import { el, box, button, setChildren } from './dom.js';
+import { el, box, button, setChildren, toast } from './dom.js';
 import { DRIVER_STAT_LABELS, CAR_STATS, formatMoney, teamView } from './format.js';
-import { playerDriverView, driverRating } from '../sim/career.js';
+import { playerDriverView, driverRating, choosePerk } from '../sim/career.js';
 import { saveCodeExport } from './save-code.js';
 import { meterBar, growthSummary } from './driver-parts.js';
+import { perkDefs, PERK_IDS } from '../sim/perks.js';
 
 export function renderDriverTeam(ctx) {
   const { driver, team, teammate, rating } = playerDriverView(ctx.baseWorld, ctx.save);
@@ -27,7 +28,42 @@ export function renderDriverTeam(ctx) {
   };
   for (const [k, label] of DRIVER_STAT_LABELS) row(label, driver.stats[k], teammate ? teammate[k] : null);
   row('종합', rating, teammate ? driverRating(teammate) : null);
-  vs.append(box('table-wrap', table), el('p', 'hint', '더 높은 쪽이 노란색이에요.'));
+  // 특기 (5단계-40)
+  const defs = perkDefs(ctx.baseWorld);
+  const tags = (list) => {
+    const td = el('td', 'num');
+    const ids = (list || []).filter((id) => defs[id]);
+    if (!ids.length) td.textContent = '없음';
+    for (const id of ids) td.appendChild(el('span', 'perk-tag', defs[id].name));
+    return td;
+  };
+  const perkRow = el('tr');
+  perkRow.append(el('td', null, '특기'), tags(driver.perks), teammate ? tags(teammate.perks) : el('td', 'num', '-'));
+  table.appendChild(perkRow);
+  const mine = (driver.perks || []).filter((id) => defs[id]).map((id) => `${defs[id].name}: ${defs[id].desc}`);
+  vs.append(box('table-wrap', table), el('p', 'hint', '더 높은 쪽이 노란색이에요.'), ...mine.map((t) => el('p', 'hint', `내 특기 · ${t}`)));
+
+  // 특기가 생기기 전에 만든 드라이버: 한 번 고른다
+  let pickPerk = null;
+  if (!(driver.perks || []).length && !driver.retired) {
+    const grid = box('perk-grid');
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', '특기 고르기');
+    for (const id of PERK_IDS) {
+      if (!defs[id]) continue;
+      const b = el('button', 'seg-btn perk-btn');
+      b.type = 'button';
+      b.append(el('span', 'perk-name', defs[id].name), el('span', 'perk-desc', defs[id].desc));
+      b.addEventListener('click', () => {
+        try { choosePerk(ctx.baseWorld, ctx.save, id); } catch (err) { toast(err.message); return; }
+        ctx.commit(ctx.save);
+        toast(`특기 "${defs[id].name}"를 골랐어요`);
+        ctx.go('driverTeam');
+      });
+      grid.appendChild(b);
+    }
+    pickPerk = box('panel', el('h2', 'panel-title', '특기 고르기 (새 기능)'), el('p', 'hint', '드라이버마다 특기가 생겼어요. 내 드라이버의 특기를 하나 골라 주세요. 한 번 고르면 바꿀 수 없어요.'), grid);
+  }
 
   const growth = box('panel', el('h2', 'panel-title', '성장과 신뢰도'), growthSummary(ctx.baseWorld, driver),
     el('p', 'hint', '팀 신뢰도는 팀메이트보다 앞서면 오르고, 뒤처지거나 사고·실수를 하면 내려가요. 시즌 목표를 이루면 크게 올라요. 높을수록 피트 요청과 출발 타이어 희망을 잘 들어줘요.'));
@@ -47,6 +83,6 @@ export function renderDriverTeam(ctx) {
     setChildren(extra, saveCodeExport(ctx.save, ctx.baseWorld));
     extra.scrollIntoView({ block: 'start' });
   }, 'ghost');
-  root.append(car, vs, growth, contract, box('drv-detail-actions', codeBtn), extra);
+  root.append(...(pickPerk ? [pickPerk] : []), car, vs, growth, contract, box('drv-detail-actions', codeBtn), extra);
   return root;
 }

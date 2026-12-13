@@ -4,8 +4,9 @@
 import { hashSeed } from './sim/random.js';
 import { compactResult, isValidCompactResult, expandResult } from './sim/season.js';
 import { DEV_AREAS, initialTeamState, initialFinance, prizeFor, salaryPerRace, settleRace, round1, emptySponsorFinance } from './sim/economy.js';
-import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName, pickRival } from './sim/career.js';
+import { initialDrivers, worldForSave, DRIVER_FIELDS, TRAITS, MAX_DRIVERS, isColor, signFirstContract, checkPlayerDriver, evaluateCareer, cleanName, pickRival, calendarCircuits } from './sim/career.js';
 import { collectStats } from './sim/collect.js';
+import { validPerks } from './sim/perks.js';
 import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from './sim/legacy.js';
 
 // 2: 3단계-2에서 예산 흐름과 차량 개발을 넣으며 올림 (teams[].dev·projects, finance, devLog)
@@ -19,7 +20,9 @@ import { emptyLegacy, checkLegacy, isEmptyLegacy, mergeLegacy, awardCoins } from
 // 11: 5단계-7에서 코인 강화(playerDriver.bonus, origin.ss)와 세이브 코드 속 코인 기록(legacy)을 넣으며 올림
 // 12: 5단계-10에서 드라이버 지갑·수집품·컨디션·한계 돌파(playerDriver.money, items, care, breaks)를 넣으며 올림
 // 13: 5단계-30에서 라이벌·랜덤 이벤트·부상·연봉 협상(playerDriver.rival, event, injury, nego)을 넣으며 올림
-export const SAVE_VERSION = 13;
+// 14: 시즌마다 그랑프리 순서를 섞으며 올림 (calendar)
+// 15: 5단계-40에서 드라이버 특기(save.drivers 마지막 칸 perks, playerDriver.perks)를 넣으며 올림
+export const SAVE_VERSION = 15;
 
 /** 게임 모드 (세이브 버전 6): 'manager' 감독 모드 / 'driver' 드라이버 모드(선수 키우기) */
 export const GAME_MODES = ['manager', 'driver'];
@@ -63,6 +66,7 @@ export function createNewGame(world, playerTeamId, seed = randomSeed()) {
     devLog: [], // 내 팀 끝난 개발
     // 커리어 (세이브 버전 3, js/sim/career.js 참고)
     seasonNo: 1,
+    calendar: null, // 시즌 그랑프리 순서 (서킷 id). null이면 world.json 순서 = 실제 2026 일정 (세이브 버전 14)
     drivers: initialDrivers(world), // 지금 세계의 드라이버 (나이·능력치·계약이 시즌마다 바뀐다)
     history: [], // 지난 시즌 기록
     signings: [], // 다음 시즌 계약
@@ -230,6 +234,24 @@ export function migrateSave(world, save) {
     }
     s.version = 13;
   }
+  if (s.version === 13) {
+    // 13 → 14: 시즌마다 그랑프리 순서가 바뀐다. 이미 진행 중인 시즌은 지금 순서(world.json) 그대로
+    if (s.calendar === undefined) s.calendar = null;
+    s.version = 14;
+  }
+  if (s.version === 14) {
+    // 14 → 15: 드라이버 특기. 실제 드라이버는 world.json 특기, 신인·내 드라이버는 없음
+    const base = new Map(world.drivers.map((d) => [d.id, d]));
+    if (Array.isArray(s.drivers)) {
+      for (const d of s.drivers) {
+        if (!Array.isArray(d) || d.length !== DRIVER_FIELDS.length - 1) continue;
+        const w = base.get(d[0]);
+        d.push(w && validPerks(w.perks) ? [...w.perks] : []);
+      }
+    }
+    if (s.playerDriver && s.playerDriver.perks === undefined) s.playerDriver.perks = [];
+    s.version = 15;
+  }
   return s;
 }
 
@@ -279,6 +301,7 @@ export function checkSave(world, raw) {
 function checkCareer(world, save) {
   const BAD = '세이브의 드라이버 정보가 망가졌어요';
   if (!Number.isInteger(save.seasonNo) || save.seasonNo < 1 || !Number.isInteger(save.seasonYear)) throw new Error('세이브의 시즌 정보가 잘못됐어요');
+  if (save.calendar !== null && save.calendar !== undefined && !calendarCircuits(world, save.calendar)) throw new Error('세이브의 시즌 일정이 잘못됐어요');
   if (!Array.isArray(save.drivers) || save.drivers.length > MAX_DRIVERS) throw new Error(BAD);
   const ids = new Set();
   for (const d of save.drivers) {
@@ -289,6 +312,7 @@ function checkCareer(world, save) {
     const nums = d.slice(3, 11);
     if (!nums.every((v) => typeof v === 'number' && isFinite(v))) throw new Error(BAD);
     if (!TRAITS.includes(d[11])) throw new Error(BAD);
+    if (!validPerks(d[12])) throw new Error(BAD);
   }
   const seated = new Set();
   for (const t of world.teams) {

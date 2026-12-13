@@ -10,11 +10,12 @@ import {
 import { randomSeed, loadLegacy } from '../state.js';
 import { legacyWorld, emptyBoost, boostCost, legacyBalance } from '../sim/legacy.js';
 import { boostPanel } from './legacy.js';
+import { PERK_IDS, perkDefs } from '../sim/perks.js';
 
 /** 새 초안 (시드는 새로). boost: 코인 "이번만 강화" 단계 (5단계-7) */
 export function newDriverDraft(world) {
   const seed = randomSeed();
-  return { seed, name: '', nationality: '', stats: startingStats(world), boost: emptyBoost(), offers: null, picked: null };
+  return { seed, name: '', nationality: '', stats: startingStats(world), perks: [], boost: emptyBoost(), offers: null, picked: null };
 }
 
 function statBar(label, value, color) {
@@ -109,6 +110,26 @@ export function renderDriverCreate(ctx) {
     el('p', 'hint', '앞으로 얼마나 성장할 수 있는지 대략 보여줘요. 정확한 숫자는 숨겨져 있어요.'),
   );
 
+  // 특기 (5단계-40): 하나 고른다
+  if (!Array.isArray(draft.perks)) draft.perks = [];
+  const defs = perkDefs(world);
+  const perkPanel = box('panel');
+  const perkGrid = box('perk-grid');
+  perkGrid.setAttribute('role', 'group');
+  perkGrid.setAttribute('aria-label', '특기 고르기');
+  const perkBtns = {};
+  for (const id of PERK_IDS) {
+    const d = defs[id];
+    if (!d) continue;
+    const b = el('button', 'seg-btn perk-btn');
+    b.type = 'button';
+    b.append(el('span', 'perk-name', d.name), el('span', 'perk-desc', d.desc));
+    b.addEventListener('click', () => { draft.perks = [id]; paint(); });
+    perkBtns[id] = b;
+    perkGrid.appendChild(b);
+  }
+  perkPanel.append(el('h2', 'panel-title', '특기'), el('p', 'hint', '레이스에서 그 상황이 오면 조금 더 잘해요. 하나 골라 주세요.'), perkGrid);
+
   const problems = el('p', 'warning-text');
   problems.setAttribute('aria-live', 'polite');
   const next = button('다음: 팀 제안 보기 →', () => {
@@ -126,7 +147,7 @@ export function renderDriverCreate(ctx) {
     ctx.go('driverCreate');
     window.scrollTo(0, y);
   });
-  root.append(who, boost, statsPanel, potPanel, problems, next);
+  root.append(who, boost, statsPanel, potPanel, perkPanel, problems, next);
 
   function change(key, v) {
     draft.stats = setCreationStat(world, draft.stats, key, v);
@@ -143,6 +164,11 @@ export function renderDriverCreate(ctx) {
       r.range.value = String(v);
       r.minus.disabled = v <= rules.min;
       r.plus.disabled = v >= rules.max || left <= 0;
+    }
+    for (const [id, b] of Object.entries(perkBtns)) {
+      const on = draft.perks.includes(id);
+      b.classList.toggle('seg-on', on);
+      b.setAttribute('aria-pressed', String(on));
     }
     const n = previewStars(world, talent);
     stars.textContent = starText(n);

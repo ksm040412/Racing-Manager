@@ -547,6 +547,11 @@ body.has-tabbar {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
+.perk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.perk-btn { --tyre: var(--accent); flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 12px; text-align: left; }
+.perk-name { font-weight: 700; color: var(--text); }
+.perk-desc { font-size: 0.8rem; line-height: 1.35; }
+.perk-tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.78rem; color: var(--text); margin: 2px 4px 2px 0; }
 .seg-on { border-color: var(--tyre); color: var(--text); font-weight: 700; box-shadow: 0 0 0 1px var(--tyre) inset; }
 .stop-row {
   display: flex;

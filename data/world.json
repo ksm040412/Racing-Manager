@@ -1024,6 +1024,19 @@
       }
     }
   },
+  "perks": {
+    "_설명": "드라이버 특기 (5단계-40, 개발자 요청 2026-12). 드라이버마다 0~2개. 레이스·예선 계산에서 그 상황에만 능력치를 조금 더한다 (능력치 자체는 그대로). 실제 드라이버 특기는 게임용 추정이다. wetFrom: 노면 젖음이 이 이상이면 비 특기가 켜진다. 내 드라이버는 만들 때 하나 고른다. rookieChance: AI 신인이 특기를 하나 가질 확률",
+    "wetFrom": 30,
+    "rookieChance": 0.3,
+    "list": {
+      "rain": { "name": "빗길 장인", "desc": "젖은 노면에서 더 빠르고 실수가 적어요", "wetSpeed": 3, "wetConsistency": 5 },
+      "tyre": { "name": "타이어 달인", "desc": "타이어를 아껴 써서 오래 버텨요", "tyreManagement": 8 },
+      "quali": { "name": "예선 한 방", "desc": "예선 한 바퀴가 특히 빨라요", "qualiSpeed": 2 },
+      "start": { "name": "스타트 귀신", "desc": "출발할 때 자리를 잘 올려요", "startSkill": 30 },
+      "defend": { "name": "철벽 수비", "desc": "뒤차가 추월하기 어려워요", "defending": 12 },
+      "late": { "name": "늦은 브레이킹", "desc": "추월을 잘하지만 부딪힐 때가 조금 더 많아요", "overtaking": 12, "contactFactor": 1.3 }
+    }
+  },
   "teams": [
     {
       "id": "mercedes",
@@ -1327,7 +1340,8 @@
       "tyreManagement": 88,
       "salary": 25,
       "contractEnd": 2027,
-      "trait": "winner"
+      "trait": "winner",
+      "perks": ["quali"]
     },
     {
       "id": "antonelli",
@@ -1341,7 +1355,8 @@
       "tyreManagement": 82,
       "salary": 4,
       "contractEnd": 2027,
-      "trait": "loyal"
+      "trait": "loyal",
+      "perks": ["start"]
     },
     {
       "id": "leclerc",
@@ -1355,7 +1370,8 @@
       "tyreManagement": 86,
       "salary": 35,
       "contractEnd": 2029,
-      "trait": "loyal"
+      "trait": "loyal",
+      "perks": ["quali"]
     },
     {
       "id": "hamilton",
@@ -1369,7 +1385,8 @@
       "tyreManagement": 92,
       "salary": 50,
       "contractEnd": 2026,
-      "trait": "winner"
+      "trait": "winner",
+      "perks": ["rain", "tyre"]
     },
     {
       "id": "norris",
@@ -1383,7 +1400,8 @@
       "tyreManagement": 89,
       "salary": 35,
       "contractEnd": 2027,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": ["quali"]
     },
     {
       "id": "piastri",
@@ -1397,7 +1415,8 @@
       "tyreManagement": 89,
       "salary": 25,
       "contractEnd": 2028,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": ["tyre"]
     },
     {
       "id": "verstappen",
@@ -1411,7 +1430,8 @@
       "tyreManagement": 92,
       "salary": 55,
       "contractEnd": 2028,
-      "trait": "winner"
+      "trait": "winner",
+      "perks": ["rain", "late"]
     },
     {
       "id": "hadjar",
@@ -1425,7 +1445,8 @@
       "tyreManagement": 83,
       "salary": 3,
       "contractEnd": 2027,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": ["late"]
     },
     {
       "id": "albon",
@@ -1439,7 +1460,8 @@
       "tyreManagement": 87,
       "salary": 10,
       "contractEnd": 2027,
-      "trait": "loyal"
+      "trait": "loyal",
+      "perks": ["defend"]
     },
     {
       "id": "sainz",
@@ -1453,7 +1475,8 @@
       "tyreManagement": 89,
       "salary": 15,
       "contractEnd": 2027,
-      "trait": "money"
+      "trait": "money",
+      "perks": ["defend"]
     },
     {
       "id": "lawson",
@@ -1467,7 +1490,8 @@
       "tyreManagement": 80,
       "salary": 3,
       "contractEnd": 2026,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": ["late"]
     },
     {
       "id": "lindblad",
@@ -1481,7 +1505,8 @@
       "tyreManagement": 78,
       "salary": 1,
       "contractEnd": 2027,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": []
     },
     {
       "id": "ocon",
@@ -1495,7 +1520,8 @@
       "tyreManagement": 85,
       "salary": 8,
       "contractEnd": 2026,
-      "trait": "money"
+      "trait": "money",
+      "perks": ["defend"]
     },
     {
       "id": "bearman",
@@ -1509,7 +1535,8 @@
       "tyreManagement": 81,
       "salary": 3,
       "contractEnd": 2027,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": ["late"]
     },
     {
       "id": "gasly",
@@ -1523,7 +1550,8 @@
       "tyreManagement": 85,
       "salary": 10,
       "contractEnd": 2028,
-      "trait": "money"
+      "trait": "money",
+      "perks": ["rain"]
     },
     {
       "id": "colapinto",
@@ -1537,7 +1565,8 @@
       "tyreManagement": 79,
       "salary": 2,
       "contractEnd": 2026,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": []
     },
     {
       "id": "alonso",
@@ -1551,7 +1580,8 @@
       "tyreManagement": 93,
       "salary": 20,
       "contractEnd": 2026,
-      "trait": "winner"
+      "trait": "winner",
+      "perks": ["defend", "start"]
     },
     {
       "id": "stroll",
@@ -1565,7 +1595,8 @@
       "tyreManagement": 82,
       "salary": 12,
       "contractEnd": 2027,
-      "trait": "loyal"
+      "trait": "loyal",
+      "perks": []
     },
     {
       "id": "hulkenberg",
@@ -1579,7 +1610,8 @@
       "tyreManagement": 86,
       "salary": 8,
       "contractEnd": 2026,
-      "trait": "loyal"
+      "trait": "loyal",
+      "perks": ["quali"]
     },
     {
       "id": "bortoleto",
@@ -1593,7 +1625,8 @@
       "tyreManagement": 82,
       "salary": 2,
       "contractEnd": 2027,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": []
     },
     {
       "id": "perez",
@@ -1607,7 +1640,8 @@
       "tyreManagement": 91,
       "salary": 10,
       "contractEnd": 2027,
-      "trait": "money"
+      "trait": "money",
+      "perks": ["tyre"]
     },
     {
       "id": "bottas",
@@ -1621,7 +1655,8 @@
       "tyreManagement": 86,
       "salary": 8,
       "contractEnd": 2027,
-      "trait": "money"
+      "trait": "money",
+      "perks": ["start"]
     },
     {
       "id": "tsunoda",
@@ -1635,7 +1670,8 @@
       "tyreManagement": 81,
       "salary": 3,
       "contractEnd": 2026,
-      "trait": "winner"
+      "trait": "winner",
+      "perks": ["quali"]
     },
     {
       "id": "zhou",
@@ -1649,7 +1685,8 @@
       "tyreManagement": 83,
       "salary": 2,
       "contractEnd": 2026,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": []
     },
     {
       "id": "drugovich",
@@ -1663,7 +1700,8 @@
       "tyreManagement": 81,
       "salary": 1,
       "contractEnd": 2026,
-      "trait": "balanced"
+      "trait": "balanced",
+      "perks": []
     },
     {
       "id": "doohan",
@@ -1677,7 +1715,8 @@
       "tyreManagement": 78,
       "salary": 1,
       "contractEnd": 2026,
-      "trait": "winner"
+      "trait": "winner",
+      "perks": []
     }
   ],
   "circuits": [
