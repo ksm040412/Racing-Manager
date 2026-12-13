@@ -1662,10 +1662,12 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
 
   // ---------- 그리기 ----------
   let W = 0, H = 0, DPR = 1, CY = 0, VY = 0;
+  // 프레임 지연이 지속될 때만 내부 해상도를 내린다. HUD와 레이스 시간은 그대로 둔다.
+  let pixelLimit = 2, slowFrames = 0, stableFrames = 0;
   function resize() {
     const w = node.clientWidth;
     if (!w || w === W) return;
-    DPR = Math.min(2, window.devicePixelRatio || 1);
+    DPR = Math.min(pixelLimit, window.devicePixelRatio || 1);
     W = w;
     H = Math.round(clamp(W * (W < 600 ? 1 : 0.74), 260, Math.max(260, Math.min(760, window.innerHeight * 0.8))));
     miniBase = null;
@@ -1676,7 +1678,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     CY = H * 0.86 - (CAM_DEPTH / CAM_BACK) * CAMH * VY;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
   }
 
   function project(p, camX, camY, camZ) {
@@ -1709,7 +1711,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       ctx.fillRect(cx - cw * 0.3, by + rh * 0.45, cw * 0.6, rh * 0.55);
       ctx.globalAlpha = A;
     }
-    const rear = art.rear(c);
+    const rear = art.rear(c, cw * DPR);
     ctx.drawImage(rear || carSprite(c.color, c.color2, c.me, c.brake, c.drsOpen), cx - cw / 2, by - h, cw, h);
     if (rear && c.drsOpen) {
       ctx.fillStyle = '#12151be6';
@@ -1746,7 +1748,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     ctx.drawImage(sideSprite(c.color, c.color2, c.me), -L / 2, -sideH, L, sideH);
     ctx.restore();
     const ew = cw * Math.abs(cs);
-    if (ew > 1) ctx.drawImage(cs > 0 ? art.rear(c) || carSprite(c.color, c.color2, c.me, c.brake, false) : frontSprite(c.color, c.color2, c.me), -xFar - ew / 2, -h, ew, h);
+    if (ew > 1) ctx.drawImage(cs > 0 ? art.rear(c, cw * DPR) || carSprite(c.color, c.color2, c.me, c.brake, false) : frontSprite(c.color, c.color2, c.me), -xFar - ew / 2, -h, ew, h);
     ctx.restore();
   }
   // 물보라: 젖은 노면에서 뒷바퀴 뒤로 하얀 물안개 (빠를수록 크다)
@@ -1761,13 +1763,17 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
     });
     ctx.globalAlpha = A;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
   }
   function drawSprite(sp, x, y, scale, clip) {
     let px = scale * W / 2;
+    if (sp.type === 'building') {
+      const half = sp.w * px / 2;
+      if (x + half < -W*.08 || x - half > W*1.08 || y - Math.max(sp.h*1.12, sp.w*1.62)*px > clip) return;
+    }
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, clip); ctx.clip();
-    if (art.building(ctx, sp, x, y, px) || drawSceneSprite(ctx, sp, x, y, px, scene)) {
+    if (art.building(ctx, sp, x, y, px, DPR) || drawSceneSprite(ctx, sp, x, y, px, scene)) {
       // 배경 테마 물건 (나무·건물·가로등·관중석)
     } else if (sp.type === 'ad') {
       let w = 1300 * px, h = 260 * px;
@@ -1925,7 +1931,12 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
     const x1 = s.p1.sx + o * s.p1.sw, x2 = s.p2.sx + o * s.p2.sw;
     const k1 = (s.p1.scale * W) / 2, k2 = (s.p2.scale * W) / 2;
     const f = s.fogF;
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    if ((x1 < -W*.08 && x2 < -W*.08) || (x1 > W*1.08 && x2 > W*1.08)) return;
+    if (s.p1.sy - FH*k1 > s.clip && s.p2.sy - FH*k2 > s.clip) return;
+    const clipped = s.p1.sy > s.clip || s.p2.sy > s.clip;
+    if (clipped) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, s.clip); ctx.clip();
+    }
     ctx.fillStyle = `rgba(${scene.night ? '60,66,76' : '150,156,164'},${(0.3 * (1 - f * 0.6)).toFixed(3)})`;
     ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - WH * k1); ctx.lineTo(x2, s.p2.sy - WH * k2); ctx.lineTo(x2, s.p2.sy - FH * k2); ctx.lineTo(x1, s.p1.sy - FH * k1); ctx.closePath(); ctx.fill();
     const light = Math.floor(s.index / 2) % 2 === 0;
@@ -1935,7 +1946,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       ctx.strokeStyle = fogged(dim('#6d727a'), f); ctx.lineWidth = Math.max(1, FH * k1 * 0.02);
       ctx.beginPath(); ctx.moveTo(x1, s.p1.sy - WH * k1); ctx.lineTo(x1, s.p1.sy - FH * k1); ctx.stroke();
     }
-    ctx.restore();
+    if (clipped) ctx.restore();
   }
 
   // ---------- 피트 레인 ----------
@@ -2346,7 +2357,7 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       ctx.drawImage(img, px - r, py - r, r * 2, r * 2);
     });
     ctx.globalAlpha = 1;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
   }
 
   const buckets = [];
@@ -2682,12 +2693,28 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
   function frame(now) {
     raf = 0;
     if (!active || !document.body.contains(node)) { last = 0; return; }
+    const interval = now - last;
+    const playing = running();
+    const maxDpr = Math.min(2, window.devicePixelRatio || 1);
+    if (last && playing && interval < 150) {
+      slowFrames = interval > 22 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+      stableFrames = interval < 19 ? stableFrames + 1 : Math.max(0, stableFrames - 8);
+      if (slowFrames >= 24 && DPR > 1) {
+        pixelLimit = Math.max(1, DPR - .5);
+        slowFrames = stableFrames = 0;
+        W = 0;
+      } else if (stableFrames >= 360 && DPR < maxDpr) {
+        pixelLimit = Math.min(maxDpr, DPR + .5);
+        slowFrames = stableFrames = 0;
+        W = 0;
+      }
+    } else slowFrames = stableFrames = 0;
     resize();
     if (!W) { last = 0; return; }
     const dt = (last ? Math.min(0.05, (now - last) / 1000) : 0) * (drive ? drive.timeScale : 1);
     last = now;
     // 일시정지여도 지난 랩의 움직임은 끝까지 보여 준다
-    const moving = running() || !!anim || (started && camBlend < 1);
+    const moving = playing || !!anim || (started && camBlend < 1);
     if (moving) update(dt, now);
     else if (fx.length || crashQ.length || meCrash) updateCrash(dt, now); // 멈춰 있어도 연기·파편은 끝까지
     if (started && camBlend < 1) camBlend = Math.min(1, camBlend + dt / CAM_MOVE);
