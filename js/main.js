@@ -21,6 +21,7 @@ import { renderShell } from './ui/shell.js';
 import { renderTitle } from './ui/title.js';
 import { renderTeamSelect } from './ui/team-select.js';
 import { renderModeSelect } from './ui/mode-select.js';
+import { renderMaintenance } from './ui/maintenance.js';
 import { renderDriverCreate, renderDriverOffers, newDriverDraft } from './ui/driver-create.js';
 import { renderDriverHome } from './ui/driver-home.js';
 import { renderDriverTraining } from './ui/driver-training.js';
@@ -45,11 +46,16 @@ const STAT_NAMES = Object.fromEntries(DRIVER_STAT_LABELS);
 
 const root = document.getElementById('app');
 
+// 감독 모드 점검 중 (개발자 요청 2026-12): true면 감독 모드를 새로 시작하거나 이어 할 수 없고 점검 안내 화면이 나온다.
+// 저장된 감독 모드 게임은 지우지 않는다 (설정 화면에서 세이브 코드 백업은 된다). 다시 열려면 false로
+const MANAGER_CLOSED = true;
+
 // 화면 목록. layout: 'tabs'는 탭 바가 있는 화면, 'full'은 전체 화면(타이틀, 팀 선택, 레이스 화면)
 const SCREENS = {
   title: { layout: 'full', render: renderTitle },
   modeSelect: { layout: 'full', render: renderModeSelect },
   teamSelect: { layout: 'full', render: renderTeamSelect },
+  maintenance: { layout: 'full', render: renderMaintenance }, // 감독 모드 점검 중
   // 드라이버 모드 (5단계): 만들기 → 첫 팀 제안 → 홈
   driverCreate: { layout: 'full', render: renderDriverCreate },
   driverOffers: { layout: 'full', needs: 'driverDraft', render: renderDriverOffers },
@@ -86,6 +92,7 @@ const SCREENS = {
 };
 
 const ctx = {
+  managerClosed: MANAGER_CLOSED,
   baseWorld: null, // world.json 그대로 (새 게임, 세이브 검사, 시즌 넘기기에 쓴다)
   world: null, // 세이브에 맞춘 세계 (드라이버 목록·팀 구성이 세이브 것). 세이브가 없으면 baseWorld
   save: null,
@@ -121,6 +128,9 @@ const ctx = {
       else if (!ctx.save.playerDriver.retired && name === 'driverCareer') name = 'driverHome';
       else if (now.seasonOver && !isSeasonOver(ctx.world, ctx.save)) name = 'driverHome';
     }
+    // 감독 모드 점검 중: 팀 고르기(새 감독 게임)와 감독 모드 세이브의 게임 화면은 점검 안내로 (설정은 세이브 백업용으로 열어 둔다)
+    const fin = SCREENS[name];
+    if (MANAGER_CLOSED && (name === 'teamSelect' || (fin.needsGame && name !== 'settings' && ctx.save && ctx.save.mode !== 'driver'))) name = 'maintenance';
     ctx.current = name;
     draw();
   },
