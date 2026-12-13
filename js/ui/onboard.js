@@ -4,6 +4,7 @@
 // 이 파일 안의 규칙(앞차를 뚫고 지나가지 않기, 나란히 달릴 때 옆 간격, 추월 줄 지키기, 부드러운 줄 바꾸기)은
 // 그림을 자연스럽게 보이게 하는 것일 뿐 레이스 결과를 바꾸지 않는다. 화면 속 속도(km/h)도 보여 주기용이다.
 // 차 그림은 팀 색(color)과 두 번째 색(color2)으로만 칠한다. 로고·스폰서 없음 (CLAUDE.md 저작권 규칙).
+import { aerialView } from './aerial.js';
 import { el, box } from './dom.js';
 import { teamById } from './format.js';
 import { getLiveStandings, neutralState } from '../sim/race.js';
@@ -733,12 +734,14 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
   race.cars.forEach((c, i) => {
     const t = teamById(world, c.teamId);
     cars.set(c.driverId, {
-      id: c.driverId, color: t.color, color2: t.color2, me: c.driverId === myIds[0],
+      id: c.driverId, teamId: c.teamId, color: t.color, color2: t.color2, me: c.driverId === myIds[0],
       rel: 0, from: 0, to: 0, prevRel: 0, rv: 0, offset: 0, vx: 0, z: 0, tz: 0,
       bias: ((i * 0.137) % 0.3) - 0.15, passCar: null, passSide: 1, brake: false, visible: true, lag: 0, alpha: 1, pitGo: null,
     });
   });
   const me = cars.get(myIds[0]);
+  const aerial = !drive && circuit.id === 'monaco' && me
+    ? aerialView(node, canvas, circuit, cars, me, N * SEG, wake) : null;
   const myCar = race.cars.find((c) => c.driverId === myIds[0]);
   const myTeamIdx = Math.max(0, world.teams.findIndex((t) => myCar && t.id === myCar.teamId));
   let camZ = 0; // 내 차가 있어야 할 자리 (계속 앞으로 간다)
@@ -2676,7 +2679,14 @@ export function onboardView(world, circuit, myIds, race, running, opts = {}) {
       toastT -= dt;
       if (toastT <= 0) toast.className = 'ob-toast';
     }
-    render();
+    if (aerial && !pit && !meCrash && !meSpin && aerial(ctx, W, H, safety)) {
+      if (wet > 0) {
+        ctx.fillStyle = 'rgba(45,60,87,0.16)';
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (rainK > 0) drawRain();
+      if (flag) drawFlag();
+    } else render();
     if (now - miniT > 120 || !moving) { miniT = now; drawMini(); }
     const waving = flag && now - flag.t0 < 10000; // 체커기는 10초 동안 펄럭인다
     if (moving || toastT > 0 || waving || fx.length || crashQ.length) raf = requestAnimationFrame(frame);
